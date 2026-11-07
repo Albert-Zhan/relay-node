@@ -11,8 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	log "github.com/sirupsen/logrus"
-
 	"github.com/bitly/go-simplejson"
 	"github.com/go-resty/resty/v2"
 	"github.com/xtls/xray-core/common/net"
@@ -47,13 +45,6 @@ func New(apiConfig *api.Config) *APIClient {
 	} else {
 		client.SetTimeout(5 * time.Second)
 	}
-	client.OnError(func(req *resty.Request, err error) {
-		if v, ok := err.(*resty.ResponseError); ok {
-			// v.Response contains the last response from the server
-			// v.Err contains the original error
-			log.Print(v.Err)
-		}
-	})
 	client.SetBaseURL(apiConfig.APIHost)
 
 	var nodeType string
@@ -94,7 +85,7 @@ func (c *APIClient) Describe() api.ClientInfo {
 
 // Debug set the client debug for client
 func (c *APIClient) Debug() {
-	c.client.SetDebug(true)
+	api.EnableHTTPDiagnostics(c.client, c.Describe())
 }
 
 func (c *APIClient) assembleURL(path string) string {
@@ -103,11 +94,14 @@ func (c *APIClient) assembleURL(path string) string {
 
 func (c *APIClient) parseResponse(res *resty.Response, path string, err error) (*simplejson.Json, error) {
 	if err != nil {
-		return nil, fmt.Errorf("request %s failed: %v", c.assembleURL(path), err)
+		return nil, fmt.Errorf("panel request failed: %w", err)
 	}
 
 	if res.StatusCode() > 399 {
-		return nil, fmt.Errorf("panel returned HTTP %d", res.StatusCode())
+		return nil, &api.HTTPStatusError{StatusCode: res.StatusCode()}
+	}
+	if !json.Valid(res.Body()) {
+		return nil, errors.New("invalid panel JSON response")
 	}
 
 	rtn, err := simplejson.NewJson(res.Body())
@@ -120,6 +114,7 @@ func (c *APIClient) parseResponse(res *resty.Response, path string, err error) (
 
 // GetNodeInfo will pull NodeInfo Config from panel
 func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_node") }()
 	if c.initErr != nil {
 		return nil, c.initErr
 	}
@@ -180,6 +175,7 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 
 // GetUserList will pull user form panel
 func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_users") }()
 	if c.initErr != nil {
 		return nil, c.initErr
 	}
@@ -250,7 +246,8 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 }
 
 // ReportUserTraffic reports the user traffic
-func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) error {
+func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_traffic") }()
 	path := "/api/v1/server/UniProxy/push"
 
 	// json structure: {uid1: [u, d], uid2: [u, d], uid1: [u, d], uid3: [u, d]}
@@ -269,7 +266,8 @@ func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) error {
 }
 
 // GetNodeRule implements the API interface
-func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
+func (c *APIClient) GetNodeRule() (result *[]api.DetectRule, err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_rules") }()
 	if c.initErr != nil {
 		return nil, c.initErr
 	}
@@ -299,16 +297,19 @@ func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
 
 // ReportNodeStatus implements the API interface
 func (c *APIClient) ReportNodeStatus(nodeStatus *api.NodeStatus) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_status") }()
 	return nil
 }
 
 // ReportNodeOnlineUsers implements the API interface
-func (c *APIClient) ReportNodeOnlineUsers(onlineUserList *[]api.OnlineUser) error {
+func (c *APIClient) ReportNodeOnlineUsers(onlineUserList *[]api.OnlineUser) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_online") }()
 	return nil
 }
 
 // ReportIllegal implements the API interface
-func (c *APIClient) ReportIllegal(detectResultList *[]api.DetectResult) error {
+func (c *APIClient) ReportIllegal(detectResultList *[]api.DetectResult) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_detection") }()
 	return nil
 }
 

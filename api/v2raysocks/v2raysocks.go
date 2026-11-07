@@ -11,8 +11,6 @@ import (
 	"sync"
 	"time"
 
-	log "github.com/sirupsen/logrus"
-
 	"github.com/bitly/go-simplejson"
 	"github.com/go-resty/resty/v2"
 	"github.com/sagernet/sing-shadowsocks/shadowaead_2022"
@@ -51,15 +49,6 @@ func New(apiConfig *api.Config) *APIClient {
 		client.SetTimeout(5 * time.Second)
 	}
 
-	client.OnError(func(req *resty.Request, err error) {
-		var v *resty.ResponseError
-		if errors.As(err, &v) {
-			// v.Response contains the last response from the server
-			// v.Err contains the original error
-			log.Print(v.Err)
-		}
-	})
-
 	// Create Key for each requests
 	client.SetQueryParams(map[string]string{
 		"node_id": strconv.Itoa(apiConfig.NodeID),
@@ -90,7 +79,7 @@ func (c *APIClient) Describe() api.ClientInfo {
 
 // Debug set the client debug for client
 func (c *APIClient) Debug() {
-	c.client.SetDebug(true)
+	api.EnableHTTPDiagnostics(c.client, c.Describe())
 }
 
 func (c *APIClient) assembleURL(path string) string {
@@ -99,11 +88,14 @@ func (c *APIClient) assembleURL(path string) string {
 
 func (c *APIClient) parseResponse(res *resty.Response, path string, err error) (*simplejson.Json, error) {
 	if err != nil {
-		return nil, fmt.Errorf("request %s failed: %s", c.assembleURL(path), err)
+		return nil, fmt.Errorf("panel request failed: %w", err)
 	}
 
 	if res.StatusCode() >= 400 {
-		return nil, fmt.Errorf("panel returned HTTP %d", res.StatusCode())
+		return nil, &api.HTTPStatusError{StatusCode: res.StatusCode()}
+	}
+	if !json.Valid(res.Body()) {
+		return nil, errors.New("invalid panel JSON response")
 	}
 	rtn, err := simplejson.NewJson(res.Body())
 	if err != nil {
@@ -114,6 +106,7 @@ func (c *APIClient) parseResponse(res *resty.Response, path string, err error) (
 
 // GetNodeInfo will pull NodeInfo Config from panel
 func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_node") }()
 	if c.initErr != nil {
 		return nil, c.initErr
 	}
@@ -169,8 +162,7 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 	}
 
 	if err != nil {
-		res, _ := response.MarshalJSON()
-		return nil, fmt.Errorf("parse node info failed: %s, \nError: %s", string(res), err)
+		return nil, fmt.Errorf("parse node info: %w", err)
 	}
 
 	return nodeInfo, nil
@@ -178,6 +170,7 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 
 // GetUserList will pull user form panel
 func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_users") }()
 	if c.initErr != nil {
 		return nil, c.initErr
 	}
@@ -260,7 +253,8 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 }
 
 // ReportUserTraffic reports the user traffic
-func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) error {
+func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_traffic") }()
 
 	data := make([]UserTraffic, len(*userTraffic))
 	for i, traffic := range *userTraffic {
@@ -287,7 +281,8 @@ func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) error {
 }
 
 // GetNodeRule implements the API interface
-func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
+func (c *APIClient) GetNodeRule() (result *[]api.DetectRule, err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_rules") }()
 	if c.initErr != nil {
 		return nil, c.initErr
 	}
@@ -317,6 +312,7 @@ func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
 
 // ReportNodeStatus implements the API interface
 func (c *APIClient) ReportNodeStatus(nodeStatus *api.NodeStatus) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_status") }()
 	systemload := NodeStatus{
 		Uptime: int(nodeStatus.Uptime),
 		CPU:    fmt.Sprintf("%d%%", int(nodeStatus.CPU)),
@@ -341,7 +337,8 @@ func (c *APIClient) ReportNodeStatus(nodeStatus *api.NodeStatus) (err error) {
 }
 
 // ReportNodeOnlineUsers implements the API interface
-func (c *APIClient) ReportNodeOnlineUsers(onlineUserList *[]api.OnlineUser) error {
+func (c *APIClient) ReportNodeOnlineUsers(onlineUserList *[]api.OnlineUser) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_online") }()
 	data := make([]NodeOnline, len(*onlineUserList))
 	for i, user := range *onlineUserList {
 		data[i] = NodeOnline{UID: user.UID, IP: user.IP}
@@ -364,7 +361,8 @@ func (c *APIClient) ReportNodeOnlineUsers(onlineUserList *[]api.OnlineUser) erro
 }
 
 // ReportIllegal implements the API interface
-func (c *APIClient) ReportIllegal(detectResultList *[]api.DetectResult) error {
+func (c *APIClient) ReportIllegal(detectResultList *[]api.DetectResult) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_detection") }()
 	data := make([]IllegalItem, len(*detectResultList))
 	for i, r := range *detectResultList {
 		data[i] = IllegalItem{
@@ -390,9 +388,10 @@ func (c *APIClient) ReportIllegal(detectResultList *[]api.DetectResult) error {
 
 // ParseTrojanNodeResponse parse the response for the given nodeInfo format
 func (c *APIClient) ParseTrojanNodeResponse(nodeInfoResponse *simplejson.Json) (*api.NodeInfo, error) {
-	tmpInboundInfo := nodeInfoResponse.Get("inbounds").MustArray()
-	marshalByte, _ := json.Marshal(tmpInboundInfo[0].(map[string]interface{}))
-	inboundInfo, _ := simplejson.NewJson(marshalByte)
+	inboundInfo, err := firstInbound(nodeInfoResponse)
+	if err != nil {
+		return nil, err
+	}
 
 	port := uint32(inboundInfo.Get("port").MustUint64())
 	host := inboundInfo.Get("streamSettings").Get("tlsSettings").Get("serverName").MustString()
@@ -412,9 +411,10 @@ func (c *APIClient) ParseTrojanNodeResponse(nodeInfoResponse *simplejson.Json) (
 // ParseSSNodeResponse parse the response for the given nodeInfo format
 func (c *APIClient) ParseSSNodeResponse(nodeInfoResponse *simplejson.Json) (*api.NodeInfo, error) {
 	var method, serverPsk string
-	tmpInboundInfo := nodeInfoResponse.Get("inbounds").MustArray()
-	marshalByte, _ := json.Marshal(tmpInboundInfo[0].(map[string]interface{}))
-	inboundInfo, _ := simplejson.NewJson(marshalByte)
+	inboundInfo, err := firstInbound(nodeInfoResponse)
+	if err != nil {
+		return nil, err
+	}
 
 	port := uint32(inboundInfo.Get("port").MustUint64())
 	method = inboundInfo.Get("settings").Get("method").MustString()
@@ -445,9 +445,10 @@ func (c *APIClient) ParseV2rayNodeResponse(nodeInfoResponse *simplejson.Json) (*
 	var enableReality bool
 	var vlessFlow string
 
-	tmpInboundInfo := nodeInfoResponse.Get("inbounds").MustArray()
-	marshalByte, _ := json.Marshal(tmpInboundInfo[0].(map[string]interface{}))
-	inboundInfo, _ := simplejson.NewJson(marshalByte)
+	inboundInfo, err := firstInbound(nodeInfoResponse)
+	if err != nil {
+		return nil, err
+	}
 
 	port := uint32(inboundInfo.Get("port").MustUint64())
 	transportProtocol := inboundInfo.Get("streamSettings").Get("network").MustString()
@@ -530,3 +531,16 @@ func (c *APIClient) SetContext(ctx context.Context) {
 }
 
 func (c *APIClient) InvalidateCache() { c.eTags = make(map[string]string) }
+
+// firstInbound validates the shape before protocol-specific parsing.
+func firstInbound(response *simplejson.Json) (*simplejson.Json, error) {
+	inbounds, err := response.Get("inbounds").Array()
+	if err != nil || len(inbounds) == 0 {
+		return nil, errors.New("panel must provide a non-empty inbounds array")
+	}
+	_, ok := inbounds[0].(map[string]interface{})
+	if !ok {
+		return nil, errors.New("panel inbound must be an object")
+	}
+	return response.Get("inbounds").GetIndex(0), nil
+}

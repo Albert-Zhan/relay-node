@@ -61,6 +61,7 @@ func New(apiConfig *api.Config) *APIClient {
 }
 
 func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_node") }()
 	if c.initErr != nil {
 		return nil, c.initErr
 	}
@@ -125,6 +126,7 @@ func parseDNSConfig(routes []route) (nameServerList []*conf.NameServerConfig) {
 
 // GetUserList will pull user form panel
 func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_users") }()
 	if c.initErr != nil {
 		return nil, c.initErr
 	}
@@ -182,15 +184,18 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 }
 
 func (c *APIClient) ReportNodeStatus(nodeStatus *api.NodeStatus) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_status") }()
 	return
 }
 
 func (c *APIClient) ReportNodeOnlineUsers(onlineUser *[]api.OnlineUser) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_online") }()
 	return
 }
 
 // ReportUserTraffic reports the user traffic
 func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_traffic") }()
 	apiPath := "/api/server/push"
 	reslutJson, err := c.sendRequest(
 		nil,
@@ -204,7 +209,7 @@ func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) (err error
 	}
 
 	if reslutJson.Get("code").Int() != 0 {
-		return errors.New(reslutJson.Get("message").String())
+		return &api.ResponseCodeError{Code: reslutJson.Get("code").Int()}
 	}
 
 	return
@@ -215,7 +220,8 @@ func (c *APIClient) Describe() api.ClientInfo {
 }
 
 // GetNodeRule implements the API interface
-func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
+func (c *APIClient) GetNodeRule() (result *[]api.DetectRule, err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_rules") }()
 	if c.initErr != nil {
 		return nil, c.initErr
 	}
@@ -258,6 +264,7 @@ func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
 }
 
 func (c *APIClient) ReportIllegal(detectResultList *[]api.DetectResult) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_detection") }()
 	return
 }
 
@@ -302,7 +309,7 @@ func (c *APIClient) sendRequest(headerM map[string]string, method string, url st
 	defer gResponse.Close()
 
 	if gResponse.StatusCode >= 400 {
-		return nil, fmt.Errorf("panel returned HTTP %d", gResponse.StatusCode)
+		return nil, &api.HTTPStatusError{StatusCode: gResponse.StatusCode}
 	}
 	body := gResponse.ReadAllString()
 	if !json.Valid([]byte(body)) {
@@ -310,10 +317,10 @@ func (c *APIClient) sendRequest(headerM map[string]string, method string, url st
 	}
 	reslutJson = gjson.New(body)
 	if reslutJson == nil {
-		err = fmt.Errorf("http reslut to json, err : %s", gResponse.ReadAllString())
+		err = errors.New("invalid panel JSON response")
 	}
 	if reslutJson.Get("code").Int() != 0 {
-		err = errors.New(reslutJson.Get("message").String())
+		err = &api.ResponseCodeError{Code: reslutJson.Get("code").Int()}
 		return
 	}
 

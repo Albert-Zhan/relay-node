@@ -38,6 +38,8 @@ Pending admissions reserve local capacity without appearing online. Rejections a
 
 Remote status, online-user and illegal-behavior reporting depend on each adapter. NewV2board currently implements configuration, user retrieval, traffic upload and rule retrieval; its other report methods are no-ops. Local enforcement remains available.
 
+Panel errors expose node ID, operation, controlled error categories and HTTP status when available. API debug output records HTTP metadata only, without headers, query parameters or bodies. Original causes remain available through `errors.Is` / `errors.As`; do not log unwrapped causes directly.
+
 ## Validation and release
 
 ```bash

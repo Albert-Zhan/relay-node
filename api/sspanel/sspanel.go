@@ -55,14 +55,6 @@ func New(apiConfig *api.Config) *APIClient {
 	} else {
 		client.SetTimeout(5 * time.Second)
 	}
-	client.OnError(func(req *resty.Request, err error) {
-		var v *resty.ResponseError
-		if errors.As(err, &v) {
-			// v.Response contains the last response from the server
-			// v.Err contains the original error
-			log.Print(v.Err)
-		}
-	})
 
 	client.SetBaseURL(apiConfig.APIHost)
 	// Create Key for each requests
@@ -96,7 +88,7 @@ func (c *APIClient) Describe() api.ClientInfo {
 
 // Debug set the client debug for client
 func (c *APIClient) Debug() {
-	c.client.SetDebug(true)
+	api.EnableHTTPDiagnostics(c.client, c.Describe())
 }
 
 func (c *APIClient) assembleURL(path string) string {
@@ -105,23 +97,23 @@ func (c *APIClient) assembleURL(path string) string {
 
 func (c *APIClient) parseResponse(res *resty.Response, path string, err error) (*Response, error) {
 	if err != nil {
-		return nil, fmt.Errorf("request %s failed: %s", c.assembleURL(path), err)
+		return nil, fmt.Errorf("panel request failed: %w", err)
 	}
 
 	if res.StatusCode() >= 400 {
-		return nil, fmt.Errorf("panel returned HTTP %d", res.StatusCode())
+		return nil, &api.HTTPStatusError{StatusCode: res.StatusCode()}
 	}
 	response := res.Result().(*Response)
 
 	if response.Ret != 1 {
-		res, _ := json.Marshal(&response)
-		return nil, fmt.Errorf("ret %s invalid", string(res))
+		return nil, &api.ResponseCodeError{Code: int(response.Ret)}
 	}
 	return response, nil
 }
 
 // GetNodeInfo will pull NodeInfo Config from ssPanel
 func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_node") }()
 	if c.initErr != nil {
 		return nil, c.initErr
 	}
@@ -153,7 +145,7 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 	nodeInfoResponse := new(NodeInfoResponse)
 
 	if err := json.Unmarshal(response.Data, nodeInfoResponse); err != nil {
-		return nil, fmt.Errorf("unmarshal %s failed: %s", reflect.TypeOf(nodeInfoResponse), err)
+		return nil, fmt.Errorf("decode %s: %w", reflect.TypeOf(nodeInfoResponse), err)
 	}
 
 	// determine ssPanel version, if disable custom config or version < 2021.11, then use old api
@@ -183,14 +175,12 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 	} else {
 		nodeInfo, err = c.ParseSSPanelNodeInfo(nodeInfoResponse)
 		if err != nil {
-			res, _ := json.Marshal(nodeInfoResponse)
-			return nil, fmt.Errorf("parse node info failed: %s, \nError: %s, \nPlease check the doc of custom_config for help: https://xrayr-project.github.io/XrayR-doc/dui-jie-sspanel/sspanel/sspanel_custom_config", string(res), err)
+			return nil, fmt.Errorf("parse node info: %w", err)
 		}
 	}
 
 	if err != nil {
-		res, _ := json.Marshal(nodeInfoResponse)
-		return nil, fmt.Errorf("parse node info failed: %s, \nError: %s", string(res), err)
+		return nil, fmt.Errorf("parse node info: %w", err)
 	}
 
 	return nodeInfo, nil
@@ -198,6 +188,7 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 
 // GetUserList will pull user form ssPanel
 func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_users") }()
 	if c.initErr != nil {
 		return nil, c.initErr
 	}
@@ -230,18 +221,18 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 	userListResponse := new([]UserResponse)
 
 	if err := api.DecodeUserArray(response.Data, userListResponse); err != nil {
-		return nil, fmt.Errorf("unmarshal %s failed: %s", reflect.TypeOf(userListResponse), err)
+		return nil, fmt.Errorf("decode %s: %w", reflect.TypeOf(userListResponse), err)
 	}
 	userList, err := c.ParseUserListResponse(userListResponse)
 	if err != nil {
-		res, _ := json.Marshal(userListResponse)
-		return nil, fmt.Errorf("parse user list failed: %s", string(res))
+		return nil, fmt.Errorf("parse user list: %w", err)
 	}
 	return userList, nil
 }
 
 // ReportNodeStatus reports the node status to the ssPanel
 func (c *APIClient) ReportNodeStatus(nodeStatus *api.NodeStatus) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_status") }()
 	// Determine whether a status report is in need
 	if compareVersion(c.version, "2023.2") == -1 {
 		path := fmt.Sprintf("/mod_mu/nodes/%d/info", c.NodeID)
@@ -265,7 +256,8 @@ func (c *APIClient) ReportNodeStatus(nodeStatus *api.NodeStatus) (err error) {
 }
 
 // ReportNodeOnlineUsers reports online user ip
-func (c *APIClient) ReportNodeOnlineUsers(onlineUserList *[]api.OnlineUser) error {
+func (c *APIClient) ReportNodeOnlineUsers(onlineUserList *[]api.OnlineUser) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_online") }()
 	c.access.Lock()
 	defer c.access.Unlock()
 
@@ -295,7 +287,8 @@ func (c *APIClient) ReportNodeOnlineUsers(onlineUserList *[]api.OnlineUser) erro
 }
 
 // ReportUserTraffic reports the user traffic
-func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) error {
+func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_traffic") }()
 
 	data := make([]UserTraffic, len(*userTraffic))
 	for i, traffic := range *userTraffic {
@@ -321,7 +314,8 @@ func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) error {
 }
 
 // GetNodeRule will pull the audit rule form ssPanel
-func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
+func (c *APIClient) GetNodeRule() (result *[]api.DetectRule, err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_rules") }()
 	if c.initErr != nil {
 		return nil, c.initErr
 	}
@@ -355,7 +349,7 @@ func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
 	ruleListResponse := new([]RuleItem)
 
 	if err := json.Unmarshal(response.Data, ruleListResponse); err != nil {
-		return nil, fmt.Errorf("unmarshal %s failed: %s", reflect.TypeOf(ruleListResponse), err)
+		return nil, fmt.Errorf("decode %s: %w", reflect.TypeOf(ruleListResponse), err)
 	}
 
 	for _, r := range *ruleListResponse {
@@ -372,7 +366,8 @@ func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
 }
 
 // ReportIllegal reports the user illegal behaviors
-func (c *APIClient) ReportIllegal(detectResultList *[]api.DetectResult) error {
+func (c *APIClient) ReportIllegal(detectResultList *[]api.DetectResult) (err error) {
+	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_detection") }()
 
 	data := make([]IllegalItem, len(*detectResultList))
 	for i, r := range *detectResultList {
@@ -507,7 +502,7 @@ func (c *APIClient) ParseSSNodeResponse(nodeInfoResponse *NodeInfoResponse) (*ap
 	userListResponse := new([]UserResponse)
 
 	if err := api.DecodeUserArray(response.Data, userListResponse); err != nil {
-		return nil, fmt.Errorf("unmarshal %s failed: %s", reflect.TypeOf(userListResponse), err)
+		return nil, fmt.Errorf("decode %s: %w", reflect.TypeOf(userListResponse), err)
 	}
 
 	// init server port

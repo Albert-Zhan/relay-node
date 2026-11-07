@@ -82,7 +82,7 @@ func New(server *core.Instance, client api.API, config *Config, panelType string
 		stm:           server.GetFeature(stats.ManagerType()).(stats.Manager),
 		pm:            server.GetFeature(policy.ManagerType()).(policy.Manager),
 		dispatcher:    server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher),
-		logger:        log.WithFields(log.Fields{"Host": info.APIHost, "Type": info.NodeType, "ID": info.NodeID}),
+		logger:        log.WithFields(log.Fields{"Host": api.SafeHost(info.APIHost), "Type": info.NodeType, "ID": info.NodeID}),
 		limitedUsers:  make(map[api.UserInfo]LimitInfo),
 		warnedUsers:   make(map[api.UserInfo]int),
 		trafficUsers:  make(map[string]api.UserInfo),
