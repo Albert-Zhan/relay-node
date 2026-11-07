@@ -236,6 +236,37 @@ func TestIntegration(t *testing.T) {
 	if changed.Header().Get("ETag") == userTag {
 		t.Fatal("credentials not rotated")
 	}
+	// VLESS/REALITY settings round-trip, derived public exports and ETag changes.
+	nodeBody["protocol"] = "vless"
+	nodeBody["settings"] = map[string]any{"port": 12345, "transport": "tcp", "security": "reality", "flow": "xtls-rprx-vision", "vless_encryption": true, "server_name": "localhost", "reality": map[string]any{"target": "localhost:443"}}
+	check(request("PUT", np, nodeBody, nil), 200)
+	detail := check(request("GET", np, nil, nil), 200)["node"].(map[string]any)["settings"].(map[string]any)
+	real := detail["reality"].(map[string]any)
+	privateKey := real["private_key"].(string)
+	publicKey := real["public_key"].(string)
+	seed := detail["vless_private_key"].(string)
+	exported := request("GET", up+"/connections", nil, nil)
+	check(exported, 200)
+	if strings.Contains(exported.Body.String(), privateKey) || strings.Contains(exported.Body.String(), seed) || !strings.Contains(exported.Body.String(), publicKey) {
+		t.Fatal("VLESS client export secret boundary failed")
+	}
+	listing := request("GET", "/api/admin/nodes", nil, nil)
+	check(listing, 200)
+	if strings.Contains(listing.Body.String(), privateKey) || strings.Contains(listing.Body.String(), seed) || strings.Contains(listing.Body.String(), "private_key") {
+		t.Fatal("VLESS private key leaked in node list")
+	}
+	configPath := nodePath(fmt.Sprintf("nodes/%d/info", nid))
+	current := request("GET", configPath, nil, nil)
+	check(current, 200)
+	infoTag := current.Header().Get("ETag")
+	detail["reality"].(map[string]any)["private_key"] = ""
+	nodeBody["settings"] = detail
+	check(request("PUT", np, nodeBody, nil), 200)
+	updated := request("GET", configPath, nil, map[string]string{"If-None-Match": infoTag})
+	check(updated, 200)
+	if updated.Header().Get("ETag") == infoTag {
+		t.Fatal("REALITY rotation failed to invalidate ETag")
+	}
 	// Same API, SS2022 master-compatible derived user PSK.
 	nodeBody["protocol"] = "ss2022"
 	nodeBody["settings"] = map[string]any{"port": 12345}

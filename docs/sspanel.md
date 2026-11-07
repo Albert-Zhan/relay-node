@@ -96,7 +96,7 @@ TCP 节点将 `network` 改为 `tcp` 并移除 gRPC 选项。Trojan 始终按 TL
 
 `h2` / `http` 是当前核心已移除的旧传输，启动日志会明确提示迁移，并拒绝使用它们。XHTTP 与旧 H2 不兼容，必须同时调整面板订阅和客户端，不能仅修改后端名称。旧 `security: xtls` 也会报错。
 
-XHTTP 使用 `network: xhttp`（也接受 `splithttp`）、`path`、`host`。VLESS 可在 sort=11 使用 `enable_vless: true`，REALITY 另需 `enable_reality: true`、`flow: xtls-rprx-vision` 和 `reality-opts`（`dest`、`server_names`、`private_key`、`short_ids` 等）。这些是兼容扩展，官方 master 文档未列为独立节点类型；部署前必须确认所用面板能输出匹配的客户端订阅。
+XHTTP 使用 `network: xhttp`（也接受 `splithttp`）、`path`、`host`。VLESS 可在 sort=11 使用 `enable_vless: true`，REALITY 另需 `enable_reality: true` 和 `reality-opts`（`dest`、`server_names`、`private_key`、`short_ids` 等）。这些是兼容扩展，官方 master 文档未列为独立节点类型；部署前必须确认所用面板能输出匹配的客户端订阅。
 
 需要 REALITY 时使用 `XrayR x25519` 生成密钥，将私钥和服务端参数放在面板；公钥与 Short ID 用于订阅。后端不再单独生成或覆盖一组 REALITY 参数。常规的客户端 `allow_insecure`、`mux` 等订阅选项不被当作服务器证书或后端进程设置。
 
@@ -107,3 +107,16 @@ XHTTP 使用 `network: xhttp`（也接受 `splithttp`）、`path`、`host`。VLE
 3. 先执行本地 `--check`，再前台启动；校验失败不会建立受控监听。
 4. 用实际订阅客户端完成 TCP / UDP 转发，核对轮询后的流量和在线列表。
 5. 测试面板更新和用户撤销。面板明确停用、移除或判定节点流量耗尽时，后端停止该节点并继续轮询；网络故障保留正在运行的节点。
+
+## Panel Admin 的 VLESS 扩展
+
+仓库内 `panel-admin` 已提供 VLESS 管理表单、REALITY 自动密钥和客户端导出。节点仍只配置 ApiHost / ApiKey / NodeID。需将面板和 XrayR 一起升级，不能让旧后端忽略新增的 VLESS Encryption 字段。
+
+- sort=11 + `enable_vless: true` 表示 VLESS，`flow` 支持空或 `xtls-rprx-vision`。
+- `security: reality` + `reality-opts` 提供目标、允许的 SNI、X25519 私钥与 Short ID；客户端仅使用派生公钥。
+- `network: xhttp` + `xhttp-opts: {"mode":"auto"}`；模式还可选 packet-up、stream-up、stream-one。下划线别名 xhttp_opts 也接受，但不能同时出现两种写法。
+- `vless_decryption` 默认为 none，可使用当前核心支持的 VLESS Encryption 格式；敏感配置校验错误不会输出原始密钥。启用 Encryption 时不能同时启用后端 fallback。
+- 未启用 Encryption 时，Vision 需要 TCP/RAW + TLS 或 REALITY；启用 Encryption 后可在 WS、gRPC、HTTPUpgrade、XHTTP 上使用 Vision。
+- REALITY 支持 TCP/RAW、gRPC、XHTTP；WS / HTTPUpgrade 使用普通 TLS 或受信链路，不支持 REALITY。
+
+设置与部署详见 [Panel Admin 文档](https://github.com/Albert-Zhan/xrayR/tree/dev/panel-admin)。这些字段是本项目的兼容扩展，不代表官方 SSPanel master 原生支持全部 VLESS 订阅配置。

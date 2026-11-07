@@ -17,12 +17,8 @@ MySQL 是业务状态来源。Redis 不参与流量入账，宕机会影响登�
 
 迁移使用显式 SQL 与校验和，不依赖 AutoMigrate 隐式变更。当前仅建表迁移，DDL 失败可重跑；后续数据迁移必须单独设计中断恢复。节点配置与用户修改、计费、敏感操作均在事务中提交，操作审计与配置修改同事务。
 
-SSPanel 兼容层是临时的对接边界。未来加入 VLESS / REALITY 时，建议：
+SSPanel 兼容层提供 VLESS / REALITY 扩展，协议层进行组合验证与密钥生成；XrayR 接收有类型的 `vless_decryption` 和 `xhttp-opts`，不接受面板直接下发任意核心配置。REALITY 使用 X25519，VLESS Encryption 使用 ML-KEM-768，密钥都保存在已有加密 settings 中，不需要修改现有 SQL 迁移。
 
-1. 在协议层增加有类型的配置，单独验证公私钥、short ID、目标地址和 flow；不向管理 API 开放任意 Xray JSON 或远程命令。
-2. 新建 `/api/node/v1`，使用稳定的 protocol 标识与配置版本，避免再扩展 sort / custom_config 猜测字段。
-3. 将配置下发、用户同步、流量上报分开定义；上报包含节点作用域的 batch_id、序列号和确认结果，事务内持久化去重记录。
-4. 为配置变更增加 desired / applied 版本、节点确认与错误状态；现有 last_seen 只是拉取心跳。
-5. 兼容 `/mod_mu` 一段时间，新增接口独立认证与版本协商。只有节点、面板、客户端导出都实现且通过联调后再开放 UI。
+后续版本化 API 建议使用 `/api/node/v1`，独立的 protocol / config_version 与批次幂等标识；暂保留 `/mod_mu` 兼容入口。再增加 desired / applied 版本与节点确认，区分拉取心跳和真正的配置应用状态。当前配置能力和限制见 API 文档，不把尚未实现的版本化 API 作为既有能力。
 
 可按需增加：管理员恢复 CLI、MFA / 多管理员权限、历史归档、告警、节点配置校验与连接诊断、订阅分发、用户分组和周期配额重置。它们未作为首版已完成功能。

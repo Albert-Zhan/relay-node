@@ -13,16 +13,22 @@ import (
 )
 
 type Settings struct {
-	Port        int    `json:"port"`
-	PublicPort  int    `json:"public_port"`
-	Transport   string `json:"transport"`
-	Security    string `json:"security"`
-	ServerName  string `json:"server_name"`
-	Path        string `json:"path"`
-	ServiceName string `json:"service_name"`
-	Method      string `json:"method"`
-	ServerKey   string `json:"server_key,omitempty"`
-	UDP         *bool  `json:"udp"`
+	Port            int              `json:"port"`
+	PublicPort      int              `json:"public_port"`
+	Transport       string           `json:"transport"`
+	Security        string           `json:"security"`
+	ServerName      string           `json:"server_name"`
+	Path            string           `json:"path"`
+	ServiceName     string           `json:"service_name"`
+	Method          string           `json:"method"`
+	ServerKey       string           `json:"server_key,omitempty"`
+	UDP             *bool            `json:"udp"`
+	AllowUDP443     bool             `json:"allow_udp443"`
+	Flow            string           `json:"flow"`
+	XHTTPMode       string           `json:"xhttp_mode"`
+	Reality         *RealitySettings `json:"reality,omitempty"`
+	VLESSEncryption bool             `json:"vless_encryption"`
+	VLESSKey        string           `json:"vless_private_key,omitempty"`
 }
 
 type Credentials struct {
@@ -47,9 +53,13 @@ func Validate(kind string, s *Settings) error {
 		s.Security = "none"
 	}
 	switch s.Transport {
-	case "tcp", "ws", "grpc", "httpupgrade":
+	case "raw":
+		s.Transport = "tcp"
+	case "splithttp":
+		s.Transport = "xhttp"
+	case "tcp", "ws", "grpc", "httpupgrade", "xhttp":
 	default:
-		return errors.New("当前支持 TCP、WebSocket、gRPC、HTTPUpgrade；旧 h2/http 已移除")
+		return errors.New("当前支持 TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；旧 h2/http 已移除")
 	}
 	if len(s.ServerName) > 253 || len(s.Path) > 1024 || len(s.ServiceName) > 255 || strings.ContainsAny(s.ServerName, "\r\n") {
 		return errors.New("传输参数过长或包含无效字符")
@@ -57,10 +67,28 @@ func Validate(kind string, s *Settings) error {
 	if s.ServerName != "" && !ValidAddress(s.ServerName) {
 		return errors.New("SNI / Host 必须是有效域名或 IP")
 	}
-	if s.Security != "none" && s.Security != "tls" {
-		return errors.New("首版仅支持普通 TLS；REALITY 将通过协议扩展加入")
+	if s.Security != "none" && s.Security != "tls" && s.Security != "reality" {
+		return errors.New("传输安全仅支持 none、TLS、REALITY")
+	}
+	if kind != "vless" && (s.Security == "reality" || s.Flow != "" || s.VLESSEncryption) {
+		return errors.New("REALITY、Vision 和 VLESS Encryption 仅用于 VLESS")
+	}
+	if s.Transport == "xhttp" {
+		switch s.XHTTPMode {
+		case "":
+			s.XHTTPMode = "auto"
+		case "auto", "packet-up", "stream-up", "stream-one":
+		default:
+			return errors.New("XHTTP 模式必须为 auto、packet-up、stream-up 或 stream-one")
+		}
+	} else {
+		s.XHTTPMode = ""
 	}
 	switch kind {
+	case "vless":
+		if err := validateVLESS(s); err != nil {
+			return err
+		}
 	case "vmess":
 	case "trojan":
 		s.Security = "tls"
@@ -91,7 +119,14 @@ func Validate(kind string, s *Settings) error {
 			return errors.New("SS2022 服务器密钥长度与加密方法不匹配")
 		}
 	default:
-		return errors.New("首版支持 VMess、Trojan、SS2022；其他协议尚未开放")
+		return errors.New("支持 VLESS、VMess、Trojan、SS2022；其他协议尚未开放")
+	}
+	if kind != "vless" {
+		s.Reality = nil
+		s.VLESSKey = ""
+		s.VLESSEncryption = false
+		s.AllowUDP443 = false
+		s.Flow = ""
 	}
 	if kind != "ss2022" {
 		s.Method = ""
@@ -143,8 +178,21 @@ func Runtime(kind string, s Settings) (int, map[string]any) {
 	if s.Transport == "grpc" {
 		custom["grpc-opts"] = map[string]any{"grpc-service-name": s.ServiceName}
 	}
-	if s.Transport == "httpupgrade" {
+	if s.Transport == "httpupgrade" || s.Transport == "xhttp" {
 		custom["path"] = s.Path
+	}
+	if s.Transport == "xhttp" {
+		custom["xhttp-opts"] = map[string]any{"mode": s.XHTTPMode}
+	}
+	if kind == "vless" {
+		custom["enable_vless"] = true
+		custom["flow"] = s.Flow
+		custom["vless_decryption"] = VLESSDecryption(s)
+		if s.Security == "reality" && s.Reality != nil {
+			r := s.Reality
+			custom["enable_reality"] = true
+			custom["reality-opts"] = map[string]any{"dest": r.Target, "server_names": r.ServerNames, "private_key": r.PrivateKey, "short_ids": r.ShortIDs}
+		}
 	}
 	if kind == "ss2022" {
 		custom["method"] = s.Method

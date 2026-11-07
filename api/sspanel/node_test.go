@@ -76,3 +76,31 @@ func TestSS2022RejectsWrongMethodAndKeyLengths(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomVLESSModesAndSafeValidation(t *testing.T) {
+	for _, mode := range []string{"auto", "packet-up", "stream-up", "stream-one"} {
+		custom := fmt.Sprintf(`{"offset_port_node":443,"enable_vless":true,"network":"xhttp","security":"tls","xhttp-opts":{"mode":%q}}`, mode)
+		node, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: json.RawMessage(custom)})
+		if err != nil || node.XHTTPMode != mode || node.VlessDecryption != "none" {
+			t.Fatalf("incorrect XHTTP config: %v", err)
+		}
+		alias := strings.ReplaceAll(custom, "xhttp-opts", "xhttp_opts")
+		parsed, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: json.RawMessage(alias)})
+		if err != nil || parsed.XHTTPMode != mode {
+			t.Fatalf("XHTTP alias lost: %v", err)
+		}
+	}
+	for _, custom := range []string{
+		`{"enable_vless":true,"network":"ws","security":"tls","flow":"xtls-rprx-vision"}`,
+		`{"enable_vless":true,"vless_decryption":"private-secret-invalid"}`,
+		`{"vless_decryption":"none"}`,
+		`{"enable_vless":true,"network":"xhttp","xhttp-opts":{"mode":"bad"}}`,
+		`{"enable_vless":true,"network":"ws","security":"reality","reality-opts":{}}`,
+	} {
+		custom = strings.TrimSuffix(custom, "}") + `,"offset_port_node":443}`
+		_, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: json.RawMessage(custom)})
+		if err == nil || strings.Contains(err.Error(), "private-secret-invalid") {
+			t.Fatalf("invalid or unsafe config error: %v", err)
+		}
+	}
+}

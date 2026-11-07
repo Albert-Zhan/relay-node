@@ -11,6 +11,8 @@ import os
 from pathlib import Path
 import socket
 import socketserver
+import ssl
+import http.client
 import struct
 import subprocess
 import tempfile
@@ -19,10 +21,16 @@ import time
 import urllib.request
 
 
+used_ports = set()
+
 def free_port():
     with socket.socket() as s:
         s.bind(('127.0.0.1', 0))
-        return s.getsockname()[1]
+        port = s.getsockname()[1]
+        if port in used_ports:
+            return free_port()
+        used_ports.add(port)
+        return port
 
 
 def wait_port(port, process):
@@ -56,6 +64,12 @@ class Echo(socketserver.BaseRequestHandler):
             self.request.sendall(data)
 
 
+class UDPEcho(socketserver.DatagramRequestHandler):
+    def handle(self):
+        data, sock = self.request
+        sock.sendto(data, self.client_address)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--panel-url', required=True)
@@ -80,19 +94,44 @@ def main():
     with tempfile.TemporaryDirectory(prefix='panel-interop-') as folder:
         work = Path(folder)
         try:
-            cases = [('vmess', 'tcp', ''), ('vmess', 'ws', ''), ('vmess', 'grpc', ''), ('vmess', 'httpupgrade', ''), ('trojan', 'tcp', ''), ('ss2022', 'tcp', '2022-blake3-aes-128-gcm'), ('ss2022', 'tcp', '2022-blake3-aes-256-gcm')]
+            cert = work/'test-ca'
+            cert.mkdir()
+            subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout',str(cert/'privkey.pem'),'-out',str(cert/'fullchain.pem'),'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            fixture_source = Path(__file__).resolve().parent/'testtls/main.go'
+            subprocess.run(['go','build','-o',str(work/'testtls'),str(fixture_source)],check=True)
+            fixture = subprocess.Popen([str(work/'testtls'),'-cert',str(cert/'fullchain.pem'),'-key',str(cert/'privkey.pem')],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
+            processes.append(fixture)
+            target = fixture.stdout.readline().strip()
+            if not target: raise RuntimeError('local TLS fixture failed')
+            target_port = int(target.rsplit(':',1)[1])
+            cases = []
+            for kind, transport, method in [('vmess','tcp',''),('vmess','ws',''),('vmess','grpc',''),('vmess','httpupgrade',''),('vmess','xhttp',''),('trojan','tcp',''),('trojan','xhttp',''),('ss2022','tcp','2022-blake3-aes-128-gcm'),('ss2022','tcp','2022-blake3-aes-256-gcm')]:
+                cases.append((f'{kind} {transport} {method}',kind,{'transport':transport,'security':'tls' if kind=='trojan' else 'none','method':method}))
+            for transport in ['tcp','ws','grpc','httpupgrade','xhttp']:
+                for security in ['none','tls']:
+                    cases.append((f'vless {transport} {security}','vless',{'transport':transport,'security':security}))
+            for mode in ['packet-up','stream-up','stream-one']:
+                cases.append((f'vless xhttp tls {mode}','vless',{'transport':'xhttp','security':'tls','xhttp_mode':mode}))
+            cases.append(('vless tcp tls vision','vless',{'transport':'tcp','security':'tls','flow':'xtls-rprx-vision'}))
+            cases.append(('vless tcp tls vision udp443','vless',{'transport':'tcp','security':'tls','flow':'xtls-rprx-vision','allow_udp443':True}))
+            for transport in ['tcp','grpc','xhttp']:
+                cases.append((f'vless {transport} reality','vless',{'transport':transport,'security':'reality','flow':'xtls-rprx-vision' if transport=='tcp' else '', 'reality':{'target':target,'server_names':['localhost']}}))
+            for transport in ['tcp','ws','grpc','httpupgrade','xhttp']:
+                cases.append((f'vless {transport} encryption vision','vless',{'transport':transport,'security':'none','flow':'xtls-rprx-vision','vless_encryption':True}))
             config = ['Nodes:']
-            for kind, transport, method in cases:
+            for name, kind, options in cases:
                 port = free_port()
-                settings = {'port': port, 'transport': transport, 'security': 'tls' if kind == 'trojan' else 'none', 'server_name': 'localhost', 'path': '/ray', 'service_name': 'panel-test', 'method': method}
-                node_id = api('/nodes', 'POST', {'name': f'Interop {kind} {transport} {method}', 'address': '127.0.0.1', 'protocol': kind, 'enabled': True, 'traffic_rate': 1, 'settings': settings})['id']
+                settings = {'port':port,'server_name':'localhost','path':'/ray','service_name':'panel-test',**options}
+                node_id = api('/nodes', 'POST', {'name': f'Interop {name}', 'address': '127.0.0.1', 'protocol': kind, 'enabled': True, 'traffic_rate': 1, 'settings': settings})['id']
                 nodes.append((node_id, port))
                 key = api(f'/nodes/{node_id}')['api_key']
                 config += [f'  - ApiHost: {args.panel_url}', f'    ApiKey: {key}', f'    NodeID: {node_id}']
-                if kind == 'trojan':
-                    cert = work/'certs'/str(node_id)
-                    cert.mkdir(parents=True)
-                    subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout',str(cert/'privkey.pem'),'-out',str(cert/'fullchain.pem'),'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost'], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if settings['security']=='tls':
+                    node_cert=work/'certs'/str(node_id)
+                    node_cert.mkdir(parents=True)
+                    import shutil
+                    shutil.copyfile(cert/'fullchain.pem',node_cert/'fullchain.pem')
+                    shutil.copyfile(cert/'privkey.pem',node_cert/'privkey.pem')
             user_id = api('/users', 'POST', {'name': 'Interop test user', 'enabled': True, 'quota': 0, 'ip_limit': 2, 'node_ids': [i for i, _ in nodes]})['id']
             config += ['Backend:', '  ListenIP: 127.0.0.1', '  AllowPrivateIP: true', '  UpdatePeriodic: 1']
             (work/'config.yml').write_text('\n'.join(config)+'\n')
@@ -102,16 +141,17 @@ def main():
             for _, port in nodes:
                 wait_port(port, server)
             clients = api(f'/users/{user_id}/connections')['items']
-            with socketserver.ThreadingTCPServer(('127.0.0.1', 0), Echo) as echo:
+            with socketserver.ThreadingTCPServer(('127.0.0.1', 0), Echo) as echo, socketserver.ThreadingUDPServer(('127.0.0.1',0),UDPEcho) as udp_echo:
                 threading.Thread(target=echo.serve_forever, daemon=True).start()
-                for i, item in enumerate(clients):
+                threading.Thread(target=udp_echo.serve_forever,daemon=True).start()
+                def exchange(item, i):
                     socks = free_port()
                     client_config = item['config']
                     # Self-signed certificate is trusted only in this test process.
                     stream = client_config['outbounds'][0]['streamSettings']
                     if stream.get('security') == 'tls':
-                        stream['tlsSettings']['certificates'] = [{'certificateFile':str(work/'certs'/str(item['node_id'])/'fullchain.pem'),'usage':'verify'}]
-                    client_config['inbounds'] = [{'listen':'127.0.0.1','port':socks,'protocol':'socks','settings':{'auth':'noauth','udp':False}}]
+                        stream['tlsSettings']['certificates'] = [{'certificateFile':str(cert/'fullchain.pem'),'usage':'verify'}]
+                    client_config['inbounds'] = [{'listen':'127.0.0.1','port':socks,'protocol':'socks','settings':{'auth':'noauth','udp':True}}]
                     cfgfile = work/f'client-{i}.json';cfgfile.write_text(json.dumps(client_config))
                     log = open(work/f'client-{i}.log', 'w+');logs.append(log)
                     client = subprocess.Popen([str(args.client.resolve()), 'run', '-c', str(cfgfile)], stdout=log, stderr=subprocess.STDOUT)
@@ -122,17 +162,57 @@ def main():
                         tunnel.sendall(b'\x05\x01\x00')
                         if receive(tunnel, 2) != b'\x05\x00':
                             raise RuntimeError('SOCKS authentication negotiation failed')
-                        tunnel.sendall(b'\x05\x01\x00\x01'+socket.inet_aton('127.0.0.1')+struct.pack('!H', echo.server_address[1]))
+                        vision = client_config['outbounds'][0].get('settings',{}).get('vnext',[{'users':[{}]}])[0]['users'][0].get('flow','').startswith('xtls-rprx-vision')
+                        destination_port = target_port if vision else echo.server_address[1]
+                        tunnel.sendall(b'\x05\x01\x00\x01'+socket.inet_aton('127.0.0.1')+struct.pack('!H', destination_port))
                         reply = receive(tunnel, 4)
                         if reply[1] != 0 or reply[3] != 1:
                             raise RuntimeError('SOCKS connect rejected')
                         receive(tunnel, 6)
-                        payload = b'panel-admin-integration\n'*1024
-                        tunnel.sendall(payload)
-                        if receive(tunnel, len(payload)) != payload:
-                            raise RuntimeError('forwarded data mismatch')
+                        if vision:
+                            roots = ssl.create_default_context(cafile=str(cert/'fullchain.pem'))
+                            with roots.wrap_socket(tunnel,server_hostname='localhost') as secure:
+                                secure.sendall(b'GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n')
+                                response=http.client.HTTPResponse(secure);response.begin()
+                                if response.read()!=b'panel-admin-https\n'*2048:raise RuntimeError('Vision HTTPS payload mismatch')
+                        else:
+                            payload = b'panel-admin-integration\n'*1024
+                            tunnel.sendall(payload)
+                            if receive(tunnel, len(payload)) != payload:
+                                raise RuntimeError('forwarded data mismatch')
+                    if item['protocol']=='vless':
+                        with socket.create_connection(('127.0.0.1',socks),5) as association, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as datagram:
+                            association.settimeout(10);datagram.settimeout(10)
+                            association.sendall(b'\x05\x01\x00')
+                            if receive(association,2)!=b'\x05\x00':raise RuntimeError('SOCKS UDP auth failed')
+                            association.sendall(b'\x05\x03\x00\x01'+socket.inet_aton('127.0.0.1')+b'\x00\x00')
+                            reply=receive(association,10)
+                            if reply[1]!=0 or reply[3]!=1:raise RuntimeError('SOCKS UDP association failed')
+                            relay_port=struct.unpack('!H',reply[8:10])[0]
+                            payload=b'vless-xudp-test'
+                            packet=b'\x00\x00\x00\x01'+socket.inet_aton('127.0.0.1')+struct.pack('!H',udp_echo.server_address[1])+payload
+                            datagram.sendto(packet,('127.0.0.1',relay_port))
+                            response,_=datagram.recvfrom(65536)
+                            if response[10:]!=payload:raise RuntimeError('XUDP payload mismatch')
                     client.terminate();client.wait(10);processes.remove(client)
                     print('PASS', item['name'], flush=True)
+                for i, item in enumerate(clients):
+                    exchange(item, i)
+                # Rotate server and user credentials, then use fresh panel exports.
+                selected=next(item for item in clients if item['name']=='Interop vless tcp reality')
+                node_id=selected['node_id']
+                detail=api(f'/nodes/{node_id}')['node']
+                old_public=detail['settings']['reality']['public_key']
+                detail['settings']['reality']['private_key']=''
+                body={key:detail[key] for key in ['name','address','protocol','enabled','speed_limit','traffic_limit','traffic_rate','allowed_ips','settings']}
+                api(f'/nodes/{node_id}','PUT',body)
+                api(f'/users/{user_id}/rotate-credentials','POST')
+                fresh=next(item for item in api(f'/users/{user_id}/connections')['items'] if item['node_id']==node_id)
+                if fresh['config']['outbounds'][0]['streamSettings']['realitySettings']['publicKey']==old_public:raise RuntimeError('REALITY key did not rotate')
+                time.sleep(3) # Wait for the one-second node/user polling interval.
+                exchange(fresh,len(clients))
+                print('PASS REALITY and user credential hot reload',flush=True)
+                udp_echo.shutdown()
                 echo.shutdown()
             for _ in range(50):
                 row = api('/users?q=Interop%20test%20user')['items'][0]

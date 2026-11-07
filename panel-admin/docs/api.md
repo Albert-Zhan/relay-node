@@ -43,7 +43,7 @@
 }
 ```
 
-`protocol` 为 vmess / trojan / ss2022。Trojan 强制 TLS；SS2022 强制 tcp + none，method 为 2022-blake3-aes-128-gcm 或 2022-blake3-aes-256-gcm，server_key 留空自动生成匹配长度随机密钥。新增 / 更新返回 `{id}`。详情包含 node、api_key、xrayr_config；列表不返回接入密钥与 SS2022 服务器密钥。
+`protocol` 为 vless / vmess / trojan / ss2022。Trojan 强制 TLS；SS2022 强制 tcp + none，method 为 2022-blake3-aes-128-gcm 或 2022-blake3-aes-256-gcm，server_key 留空自动生成匹配长度随机密钥。新增 / 更新返回 `{id}`。详情包含 node、api_key、xrayr_config；列表不返回接入密钥与 SS2022 服务器密钥。
 
 创建 / 更新用户：
 
@@ -78,3 +78,40 @@ sort=11 VMess、14 Trojan、1 SS2022。节点下发 `offset_port_node` / `offset
 流量每批最多 5000 行，每方向累计最多 1 TiB；同用户重复行先合并，再在同一事务中锁节点、按用户 ID 顺序锁用户，更新原始计量、倍率计费与日统计。无效行或未分配用户导致整批回滚。legacy 请求没有批次标识，不保证网络重试幂等。
 
 在线 IP 转为规范形式（IPv4-mapped IPv6 合并），不接受 zone ID，仅接受该节点历史分配过的用户，保留 180 秒。该数据只作近期展示，实际来源 IP 限制由 XrayR 在连接时执行。
+
+## VLESS / REALITY 自定义扩展
+
+VLESS 在兼容 WebAPI 中仍使用 sort=11，并设置 `enable_vless: true`；SSPanel 官方 master 不提供独立的 VLESS sort。Panel Admin 以独立节点协议 `vless` 保存和导出，不能依靠 `type` 字段识别协议。
+
+管理 API 的 VLESS settings 示例：
+
+```json
+{
+  "port": 443, "public_port": 0,
+  "transport": "tcp", "security": "reality", "server_name": "target.example.com",
+  "flow": "xtls-rprx-vision", "vless_encryption": false,
+  "reality": {
+    "target": "target.example.com:443", "server_names": ["target.example.com"],
+    "private_key": "", "short_ids": [], "fingerprint": "chrome"
+  }
+}
+```
+
+REALITY 空私钥自动生成 X25519 密钥，公钥重新派生；空 Short ID 列表生成 8 字节随机 ID。允许 1–16 个 SNI / Short ID；Short ID 为偶数长度 2–16 位十六进制。SNI 不使用 IP 或通配符，客户端使用 `server_name`（省略则取允许列表第一项）。目标仅接受域名 / IP 与 TCP 端口，IPv6 用方括号。指纹支持 chrome、firefox、safari、edge、ios。`public_key` 为派生输出，传入时也会按私钥重新计算。
+
+| 管理 settings | 节点 custom_config | 客户端配置 |
+| --- | --- | --- |
+| protocol=vless | enable_vless=true，sort=11 | protocol=vless、用户 UUID |
+| flow | flow | users[].flow |
+| reality.target / server_names / private_key / short_ids | reality-opts.dest / server_names / private_key / short_ids | SNI、公钥、首个 Short ID、指纹；不含私钥 |
+| xhttp_mode（默认 auto） | xhttp-opts.mode | xhttpSettings.mode |
+| path / server_name | path / host | 对应传输的 path / host |
+| vless_encryption=true、vless_private_key | vless_decryption | users[].encryption，仅含派生公钥 |
+
+`transport` 支持 tcp / raw、ws、grpc、httpupgrade、xhttp / splithttp，别名保存时规范为 tcp / xhttp。XHTTP 模式为 auto / packet-up / stream-up / stream-one。REALITY 仅支持 tcp / grpc / xhttp；普通 Vision 仅支持 TCP + TLS/REALITY，VLESS Encryption 可让 Vision 用于其他传输。
+
+VLESS Encryption 的 `vless_private_key` 是 Base64URL 的 64 字节 ML-KEM-768 seed，留空生成随机值。节点收到 `mlkem768x25519plus.native.0s.<seed>`，客户端收到 `mlkem768x25519plus.native.1rtt.<public-key>`。密钥的本地导入与自动派生保证两端匹配，不接受任意未验证的加密字符串或 Xray JSON。列表省略该 seed；节点详情只向已认证管理员返回完整配置。
+
+客户端出站使用 `packetEncoding: xudp`。设置 `allow_udp443: true` 时，Vision 客户端 Flow 为 `xtls-rprx-vision-udp443`；节点仍使用 `xtls-rprx-vision`，该选项不改变服务器准入协议。
+
+更改密钥会改变配置 ETag，XrayR 在下一轮同步重建相应入站；用户 UUID 轮换也会更新用户 ETag。旧客户端需要重新导出配置。VLESS Encryption 与后端 fallback 不能同时启用。

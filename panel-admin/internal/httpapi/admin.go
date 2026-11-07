@@ -88,6 +88,10 @@ func (s *Server) listNodes(c *gin.Context) {
 			return
 		}
 		view.Settings.ServerKey = ""
+		view.Settings.VLESSKey = ""
+		if view.Settings.Reality != nil {
+			view.Settings.Reality.PrivateKey = ""
+		}
 		views = append(views, view)
 	}
 	c.JSON(200, gin.H{"items": views, "total": total, "page": page, "page_size": size})

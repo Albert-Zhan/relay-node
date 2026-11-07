@@ -1,5 +1,6 @@
+import { Field } from "./FormField";
+import { NodeProtocolFields } from "./NodeProtocolFields";
 import {
-  cloneElement,
   useCallback,
   useEffect,
   useId,
@@ -7,7 +8,6 @@ import {
   useState,
   type FormEvent,
   type ReactNode,
-  type ReactElement,
 } from "react";
 import {
   api,
@@ -25,6 +25,7 @@ import {
 const GiB = 1024 ** 3;
 const protocols: Record<string, string> = {
   vmess: "VMess",
+  vless: "VLESS",
   trojan: "Trojan",
   ss2022: "SS2022",
 };
@@ -200,33 +201,6 @@ function Modal({
       </div>
       {children}
     </dialog>
-  );
-}
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <label className="field">
-      <span id={id}>{label}</span>
-      {cloneElement(
-        children as ReactElement<{
-          "aria-labelledby": string;
-          "aria-describedby"?: string;
-        }>,
-        {
-          "aria-labelledby": id,
-          "aria-describedby": hint ? `${id}-hint` : undefined,
-        },
-      )}
-      {hint && <small id={`${id}-hint`}>{hint}</small>}
-    </label>
   );
 }
 function ErrorBox({ value }: { value: string }) {
@@ -997,6 +971,7 @@ function Overview({ revision }: { revision: number }) {
           <div className="support-protocols">
             <span>当前开放协议</span>
             <div>
+              <Badge tone="green">VLESS / REALITY</Badge>
               <Badge tone="blue">VMess</Badge>
               <Badge tone="purple">Trojan</Badge>
               <Badge>SS2022</Badge>
@@ -1112,7 +1087,11 @@ function Nodes({
                     <Badge tone="blue">{protocols[node.protocol]}</Badge>
                     <small className="undertext">
                       {node.settings.transport.toUpperCase()} ·{" "}
-                      {node.settings.security === "tls" ? "TLS" : "无 TLS"}
+                      {node.settings.security === "reality"
+                        ? "REALITY"
+                        : node.settings.security === "tls"
+                          ? "TLS"
+                          : "无 TLS"}
                     </small>
                   </td>
                   <td>
@@ -1466,6 +1445,17 @@ function NodeForm({
           .filter(Boolean),
         settings: {
           ...settings,
+          reality: settings.reality
+            ? {
+                ...settings.reality,
+                server_names: settings.reality.server_names
+                  .map((v) => v.trim())
+                  .filter(Boolean),
+                short_ids: settings.reality.short_ids
+                  .map((v) => v.trim())
+                  .filter(Boolean),
+              }
+            : undefined,
           transport: form.protocol === "ss2022" ? "tcp" : settings.transport,
           security:
             form.protocol === "trojan"
@@ -1521,9 +1511,30 @@ function NodeForm({
                 <select
                   value={form.protocol}
                   onChange={(e) =>
-                    setForm({ ...form, protocol: e.target.value })
+                    (() => {
+                      const protocol = e.target.value;
+                      setForm({ ...form, protocol });
+                      setSettings((s) => ({
+                        ...s,
+                        flow: protocol === "vless" ? "xtls-rprx-vision" : "",
+                        transport:
+                          protocol === "vless" || protocol === "ss2022"
+                            ? "tcp"
+                            : s.transport,
+                        security:
+                          protocol === "vless"
+                            ? "reality"
+                            : protocol === "trojan"
+                              ? "tls"
+                              : "none",
+                        reality: undefined,
+                        vless_encryption: false,
+                        vless_private_key: "",
+                      }));
+                    })()
                   }
                 >
+                  <option value="vless">VLESS</option>
                   <option value="vmess">VMess</option>
                   <option value="trojan">Trojan</option>
                   <option value="ss2022">Shadowsocks2022</option>
@@ -1566,98 +1577,11 @@ function NodeForm({
           </div>
           <div className="form-section">
             <h3>传输与安全</h3>
-            {form.protocol === "ss2022" ? (
-              <div className="form-grid">
-                <Field label="加密方法">
-                  <select
-                    value={settings.method}
-                    onChange={(e) => change("method", e.target.value)}
-                  >
-                    <option value="2022-blake3-aes-128-gcm">AES-128-GCM</option>
-                    <option value="2022-blake3-aes-256-gcm">AES-256-GCM</option>
-                  </select>
-                </Field>
-                <Field
-                  label="服务器密钥"
-                  hint="留空时生成随机密钥；更换方法时需使用匹配长度的密钥"
-                >
-                  <input
-                    type="password"
-                    value={settings.server_key || ""}
-                    onChange={(e) => change("server_key", e.target.value)}
-                    autoComplete="off"
-                    placeholder="自动生成"
-                  />
-                </Field>
-                <label className="check-row">
-                  <input
-                    type="checkbox"
-                    checked={settings.udp}
-                    onChange={(e) => change("udp", e.target.checked)}
-                  />
-                  允许 UDP 转发
-                </label>
-              </div>
-            ) : (
-              <>
-                <div className="form-grid">
-                  <Field label="传输方式">
-                    <select
-                      value={settings.transport}
-                      onChange={(e) => change("transport", e.target.value)}
-                    >
-                      <option value="tcp">TCP</option>
-                      <option value="ws">WebSocket</option>
-                      <option value="grpc">gRPC</option>
-                      <option value="httpupgrade">HTTPUpgrade</option>
-                    </select>
-                  </Field>
-                  <Field label="传输加密">
-                    <select
-                      disabled={form.protocol === "trojan"}
-                      value={
-                        form.protocol === "trojan" ? "tls" : settings.security
-                      }
-                      onChange={(e) => change("security", e.target.value)}
-                    >
-                      <option value="none">不使用 TLS</option>
-                      <option value="tls">TLS</option>
-                    </select>
-                  </Field>
-                  <Field label="SNI / Host">
-                    <input
-                      value={settings.server_name}
-                      onChange={(e) => change("server_name", e.target.value)}
-                      placeholder="node.example.com"
-                    />
-                  </Field>
-                  {settings.transport === "grpc" ? (
-                    <Field label="gRPC 服务名">
-                      <input
-                        value={settings.service_name}
-                        onChange={(e) => change("service_name", e.target.value)}
-                        placeholder="grpc"
-                      />
-                    </Field>
-                  ) : settings.transport !== "tcp" ? (
-                    <Field label="请求路径">
-                      <input
-                        value={settings.path}
-                        onChange={(e) => change("path", e.target.value)}
-                        placeholder="/ray"
-                      />
-                    </Field>
-                  ) : null}
-                </div>
-                {(form.protocol === "trojan" ||
-                  settings.security === "tls") && (
-                  <p className="notice">
-                    请在节点侧准备证书。默认路径为配置目录下
-                    certs/&lt;NodeID&gt;/fullchain.pem 与 privkey.pem。
-                  </p>
-                )}
-              </>
-            )}
+            <NodeProtocolFields
+              protocol={form.protocol}
+              settings={settings}
+              change={change}
+            />
           </div>
           <div className="form-section">
             <h3>流量与访问限制</h3>
@@ -2107,6 +2031,7 @@ function SettingsPage({
         <div className="support-protocols">
           <span>当前版本 · 0.1.0</span>
           <div>
+            <Badge tone="green">VLESS / REALITY</Badge>
             <Badge tone="blue">VMess</Badge>
             <Badge tone="purple">Trojan</Badge>
             <Badge>SS2022</Badge>

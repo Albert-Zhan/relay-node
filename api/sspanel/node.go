@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/XrayR-project/XrayR/api"
+	"github.com/xtls/xray-core/infra/conf"
 )
 
 func configurationError(message string) error { return &api.NodeConfigError{Reason: message} }
@@ -123,6 +124,39 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 		node.REALITYConfig = &api.REALITYConfig{Dest: r.Dest, ProxyProtocolVer: r.ProxyProtocolVer,
 			ServerNames: r.ServerNames, PrivateKey: r.PrivateKey, MinClientVer: r.MinClientVer,
 			MaxClientVer: r.MaxClientVer, MaxTimeDiff: r.MaxTimeDiff, ShortIds: r.ShortIds}
+	}
+	if config.VlessDecryption != "" && !node.EnableVless {
+		return nil, configurationError("vless_decryption requires VLESS")
+	}
+	if node.EnableVless {
+		node.VlessDecryption = config.VlessDecryption
+		if node.VlessDecryption == "" {
+			node.VlessDecryption = "none"
+		}
+		if len(node.VlessDecryption) > 8192 {
+			return nil, configurationError("VLESS decryption is too long")
+		}
+		if _, err := (&conf.VLessInboundConfig{Decryption: node.VlessDecryption}).Build(); err != nil {
+			return nil, configurationError("invalid VLESS decryption configuration")
+		}
+	}
+	if config.XHTTPOpts != nil {
+		if node.TransportProtocol != "xhttp" && node.TransportProtocol != "splithttp" {
+			return nil, configurationError("xhttp-opts requires XHTTP transport")
+		}
+		switch config.XHTTPOpts.Mode {
+		case "", "auto", "packet-up", "stream-up", "stream-one":
+			node.XHTTPMode = config.XHTTPOpts.Mode
+		default:
+			return nil, configurationError("unsupported XHTTP mode")
+		}
+	}
+	raw := node.TransportProtocol == "tcp" || node.TransportProtocol == "raw"
+	if node.VlessFlow != "" && node.VlessDecryption == "none" && (!raw || (!node.EnableTLS && !node.EnableREALITY)) {
+		return nil, configurationError("Vision requires TCP/RAW with TLS or REALITY, or VLESS Encryption")
+	}
+	if node.EnableREALITY && !raw && node.TransportProtocol != "xhttp" && node.TransportProtocol != "splithttp" && node.TransportProtocol != "grpc" {
+		return nil, configurationError("REALITY only supports TCP/RAW, XHTTP and gRPC")
 	}
 	return node, nil
 }

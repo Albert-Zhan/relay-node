@@ -15,11 +15,14 @@
 
 | 协议 | 本版配置 |
 | --- | --- |
-| VMess | TCP、WebSocket、gRPC、HTTPUpgrade；可选普通 TLS |
-| Trojan | TCP、WebSocket、gRPC、HTTPUpgrade；普通 TLS |
+| VLESS | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；TLS / REALITY、Vision、可选 VLESS Encryption |
+| VMess | TCP、WebSocket、gRPC、HTTPUpgrade、XHTTP；可选普通 TLS |
+| Trojan | TCP、WebSocket、gRPC、HTTPUpgrade、XHTTP；普通 TLS |
 | SS2022 | AES-128 / AES-256，多用户原生 TCP / UDP |
 
-VLESS / REALITY 留在协议扩展边界，首版不开放配置。传统 SS 多端口、TUIC 后续考虑。旧 `h2/http` 不接受保存。
+REALITY 支持 TCP/RAW、gRPC、XHTTP。未启用 VLESS Encryption 时，Vision 仅用于 TCP/RAW + TLS/REALITY；启用 Encryption 后可用于以上各传输。XHTTP 模式支持 auto、packet-up、stream-up、stream-one。客户端导出使用 XUDP，并可启用 Vision 的 UDP443 变体。
+
+传统 SS 多端口、TUIC 后续考虑；mKCP 未接入本面板。旧 `h2/http` 不接受保存。
 
 首版仅有管理后台：不含用户门户、注册、支付、套餐、订阅分发、自动签发证书、远程执行节点命令或完整 SSPanel 数据导入。
 
@@ -68,6 +71,23 @@ NodeID: 1
 节点协议、监听端口与用户限制由面板下发。连接地址用于客户端连接；“实际监听端口”用于 XrayR 监听，“对外端口”用于端口映射后的客户端配置，0 表示与监听端口相同。
 
 TLS 证书由节点提供：默认在节点配置目录下 `certs/<NodeID>/fullchain.pem` 和 `privkey.pem`。面板不保存、分发普通 TLS 私钥。修改密钥后要同步更新节点 `ApiKey`。
+
+## 配置 VLESS / REALITY
+
+1. 新建节点，协议选 **VLESS**；默认 TCP/RAW + REALITY + Vision。
+2. 填写连接地址、监听端口、客户端 SNI、REALITY 目标（例如 `target.example.com:443`）。目标需要从节点可达并支持 TLS 1.3。
+3. 保存时自动生成 X25519 密钥与 Short ID；高级设置可导入已有私钥、配置多个 SNI / Short ID、选择客户端指纹。
+4. 给用户分配节点，复制节点接入配置启动 XrayR，再在用户列表导出客户端配置。
+
+REALITY 不需要节点证书；TLS 方案仍需节点本地证书。私钥保存在加密的节点配置中，列表不返回私钥；客户端导出只含 REALITY 公钥与 Short ID。
+
+切换 WS / HTTPUpgrade 时先将传输加密改为 TLS 或 none；这两种传输不支持 REALITY。XHTTP 可选择 TLS 或 REALITY，未启用 VLESS Encryption 时将 Flow 留空。
+
+可选 **VLESS Encryption** 使用 ML-KEM-768 的节点密钥，客户端自动导出匹配的公钥配置；采用 native 外观、1-RTT 握手，不启用会话恢复。该功能和 REALITY 密钥彼此独立。编辑时清空私钥 / seed 会重新生成，需重新导出客户端配置。必须同时升级面板、XrayR 与客户端到支持对应功能的版本。
+
+无 TLS / REALITY 且未启用 Encryption 的 VLESS 仅适用于受信链路；前置 TLS 终止场景需要另外匹配客户端与反代配置。本面板不会从公网域名推测反代的传输安全设置。
+
+接口字段与自定义 SSPanel 扩展见 [API](docs/api.md)。
 
 ## 本地开发
 
@@ -120,7 +140,7 @@ PANEL_TEST_BASE_URL=http://127.0.0.1:8080 \
   PANEL_TEST_ADMIN_PASSWORD=browser-test-password npm run test:e2e
 ```
 
-还可用真实 XrayR 和 Xray 客户端验证 VMess 四种传输、Trojan TLS、SS2022 两种加密方法的 TCP 转发与流量回报（需要 Python 3、OpenSSL、独立测试面板）：
+还可用真实 XrayR 和 Xray 客户端验证 VMess、Trojan、SS2022 与 VLESS 各传输、TLS / REALITY、XHTTP 四种模式、VLESS Encryption + Vision 的转发和流量回报（需要 Python 3、OpenSSL、独立测试面板）：
 
 ```bash
 # 从仓库根目录构建节点和客户端
@@ -130,7 +150,7 @@ PANEL_TEST_ADMIN_PASSWORD=browser-test-password python3 panel-admin/scripts/inte
   --panel-url http://127.0.0.1:8080 --xrayr dist/XrayR --client dist/xray-client
 ```
 
-脚本会创建临时节点和用户，结束时软删除；自签证书只用于测试客户端，不修改面板导出配置。CI 单独运行本目录的 MySQL 8.4 / Redis 集成测试、浏览器测试与上述转发测试。XrayR 主程序的发布包与 Docker 构建保持独立。
+脚本会创建临时节点和用户，以及本地 TLS 1.3 / H2 目标；结束时软删除。自签证书只用于测试客户端，不修改面板导出配置。还检查 REALITY 与用户密钥热更新、节点暂停恢复，不访问公网伪装站点。CI 单独运行本目录的 MySQL 8.4 / Redis 集成测试、浏览器测试与上述转发测试。XrayR 主程序的发布包与 Docker 构建保持独立。
 
 ## 运行语义
 

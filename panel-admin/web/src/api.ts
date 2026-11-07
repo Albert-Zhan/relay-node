@@ -51,6 +51,19 @@ export type Settings = {
   method: string;
   server_key?: string;
   udp: boolean;
+  flow?: string;
+  allow_udp443?: boolean;
+  xhttp_mode?: string;
+  vless_encryption?: boolean;
+  vless_private_key?: string;
+  reality?: {
+    target: string;
+    server_names: string[];
+    private_key?: string;
+    public_key?: string;
+    short_ids: string[];
+    fingerprint: string;
+  };
 };
 export type Node = {
   id: number;

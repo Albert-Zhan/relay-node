@@ -48,6 +48,8 @@ type NodeInfo struct {
 	RouteOnly           bool
 	EnableVless         bool
 	VlessFlow           string
+	VlessDecryption     string
+	XHTTPMode           string
 	CypherMethod        string
 	ServerKey           string
 	ServiceName         string

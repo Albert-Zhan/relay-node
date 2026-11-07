@@ -2,10 +2,24 @@ name: Panel Admin
 on:
   push:
     branches: [main, dev]
-    paths: ['panel-admin/**', '.github/workflows/panel-admin.yml']
+    paths:
+      - 'panel-admin/**'
+      - 'api/**'
+      - 'panel/**'
+      - 'service/controller/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/panel-admin.yml'
   pull_request:
     branches: [main, dev]
-    paths: ['panel-admin/**', '.github/workflows/panel-admin.yml']
+    paths:
+      - 'panel-admin/**'
+      - 'api/**'
+      - 'panel/**'
+      - 'service/controller/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/panel-admin.yml'
   workflow_dispatch:
 permissions:
   contents: read

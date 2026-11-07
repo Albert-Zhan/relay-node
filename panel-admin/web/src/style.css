@@ -1527,3 +1527,11 @@ dialog::backdrop {
     animation: none !important;
   }
 }
+.protocol-advanced {
+  margin: 16px 0;
+}
+.protocol-advanced > summary {
+  cursor: pointer;
+  color: #4c6fff;
+  margin-bottom: 16px;
+}

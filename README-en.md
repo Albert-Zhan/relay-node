@@ -8,7 +8,7 @@ An SSPanel-only node backend built on Xray-core. The panel supplies the protocol
 
 This branch follows the official SSPanel `master` WebAPI. Its new configuration format replaces the old multi-panel schema. Read the [migration guide](docs/migration.md) before upgrading.
 
-Supported node sorts are SS2022 (`1`, AES-128/AES-256), VMess (`11`) and Trojan (`14`). Traditional multi-port Shadowsocks (`0`) and TUIC (`2`) are deferred and produce explicit startup errors. Removed `h2/http` transports produce migration guidance. VLESS/REALITY and XHTTP are extensions requiring matching subscription support.
+Supported node sorts are SS2022 (`1`, AES-128/AES-256), VMess (`11`) and Trojan (`14`). Traditional multi-port Shadowsocks (`0`) and TUIC (`2`) are deferred and produce explicit startup errors. Removed `h2/http` transports produce migration guidance. Panel Admin provides custom VLESS support over TCP/RAW, WebSocket, gRPC, HTTPUpgrade and XHTTP, with TLS / REALITY, Vision and optional VLESS Encryption. These extensions require matching client exports; see [the panel guide](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/README.md).
 
 ## Quick start
 

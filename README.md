@@ -12,6 +12,7 @@
 | --- | --- |
 | SS2022，`sort=1` | AES-128 / AES-256，多用户 TCP / UDP |
 | VMess，`sort=11` | TCP、WebSocket、gRPC、HTTPUpgrade；按面板选择 TLS |
+| VLESS 扩展，`sort=11` | TCP/RAW、WS、gRPC、HTTPUpgrade、XHTTP；TLS / REALITY、Vision、可选 VLESS Encryption |
 | Trojan，`sort=14` | TCP、WebSocket、gRPC，TLS |
 | 传统 SS，`sort=0` | 多端口支持暂缓，启动时明确报错 |
 | TUIC，`sort=2` | 暂缓，启动时明确报错 |

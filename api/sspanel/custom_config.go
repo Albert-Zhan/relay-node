@@ -29,7 +29,7 @@ func (c *CustomConfig) UnmarshalJSON(data []byte) error {
 		}
 		fields[field], _ = json.Marshal(value)
 	}
-	for _, pair := range [][2]string{{"ws-opts", "ws_opts"}, {"grpc-opts", "grpc_opts"}, {"reality-opts", "reality_opts"}} {
+	for _, pair := range [][2]string{{"ws-opts", "ws_opts"}, {"grpc-opts", "grpc_opts"}, {"reality-opts", "reality_opts"}, {"xhttp-opts", "xhttp_opts"}} {
 		if a, b := fields[pair[0]], fields[pair[1]]; a != nil && b != nil {
 			return fmt.Errorf("configure only one of %s and %s", pair[0], pair[1])
 		} else if b != nil {

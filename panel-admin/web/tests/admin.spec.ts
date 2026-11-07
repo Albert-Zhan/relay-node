@@ -120,3 +120,94 @@ test("administrator manages node access and user limits", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "管理员登录" })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("VLESS REALITY and XHTTP export derived public credentials", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByLabel("用户名", { exact: true })
+    .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
+  await page
+    .getByLabel("密码", { exact: true })
+    .fill(process.env.PANEL_TEST_ADMIN_PASSWORD || "browser-test-password");
+  await page.getByRole("button", { name: "登录管理后台" }).click();
+  await expect(
+    page.getByRole("heading", { name: "概览", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "节点管理", exact: true }).click();
+  await page.getByRole("button", { name: "新建节点", exact: true }).click();
+  let dialog = page.getByRole("dialog");
+  await dialog.getByLabel("节点名称", { exact: true }).fill("E2E VLESS");
+  await dialog.getByLabel("连接地址", { exact: true }).fill("node.example.com");
+  await dialog.getByLabel("协议", { exact: true }).selectOption("vless");
+  await dialog
+    .getByLabel("SNI / Host", { exact: true })
+    .fill("target.example.com");
+  await dialog
+    .getByLabel("REALITY 目标", { exact: true })
+    .fill("target.example.com:443");
+  await dialog
+    .getByRole("checkbox", { name: "启用 VLESS Encryption（ML-KEM-768）" })
+    .check();
+  await dialog.getByRole("button", { name: "保存节点" }).click();
+  await expect(dialog).not.toBeVisible();
+  let row = page.getByRole("row").filter({ hasText: "E2E VLESS" });
+  await expect(row).toContainText("REALITY");
+  await row.getByRole("button", { name: "编辑", exact: true }).click();
+  dialog = page.getByRole("dialog");
+  await dialog
+    .getByText("密钥与高级设置（留空自动生成）", { exact: true })
+    .click();
+  const privateKey = await dialog
+    .getByLabel("REALITY 私钥", { exact: true })
+    .inputValue();
+  const publicKey = await dialog
+    .getByLabel("REALITY 公钥", { exact: true })
+    .inputValue();
+  expect(privateKey).toHaveLength(43);
+  expect(publicKey).toHaveLength(43);
+  expect(privateKey).not.toBe(publicKey);
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await page.getByRole("link", { name: "用户管理", exact: true }).click();
+  await page.getByRole("button", { name: "新建用户", exact: true }).click();
+  dialog = page.getByRole("dialog");
+  await dialog.getByLabel("用户名称", { exact: true }).fill("E2E VLESS User");
+  await dialog.getByRole("checkbox", { name: /E2E VLESS/ }).check();
+  await dialog.getByRole("button", { name: "保存用户" }).click();
+  await expect(dialog).not.toBeVisible();
+  row = page.getByRole("row").filter({ hasText: "E2E VLESS User" });
+  await row.getByRole("button", { name: "客户端配置" }).click();
+  dialog = page.getByRole("dialog");
+  let text = await dialog.getByLabel("配置内容").inputValue();
+  let config = JSON.parse(text).outbounds[0];
+  expect(config.protocol).toBe("vless");
+  expect(config.streamSettings.realitySettings.publicKey).toBe(publicKey);
+  expect(config.settings.vnext[0].users[0].flow).toBe("xtls-rprx-vision");
+  expect(config.settings.vnext[0].users[0].encryption).toMatch(
+    /^mlkem768x25519plus.native.1rtt./,
+  );
+  expect(text).not.toContain(privateKey);
+  await dialog
+    .getByRole("button", { name: "关闭", exact: true })
+    .last()
+    .click();
+  await page.getByRole("link", { name: "节点管理", exact: true }).click();
+  row = page.getByRole("row").filter({ hasText: "E2E VLESS" });
+  await row.getByRole("button", { name: "编辑", exact: true }).click();
+  dialog = page.getByRole("dialog");
+  await dialog.getByLabel("传输方式", { exact: true }).selectOption("xhttp");
+  await dialog
+    .getByLabel("XHTTP 模式", { exact: true })
+    .selectOption("stream-one");
+  await dialog.getByRole("button", { name: "保存节点" }).click();
+  await expect(dialog).not.toBeVisible();
+  await page.getByRole("link", { name: "用户管理", exact: true }).click();
+  row = page.getByRole("row").filter({ hasText: "E2E VLESS User" });
+  await row.getByRole("button", { name: "客户端配置" }).click();
+  text = await page.getByRole("dialog").getByLabel("配置内容").inputValue();
+  config = JSON.parse(text).outbounds[0];
+  expect(config.streamSettings.network).toBe("xhttp");
+  expect(config.streamSettings.xhttpSettings.mode).toBe("stream-one");
+  expect(config.settings.vnext[0].users[0].flow).toBe("xtls-rprx-vision");
+});
