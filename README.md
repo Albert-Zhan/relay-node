@@ -2,6 +2,8 @@
 
 [English](README-en.md) · [文档目录](docs/README.md)
 
+[Panel Admin 管理后台](https://github.com/Albert-Zhan/xrayR/tree/dev/panel-admin)：独立的 Go / React 管理面板，可管理节点、用户和限制，并通过兼容接口对接本后端。部署与配置见其 README。
+
 基于 Xray-core 的 SSPanel 节点后端。填写面板地址、WebAPI 密钥和节点 ID，程序从面板读取协议、监听端口、传输、用户与限速，并回报流量和在线 IP。
 
 本分支仅支持 SSPanel，按官方 `master` WebAPI 实现。这次重构使用新的配置格式，旧配置请按[迁移说明](docs/migration.md)调整。

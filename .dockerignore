@@ -6,3 +6,6 @@ cert
 *.test
 *.out
 dev
+
+# Standalone administration app
+panel-admin/

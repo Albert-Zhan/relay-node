@@ -1,0 +1,342 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Albert-Zhan/xrayR/panel-admin/internal/config"
+	"github.com/Albert-Zhan/xrayR/panel-admin/internal/secret"
+	"github.com/Albert-Zhan/xrayR/panel-admin/internal/store"
+	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+type Server struct {
+	Config config.Config
+	Store  *store.Store
+	Redis  *redis.Client
+	Router *gin.Engine
+}
+type session struct {
+	AdminID uint64 `json:"admin_id"`
+	Version int    `json:"version"`
+	CSRF    string `json:"csrf"`
+}
+
+const cookieName = "panel_session"
+
+func New(cfg config.Config, s *store.Store, r *redis.Client) (*Server, error) {
+	gin.SetMode(gin.ReleaseMode)
+	router := gin.New()
+	if err := router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		return nil, errors.New("invalid trusted proxy configuration")
+	}
+	app := &Server{Config: cfg, Store: s, Redis: r, Router: router}
+	router.Use(func(c *gin.Context) {
+		defer func() {
+			if recover() != nil {
+				log.Print("HTTP handler failed")
+				c.AbortWithStatusJSON(500, gin.H{"error": "服务处理失败"})
+			}
+		}()
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Referrer-Policy", "no-referrer")
+		c.Header("Cache-Control", "no-store")
+		c.Header("X-Frame-Options", "DENY")
+		c.Header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
+		defer cancel()
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})
+	router.GET("/healthz", func(c *gin.Context) {
+		db, err := s.DB.DB()
+		if err != nil || db.PingContext(c.Request.Context()) != nil || r.Ping(c.Request.Context()).Err() != nil {
+			c.JSON(503, gin.H{"status": "unavailable"})
+			return
+		}
+		c.JSON(200, gin.H{"status": "ok"})
+	})
+	router.POST("/api/admin/login", app.login)
+	admin := router.Group("/api/admin", app.authenticate)
+	admin.GET("/session", func(c *gin.Context) {
+		a := adminFrom(c)
+		sess := c.MustGet("session").(session)
+		c.JSON(200, gin.H{"name": a.Name, "csrf_token": sess.CSRF})
+	})
+	admin.POST("/logout", app.logout)
+	admin.POST("/password", app.changePassword)
+	admin.GET("/dashboard", app.dashboard)
+	admin.GET("/nodes", app.listNodes)
+	admin.GET("/nodes/:id", app.getNode)
+	admin.POST("/nodes", app.saveNode)
+	admin.PUT("/nodes/:id", app.saveNode)
+	admin.DELETE("/nodes/:id", app.deleteNode)
+	admin.POST("/nodes/:id/rotate-key", app.rotateNodeKey)
+	admin.POST("/nodes/:id/reset-traffic", app.resetNodeTraffic)
+	admin.POST("/nodes/:id/status", app.nodeStatus)
+	admin.GET("/users", app.listUsers)
+	admin.GET("/users/:id", app.getUser)
+	admin.POST("/users", app.saveUser)
+	admin.PUT("/users/:id", app.saveUser)
+	admin.DELETE("/users/:id", app.deleteUser)
+	admin.POST("/users/:id/reset-traffic", app.resetUserTraffic)
+	admin.POST("/users/:id/rotate-credentials", app.rotateUserCredentials)
+	admin.POST("/users/:id/status", app.userStatus)
+	admin.GET("/users/:id/connections", app.userConnections)
+	admin.GET("/online", app.online)
+	admin.GET("/audits", app.audits)
+	app.registerNodeAPI()
+	router.NoRoute(app.static)
+	return app, nil
+}
+
+func bind(c *gin.Context, target any) bool {
+	d := json.NewDecoder(c.Request.Body)
+	d.DisallowUnknownFields()
+	if d.Decode(target) != nil {
+		c.JSON(400, gin.H{"error": "请求格式或字段不正确"})
+		return false
+	}
+	if d.Decode(new(any)) != io.EOF {
+		c.JSON(400, gin.H{"error": "请求只能包含一个 JSON 对象"})
+		return false
+	}
+	return true
+}
+func fail(c *gin.Context, err error) {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(404, gin.H{"error": "记录不存在"})
+	} else if errors.Is(err, gorm.ErrDuplicatedKey) {
+		c.JSON(409, gin.H{"error": "记录已存在，请刷新后重试"})
+	} else {
+		log.Print("storage operation failed")
+		c.JSON(503, gin.H{"error": "存储暂时不可用，请稍后重试"})
+	}
+}
+func bad(c *gin.Context, message string) { c.JSON(400, gin.H{"error": message}) }
+func idFrom(c *gin.Context) (uint64, bool) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		bad(c, "无效 ID")
+		return 0, false
+	}
+	return id, true
+}
+func pagination(c *gin.Context) (int, int) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	size, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	if page < 1 || page > 100000 {
+		page = 1
+	}
+	if size < 1 || size > 100 {
+		size = 20
+	}
+	return page, size
+}
+func adminFrom(c *gin.Context) store.Admin { return c.MustGet("admin").(store.Admin) }
+func (s *Server) key(value string) string  { return s.Config.RedisPrefix + ":" + value }
+func (s *Server) checkOrigin(c *gin.Context) bool {
+	if origin := c.GetHeader("Origin"); origin != "" && origin != s.Config.PublicURL {
+		c.AbortWithStatusJSON(403, gin.H{"error": "请求来源不匹配"})
+		return false
+	}
+	return true
+}
+
+func (s *Server) authenticate(c *gin.Context) {
+	token, err := c.Cookie(cookieName)
+	if err != nil || len(token) != 64 {
+		c.AbortWithStatusJSON(401, gin.H{"error": "请先登录"})
+		return
+	}
+	raw, err := s.Redis.Get(c.Request.Context(), s.key("session:"+secret.Hash(token))).Bytes()
+	if errors.Is(err, redis.Nil) {
+		c.AbortWithStatusJSON(401, gin.H{"error": "登录已过期"})
+		return
+	}
+	if err != nil {
+		c.AbortWithStatusJSON(503, gin.H{"error": "会话服务暂时不可用"})
+		return
+	}
+	var sess session
+	if json.Unmarshal(raw, &sess) != nil {
+		c.AbortWithStatus(401)
+		return
+	}
+	var admin store.Admin
+	if err := s.Store.DB.WithContext(c.Request.Context()).Select("id", "name", "session_version").First(&admin, sess.AdminID).Error; err != nil || admin.SessionVersion != sess.Version {
+		c.AbortWithStatusJSON(401, gin.H{"error": "登录已失效"})
+		return
+	}
+	if c.Request.Method != "GET" && c.Request.Method != "HEAD" {
+		if !s.checkOrigin(c) {
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(c.GetHeader("X-CSRF-Token")), []byte(sess.CSRF)) != 1 {
+			c.AbortWithStatusJSON(403, gin.H{"error": "安全令牌无效，请刷新页面"})
+			return
+		}
+	}
+	c.Set("admin", admin)
+	c.Set("session", sess)
+	c.Next()
+}
+
+var loginLimiter = redis.NewScript(`local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],60) end; return n`)
+
+func (s *Server) login(c *gin.Context) {
+	if !s.checkOrigin(c) {
+		return
+	}
+	n, err := loginLimiter.Run(c.Request.Context(), s.Redis, []string{s.key("login:" + secret.Hash(c.ClientIP()))}).Int()
+	if err != nil {
+		c.JSON(503, gin.H{"error": "登录服务暂时不可用"})
+		return
+	}
+	if n > 10 {
+		c.Header("Retry-After", "60")
+		c.JSON(429, gin.H{"error": "尝试次数过多，请稍后重试"})
+		return
+	}
+	var input struct {
+		Name     string `json:"name"`
+		Password string `json:"password"`
+	}
+	if !bind(c, &input) {
+		return
+	}
+	if len(input.Name) > 64 || len(input.Password) > 72 {
+		c.JSON(401, gin.H{"error": "用户名或密码不正确"})
+		return
+	}
+	var admin store.Admin
+	err = s.Store.DB.WithContext(c.Request.Context()).Where("name = ?", input.Name).First(&admin).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		fail(c, err)
+		return
+	}
+	hash := admin.PasswordHash
+	if hash == "" {
+		hash = "$2a$10$7EqJtq98hPqEX7fNZaFWoO5MbpY/hc4MWjZCv1g92RCxV5Va6s5ra"
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(input.Password)) != nil || admin.ID == 0 {
+		c.JSON(401, gin.H{"error": "用户名或密码不正确"})
+		return
+	}
+	token := secret.Token()
+	sess := session{AdminID: admin.ID, Version: admin.SessionVersion, CSRF: secret.Token()}
+	data, _ := json.Marshal(sess)
+	if err := s.Redis.Set(c.Request.Context(), s.key("session:"+secret.Hash(token)), data, 8*time.Hour).Err(); err != nil {
+		c.JSON(503, gin.H{"error": "会话服务暂时不可用"})
+		return
+	}
+	if err := store.AuditTx(s.Store.DB.WithContext(c.Request.Context()), admin.ID, "admin.login", "session", c.ClientIP()); err != nil {
+		s.Redis.Del(c.Request.Context(), s.key("session:"+secret.Hash(token)))
+		fail(c, err)
+		return
+	}
+	s.setCookie(c, token, 8*3600)
+	c.JSON(200, gin.H{"name": admin.Name, "csrf_token": sess.CSRF})
+}
+
+func (s *Server) setCookie(c *gin.Context, token string, maxAge int) {
+	http.SetCookie(c.Writer, &http.Cookie{Name: cookieName, Value: token, Path: "/", MaxAge: maxAge, HttpOnly: true, Secure: s.Config.SecureCookie, SameSite: http.SameSiteStrictMode})
+}
+func (s *Server) logout(c *gin.Context) {
+	token, _ := c.Cookie(cookieName)
+	if err := s.Redis.Del(c.Request.Context(), s.key("session:"+secret.Hash(token))).Err(); err != nil {
+		fail(c, err)
+		return
+	}
+	s.setCookie(c, "", -1)
+	c.JSON(200, gin.H{"ok": true})
+}
+func (s *Server) changePassword(c *gin.Context) {
+	var input struct {
+		Current  string `json:"current"`
+		Password string `json:"password"`
+	}
+	if !bind(c, &input) {
+		return
+	}
+	if len(input.Password) < 12 || len(input.Password) > 72 {
+		bad(c, "新密码长度必须为 12–72 字节")
+		return
+	}
+	admin := adminFrom(c)
+	err := s.Store.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		var actual store.Admin
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&actual, admin.ID).Error; err != nil {
+			return err
+		}
+		if bcrypt.CompareHashAndPassword([]byte(actual.PasswordHash), []byte(input.Current)) != nil {
+			return errPassword
+		}
+		hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
+		if err != nil {
+			return err
+		}
+		if err := tx.Model(&store.Admin{}).Where("id = ?", admin.ID).Updates(map[string]any{"password_hash": string(hash), "session_version": gorm.Expr("session_version + 1")}).Error; err != nil {
+			return err
+		}
+		return store.AuditTx(tx, admin.ID, "admin.password", "session", c.ClientIP())
+	})
+	if errors.Is(err, errPassword) {
+		bad(c, "当前密码不正确")
+		return
+	}
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	s.setCookie(c, "", -1)
+	c.JSON(200, gin.H{"ok": true})
+}
+
+var errPassword = errors.New("invalid password")
+
+func (s *Server) static(c *gin.Context) {
+	if c.Request.Method != "GET" && c.Request.Method != "HEAD" || strings.HasPrefix(c.Request.URL.Path, "/api/") || strings.HasPrefix(c.Request.URL.Path, "/mod_mu") {
+		c.JSON(404, gin.H{"error": "接口不存在"})
+		return
+	}
+	clean := filepath.Clean("/" + c.Request.URL.Path)
+	base, err := filepath.Abs(s.Config.WebDir)
+	if err != nil {
+		c.Status(404)
+		return
+	}
+	path := filepath.Join(base, clean)
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		if strings.HasPrefix(clean, "/assets/") {
+			c.Header("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		http.ServeFile(c.Writer, c.Request, path)
+		return
+	}
+	if filepath.Ext(clean) != "" {
+		c.Status(404)
+		return
+	}
+	index := filepath.Join(base, "index.html")
+	if _, err := os.Stat(index); err != nil {
+		c.JSON(503, gin.H{"error": "前端尚未构建，请先运行 web/npm run build"})
+		return
+	}
+	http.ServeFile(c.Writer, c.Request, index)
+}

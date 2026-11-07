@@ -2,6 +2,8 @@
 
 [中文](README.md) · [Documentation](docs/README.md)
 
+[Panel Admin](https://github.com/Albert-Zhan/xrayR/tree/dev/panel-admin) is an independent Go / React administration app for nodes, users and limits, with a compatible node API. Deployment instructions are in its README.
+
 An SSPanel-only node backend built on Xray-core. The panel supplies the protocol, listening port, transport and users; XrayR enforces limits and reports traffic and online IPs.
 
 This branch follows the official SSPanel `master` WebAPI. Its new configuration format replaces the old multi-panel schema. Read the [migration guide](docs/migration.md) before upgrading.

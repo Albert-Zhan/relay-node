@@ -1,0 +1,108 @@
+let csrf = "";
+let unauthorized = () => {};
+export function setSession(token: string, onUnauthorized: () => void) {
+  csrf = token;
+  unauthorized = onUnauthorized;
+}
+export class APIError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+export async function api<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
+  const response = await fetch(`/api/admin${path}`, {
+    method,
+    credentials: "same-origin",
+    headers: {
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(method === "GET" ? {} : { "X-CSRF-Token": csrf }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401 && path !== "/login") unauthorized();
+    throw new APIError(data.error || "请求失败，请稍后重试", response.status);
+  }
+  return data as T;
+}
+export type Session = { name: string; csrf_token: string };
+export type Page<T> = {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+export type Settings = {
+  port: number;
+  public_port: number;
+  transport: string;
+  security: string;
+  server_name: string;
+  path: string;
+  service_name: string;
+  method: string;
+  server_key?: string;
+  udp: boolean;
+};
+export type Node = {
+  id: number;
+  name: string;
+  address: string;
+  protocol: string;
+  enabled: boolean;
+  speed_limit: number;
+  traffic_limit: number;
+  traffic_rate: number;
+  upload: number;
+  download: number;
+  allowed_ips: string[];
+  settings: Settings;
+  online: boolean;
+  last_seen_at: string | null;
+  last_seen_ip: string;
+};
+export type User = {
+  id: number;
+  name: string;
+  enabled: boolean;
+  quota: number;
+  upload: number;
+  download: number;
+  speed_limit: number;
+  ip_limit: number;
+  expires_at: string | null;
+  node_ids: number[];
+};
+export type Online = {
+  node_id: number;
+  user_id: number;
+  ip: string;
+  last_seen_at: string;
+};
+export type Audit = {
+  id: number;
+  admin_id: number;
+  action: string;
+  resource: string;
+  ip: string;
+  created_at: string;
+};
+export type Dashboard = {
+  nodes: number;
+  online_nodes: number;
+  users: number;
+  enabled_users: number;
+  online_users: number;
+  online_ips: number;
+  traffic: { upload: number; download: number };
+  daily: { day: string; upload: number; download: number }[];
+  public_url: string;
+};

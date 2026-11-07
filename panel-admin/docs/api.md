@@ -1,0 +1,80 @@
+# API 契约 v0.1
+
+所有管理接口使用 JSON。大小上限 1 MiB，未知字段拒绝；ID 为正整数，列表使用 `page` / `page_size`，每页最多 100。错误使用 HTTP 4xx / 5xx 与 `{ "error": "..." }`，不返回数据库内部信息。时间为 UTC RFC3339。
+
+## 管理 API
+
+前缀 `/api/admin`。`POST /login` 输入 `{ "name": "admin", "password": "..." }`，成功返回 `{ "name": "admin", "csrf_token": "..." }`，并设置 HttpOnly、SameSite=Strict 会话 Cookie；HTTPS 使用 Secure。登录每来源 IP 每分钟最多 10 次。
+
+除登录外均需 Cookie。写请求还需 `X-CSRF-Token`；如果存在 Origin，必须等于 `PANEL_PUBLIC_URL`。会话绝对有效期 8 小时，前端仅在内存持有 CSRF，不把凭据放入 localStorage。
+
+| 方法 | 路径 | 含义 |
+| --- | --- | --- |
+| GET | `/session` | 当前账户与 CSRF |
+| POST | `/logout` | 撤销当前 Redis 会话 |
+| POST | `/password` | `{current,password}`；变更后所有会话失效 |
+| GET | `/dashboard` | 配置数量、在线统计、累计原始流量与最近七天日统计 |
+| GET / POST | `/nodes` | 分页列表 / 新建，支持 q 搜索 |
+| GET / PUT / DELETE | `/nodes/:id` | 配置详情与接入密钥 / 完整替换配置 / 软删除 |
+| POST | `/nodes/:id/status` | `{enabled:true/false}` |
+| POST | `/nodes/:id/rotate-key` | 旧接入密钥立即失效，详情接口获取新值 |
+| POST | `/nodes/:id/reset-traffic` | 清零节点当前配额计数 |
+| GET / POST | `/users` | 分页列表 / 新建，支持 q 搜索 |
+| GET / PUT / DELETE | `/users/:id` | 网络凭据 / 完整替换用户配置 / 软删除 |
+| GET | `/users/:id/connections` | 按已分配节点导出 Xray outbounds；含敏感凭据 |
+| POST | `/users/:id/status` | `{enabled:true/false}` |
+| POST | `/users/:id/rotate-credentials` | 重新生成 UUID 与协议密码 |
+| POST | `/users/:id/reset-traffic` | 清零用户当前已用流量 |
+| GET | `/online` | 近 180 秒上报，支持 node_id / user_id 过滤 |
+| GET | `/audits` | 操作日志，不含密码、密钥与配置正文 |
+
+创建 / 更新节点：
+
+```json
+{
+  "name": "Node 01", "address": "node.example.com", "protocol": "vmess",
+  "enabled": true, "speed_limit": 100, "traffic_limit": 0, "traffic_rate": 1,
+  "allowed_ips": ["203.0.113.10"],
+  "settings": {
+    "port": 10086, "public_port": 0, "transport": "ws", "security": "tls",
+    "server_name": "node.example.com", "path": "/ray", "service_name": "",
+    "method": "", "server_key": "", "udp": true
+  }
+}
+```
+
+`protocol` 为 vmess / trojan / ss2022。Trojan 强制 TLS；SS2022 强制 tcp + none，method 为 2022-blake3-aes-128-gcm 或 2022-blake3-aes-256-gcm，server_key 留空自动生成匹配长度随机密钥。新增 / 更新返回 `{id}`。详情包含 node、api_key、xrayr_config；列表不返回接入密钥与 SS2022 服务器密钥。
+
+创建 / 更新用户：
+
+```json
+{
+  "name": "User 01", "enabled": true, "quota": 10737418240,
+  "speed_limit": 20, "ip_limit": 2, "expires_at": null, "node_ids": [1]
+}
+```
+
+流量单位字节，速度 Mbps，0 表示不限。凭据自动生成，更新用户配置保留原凭据与已用流量。node_ids 是完整的当前分配列表；撤销绑定保留历史关系，允许节点补报最后一批流量。历史用户 / 节点 ID 不重用。
+
+## SSPanel master 兼容 WebAPI
+
+每个节点有独立 64 字符 ApiKey，以 query `key` 传入，与 SSPanel 的全局 muKey 在格式上兼容，权限范围仅限自己的节点。
+
+| 方法 | 路径 | 参数 / 数据 |
+| --- | --- | --- |
+| GET | `/mod_mu/nodes/:id/info` | key；返回 sort、server、node_speedlimit、custom_config |
+| GET | `/mod_mu/users` | key、node_id；有效且已分配用户数组 |
+| GET | `/mod_mu/func/detect_rules` | key；当前为空数组 |
+| POST | `/mod_mu/users/traffic` | key、node_id；`{"data":[{"user_id":1,"u":100,"d":200}]}` |
+| POST | `/mod_mu/users/aliveip` | key、node_id；`{"data":[{"user_id":1,"ip":"203.0.113.20"}]}` |
+| POST | `/mod_mu/users/detectlog` | key、node_id；兼容确认，当前不存储审计规则命中内容 |
+
+正常响应 `{ret:1,data:...}`。配置、用户、规则接口带 ETag，If-None-Match 命中返回 304。空用户列表返回 `[]`，避免保留已撤销用户。
+
+sort=11 VMess、14 Trojan、1 SS2022。节点下发 `offset_port_node` / `offset_port_user`，以及网络、安全和对应传输选项。用户下发 id、uuid 或 passwd、node_speedlimit、node_iplimit。SS2022 passwd 按 SSPanel master 的 SHA3-256 十六进制字符串前缀派生，再做 Base64；服务器密钥与用户密钥分别维护。
+
+节点暂停以 HTTP 200 + ret=0 返回 `Node is not enabled.` / `Node out of bandwidth.` / `Node not found.`，与当前 XrayR 的暂停恢复识别一致。鉴权失败 401，越权 node_id 为 403。暂停或软删除后仍接受已绑定用户的最终流量上报。
+
+流量每批最多 5000 行，每方向累计最多 1 TiB；同用户重复行先合并，再在同一事务中锁节点、按用户 ID 顺序锁用户，更新原始计量、倍率计费与日统计。无效行或未分配用户导致整批回滚。legacy 请求没有批次标识，不保证网络重试幂等。
+
+在线 IP 转为规范形式（IPv4-mapped IPv6 合并），不接受 zone ID，仅接受该节点历史分配过的用户，保留 180 秒。该数据只作近期展示，实际来源 IP 限制由 XrayR 在连接时执行。

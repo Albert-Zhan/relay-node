@@ -1,0 +1,54 @@
+name: panel-admin
+services:
+  panel:
+    build: .
+    image: panel-admin:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      PANEL_LISTEN: "0.0.0.0:8080"
+      PANEL_PUBLIC_URL: ${PANEL_PUBLIC_URL:?Run init-env first}
+      PANEL_MYSQL_DSN: ${PANEL_MYSQL_DSN:?Run init-env first}
+      PANEL_REDIS_URL: ${PANEL_REDIS_URL:?Run init-env first}
+      PANEL_REDIS_PREFIX: ${PANEL_REDIS_PREFIX:-panel-admin}
+      PANEL_MASTER_KEY: ${PANEL_MASTER_KEY:?Run init-env first}
+      PANEL_ADMIN_NAME: ${PANEL_ADMIN_NAME:-admin}
+      PANEL_ADMIN_PASSWORD: ${PANEL_ADMIN_PASSWORD:?Run init-env first}
+      PANEL_TRUSTED_PROXIES: ${PANEL_TRUSTED_PROXIES:-}
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: panel_admin
+      MYSQL_USER: panel_admin
+      MYSQL_PASSWORD: ${PANEL_DB_PASSWORD:?Run init-env first}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Run init-env first}
+    volumes: [mysql-data:/var/lib/mysql]
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u "$$MYSQL_USER" -D "$$MYSQL_DATABASE" -e "SELECT 1" >/dev/null 2>&1']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${PANEL_REDIS_PASSWORD:?Run init-env first}
+    command: [sh, -ec, 'exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"']
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  mysql-data:
+  redis-data:
