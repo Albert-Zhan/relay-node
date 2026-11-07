@@ -161,7 +161,7 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 		}
 
 		switch c.NodeType {
-		case "V2ray":
+		case "V2ray", "Vmess", "Vless":
 			nodeInfo, err = c.ParseV2rayNodeResponse(nodeInfoResponse)
 		case "Trojan":
 			nodeInfo, err = c.ParseTrojanNodeResponse(nodeInfoResponse)
@@ -747,17 +747,15 @@ func (c *APIClient) ParseSSPanelNodeInfo(nodeInfoResponse *NodeInfoResponse) (*a
 		speedLimit = uint64((nodeInfoResponse.SpeedLimit * 1000000) / 8)
 	}
 
-	parsedPort, err := strconv.ParseInt(nodeConfig.OffsetPortNode, 10, 32)
+	port, err := nodeConfig.listenPort()
 	if err != nil {
 		return nil, err
 	}
 
-	port := uint32(parsedPort)
-
 	switch c.NodeType {
 	case "Shadowsocks":
 		transportProtocol = "tcp"
-	case "V2ray":
+	case "V2ray", "Vmess", "Vless":
 		transportProtocol = nodeConfig.Network
 
 		tlsType := nodeConfig.Security
@@ -765,7 +763,7 @@ func (c *APIClient) ParseSSPanelNodeInfo(nodeInfoResponse *NodeInfoResponse) (*a
 			enableTLS = true
 		}
 
-		if nodeConfig.EnableVless == "1" {
+		if nodeConfig.EnableVless == "1" || c.EnableVless || c.NodeType == "Vless" {
 			enableVless = true
 		}
 	case "Trojan":
@@ -776,6 +774,21 @@ func (c *APIClient) ParseSSPanelNodeInfo(nodeInfoResponse *NodeInfoResponse) (*a
 		if nodeConfig.Network != "" {
 			transportProtocol = nodeConfig.Network // try to read transport protocol from config
 		}
+	}
+
+	var headers map[string]string
+	var authority string
+	if (transportProtocol == "ws" || transportProtocol == "websocket") && nodeConfig.WSOpts != nil {
+		if nodeConfig.WSOpts.Path != nil {
+			nodeConfig.Path = *nodeConfig.WSOpts.Path
+		}
+		headers = nodeConfig.WSOpts.Headers
+	}
+	if transportProtocol == "grpc" && nodeConfig.GRPCOpts != nil {
+		if nodeConfig.GRPCOpts.ServiceName != nil {
+			nodeConfig.Servicename = *nodeConfig.GRPCOpts.ServiceName
+		}
+		authority = nodeConfig.GRPCOpts.Authority
 	}
 
 	// parse reality config
@@ -811,6 +824,8 @@ func (c *APIClient) ParseSSPanelNodeInfo(nodeInfoResponse *NodeInfoResponse) (*a
 		ServerKey:         nodeConfig.ServerKey,
 		ServiceName:       nodeConfig.Servicename,
 		Header:            nodeConfig.Header,
+		Headers:           headers,
+		Authority:         authority,
 		EnableREALITY:     nodeConfig.EnableREALITY,
 		REALITYConfig:     realityConfig,
 	}

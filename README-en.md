@@ -26,6 +26,8 @@ Automatic speed limits use the actual elapsed time between counter samples, incl
 
 Valid empty user arrays revoke all users. Invalid JSON, missing or null arrays remain errors. Failed responses do not commit ETags. Invalid rules return errors instead of terminating the process.
 
+If user synchronization and its rollback both fail, the next poll rebuilds the validated cached node before fetching panel state. Core account diagnostics expose UID and operation, while keeping credential-bearing causes out of formatted errors.
+
 Reload prepares the new configuration before closing the old instance. Activation failures restore cached node state without fetching panel data. A successful reload rebuilds the instance and interrupts existing connections.
 
 Panel-driven node updates also recover cached state after teardown or installation failures. Incomplete cleanup is retried before further panel requests, allowing recovery during a panel outage. Persistent port conflicts or handler-removal failures must clear before recovery can complete.
@@ -41,6 +43,12 @@ Pending admissions reserve local capacity without appearing online. Rejections a
 Remote status, online-user and illegal-behavior reporting depend on each adapter. NewV2board currently implements configuration, user retrieval, traffic upload and rule retrieval; its other report methods are no-ops. Local enforcement remains available.
 
 Panel errors expose node ID, operation, controlled error categories and HTTP status when available. API debug output records HTTP metadata only, without headers, query parameters or bodies. Original causes remain available through `errors.Is` / `errors.As`; do not log unwrapped causes directly.
+
+### SSPanel custom configuration
+
+`offset_port_node` accepts an integer or decimal integer string in 1–65535. Legacy string flags remain supported; flags such as `enable_vless` and `allow_insecure` also accept booleans or numeric `0/1`. `allow_insecure` is a client subscription setting and does not disable this node's TLS validation.
+
+Use either `ws-opts` / `ws_opts` or `grpc-opts` / `grpc_opts`; specifying both aliases in one group is rejected. Nested `path` and `grpc-service-name` override legacy flat `path` and `servicename` when present. WebSocket headers, including Host, reach the transport without replacing the top-level host. TLS certificates remain configured through local `ControllerConfig.CertConfig`. SSPanel retains responsibility for plans, expiry and billing multipliers; the backend reports raw byte counts.
 
 ## Validation and release
 

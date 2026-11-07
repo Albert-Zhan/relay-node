@@ -185,10 +185,19 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 		streamSetting.TCPSettings = tcpSetting
 	case "websocket":
 		headers := make(map[string]string)
-		headers["Host"] = nodeInfo.Host
+		for name, value := range nodeInfo.Headers {
+			headers[name] = value
+		}
+		host := nodeInfo.Host
+		for name, value := range headers {
+			if strings.EqualFold(name, "Host") {
+				host = value
+				delete(headers, name)
+			}
+		}
 		wsSettings := &conf.WebSocketConfig{
 			AcceptProxyProtocol: config.EnableProxyProtocol,
-			Host:                nodeInfo.Host,
+			Host:                host,
 			Path:                nodeInfo.Path,
 			Headers:             headers,
 		}
