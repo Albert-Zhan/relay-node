@@ -41,7 +41,7 @@ jobs:
       PANEL_MYSQL_DSN: 'root:ci-mysql-password@tcp(127.0.0.1:3306)/panel_admin_browser?parseTime=true'
       PANEL_REDIS_URL: 'redis://127.0.0.1:6379/0'
       PANEL_REDIS_PREFIX: ci-browser
-      PANEL_MASTER_KEY: 'ab0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+      PANEL_MASTER_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
       PANEL_PUBLIC_URL: 'http://127.0.0.1:8080'
       PANEL_ADMIN_PASSWORD: browser-test-password
       PANEL_TEST_ADMIN_PASSWORD: browser-test-password
