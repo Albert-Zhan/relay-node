@@ -1,11 +1,10 @@
 package sspanel
 
 import (
-	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -28,6 +27,7 @@ var (
 
 // APIClient create a api client to the panel.
 type APIClient struct {
+	initErr             error
 	client              *resty.Client
 	APIHost             string
 	NodeID              int
@@ -49,7 +49,7 @@ type APIClient struct {
 func New(apiConfig *api.Config) *APIClient {
 	client := resty.New()
 
-	client.SetRetryCount(3)
+	client.SetRetryCount(0) // The controller retries reports; POST delivery may be ambiguous.
 	if apiConfig.Timeout > 0 {
 		client.SetTimeout(time.Duration(apiConfig.Timeout) * time.Second)
 	} else {
@@ -70,9 +70,10 @@ func New(apiConfig *api.Config) *APIClient {
 	// Add support for muKey
 	client.SetQueryParam("muKey", apiConfig.Key)
 	// Read local rule list
-	localRuleList := readLocalRuleList(apiConfig.RuleListPath)
+	localRuleList, localRuleErr := api.ReadLocalRules(apiConfig.RuleListPath)
 
 	return &APIClient{
+		initErr:             localRuleErr,
 		client:              client,
 		NodeID:              apiConfig.NodeID,
 		Key:                 apiConfig.Key,
@@ -89,45 +90,6 @@ func New(apiConfig *api.Config) *APIClient {
 	}
 }
 
-// readLocalRuleList reads the local rule list file
-func readLocalRuleList(path string) (LocalRuleList []api.DetectRule) {
-	LocalRuleList = make([]api.DetectRule, 0)
-	if path != "" {
-		// open the file
-		file, err := os.Open(path)
-
-		defer func(file *os.File) {
-			err := file.Close()
-			if err != nil {
-				log.Printf("Error when closing file: %s", err)
-			}
-		}(file)
-		// handle errors while opening
-		if err != nil {
-			log.Printf("Error when opening file: %s", err)
-			return LocalRuleList
-		}
-
-		fileScanner := bufio.NewScanner(file)
-
-		// read line by line
-		for fileScanner.Scan() {
-			LocalRuleList = append(LocalRuleList, api.DetectRule{
-				ID:      -1,
-				Pattern: regexp.MustCompile(fileScanner.Text()),
-			})
-		}
-		// handle first encountered error while reading
-		if err := fileScanner.Err(); err != nil {
-			log.Fatalf("Error while reading file: %s", err)
-			return
-		}
-	}
-
-	return LocalRuleList
-}
-
-// Describe return a description of the client
 func (c *APIClient) Describe() api.ClientInfo {
 	return api.ClientInfo{APIHost: c.APIHost, NodeID: c.NodeID, Key: c.Key, NodeType: c.NodeType}
 }
@@ -146,9 +108,8 @@ func (c *APIClient) parseResponse(res *resty.Response, path string, err error) (
 		return nil, fmt.Errorf("request %s failed: %s", c.assembleURL(path), err)
 	}
 
-	if res.StatusCode() > 400 {
-		body := res.Body()
-		return nil, fmt.Errorf("request %s failed: %s, %v", c.assembleURL(path), string(body), err)
+	if res.StatusCode() >= 400 {
+		return nil, fmt.Errorf("panel returned HTTP %d", res.StatusCode())
 	}
 	response := res.Result().(*Response)
 
@@ -161,6 +122,9 @@ func (c *APIClient) parseResponse(res *resty.Response, path string, err error) (
 
 // GetNodeInfo will pull NodeInfo Config from ssPanel
 func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 	path := fmt.Sprintf("/mod_mu/nodes/%d/info", c.NodeID)
 	res, err := c.client.R().
 		SetResult(&Response{}).
@@ -168,13 +132,18 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 		ForceContentType("application/json").
 		Get(path)
 	// Etag identifier for a specific version of a resource. StatusCode = 304 means no changed
+	if err != nil {
+		return nil, fmt.Errorf("panel request failed: %w", err)
+	}
 	if res.StatusCode() == 304 {
 		return nil, errors.New(api.NodeNotModified)
 	}
 
-	if res.Header().Get("ETag") != "" && res.Header().Get("ETag") != c.eTags["node"] {
-		c.eTags["node"] = res.Header().Get("ETag")
-	}
+	defer func() {
+		if err == nil {
+			c.eTags["node"] = res.Header().Get("ETag")
+		}
+	}()
 
 	response, err := c.parseResponse(res, path, err)
 	if err != nil {
@@ -229,6 +198,9 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 
 // GetUserList will pull user form ssPanel
 func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 	path := "/mod_mu/users"
 	res, err := c.client.R().
 		SetQueryParam("node_id", strconv.Itoa(c.NodeID)).
@@ -237,13 +209,18 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 		ForceContentType("application/json").
 		Get(path)
 	// Etag identifier for a specific version of a resource. StatusCode = 304 means no changed
+	if err != nil {
+		return nil, fmt.Errorf("panel request failed: %w", err)
+	}
 	if res.StatusCode() == 304 {
 		return nil, errors.New(api.UserNotModified)
 	}
 
-	if res.Header().Get("ETag") != "" && res.Header().Get("ETag") != c.eTags["users"] {
-		c.eTags["users"] = res.Header().Get("ETag")
-	}
+	defer func() {
+		if err == nil {
+			c.eTags["users"] = res.Header().Get("ETag")
+		}
+	}()
 
 	response, err := c.parseResponse(res, path, err)
 	if err != nil {
@@ -345,6 +322,9 @@ func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) error {
 
 // GetNodeRule will pull the audit rule form ssPanel
 func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 	ruleList := c.LocalRuleList
 	path := "/mod_mu/func/detect_rules"
 	res, err := c.client.R().
@@ -354,13 +334,18 @@ func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
 		Get(path)
 
 	// Etag identifier for a specific version of a resource. StatusCode = 304 means no changed
+	if err != nil {
+		return nil, fmt.Errorf("panel request failed: %w", err)
+	}
 	if res.StatusCode() == 304 {
 		return nil, errors.New(api.RuleNotModified)
 	}
 
-	if res.Header().Get("ETag") != "" && res.Header().Get("ETag") != c.eTags["rules"] {
-		c.eTags["rules"] = res.Header().Get("ETag")
-	}
+	defer func() {
+		if err == nil {
+			c.eTags["rules"] = res.Header().Get("ETag")
+		}
+	}()
 
 	response, err := c.parseResponse(res, path, err)
 	if err != nil {
@@ -374,9 +359,13 @@ func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
 	}
 
 	for _, r := range *ruleListResponse {
+		pattern, err := regexp.Compile(r.Content)
+		if err != nil {
+			return nil, fmt.Errorf("invalid panel rule: %w", err)
+		}
 		ruleList = append(ruleList, api.DetectRule{
 			ID:      r.ID,
-			Pattern: regexp.MustCompile(r.Content),
+			Pattern: pattern,
 		})
 	}
 	return &ruleList, nil
@@ -858,3 +847,9 @@ func compareVersion(version1, version2 string) int {
 	}
 	return 0
 }
+
+func (c *APIClient) SetContext(ctx context.Context) {
+	c.client.OnBeforeRequest(func(_ *resty.Client, req *resty.Request) error { req.SetContext(ctx); return nil })
+}
+
+func (c *APIClient) InvalidateCache() { c.eTags = make(map[string]string) }

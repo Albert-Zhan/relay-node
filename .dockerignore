@@ -1,0 +1,8 @@
+.git
+.idea
+dist
+cert
+*.log
+*.test
+*.out
+dev

@@ -7,9 +7,11 @@ import (
 )
 
 var (
-	version  = "0.9.6"
-	codename = "XrayR"
-	intro    = "A Xray backend that supports many panels"
+	version   = "dev"
+	commit    = "unknown"
+	buildTime = "unknown"
+	codename  = "XrayR"
+	intro     = "A Xray backend that supports many panels"
 )
 
 func init() {
@@ -23,5 +25,5 @@ func init() {
 }
 
 func showVersion() {
-	fmt.Printf("%s %s (%s) \n", codename, version, intro)
+	fmt.Printf("%s %s (%s) commit=%s built=%s\n", codename, version, intro, commit, buildTime)
 }

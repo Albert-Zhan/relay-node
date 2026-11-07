@@ -1,85 +1,77 @@
-// Package rule is to control the audit rule behaviors
 package rule
 
 import (
-	"context"
 	"fmt"
-	"reflect"
 	"strconv"
 	"strings"
 	"sync"
-
-	mapset "github.com/deckarep/golang-set"
-	"github.com/xtls/xray-core/common/errors"
 
 	"github.com/XrayR-project/XrayR/api"
 )
 
 type Manager struct {
-	InboundRule         *sync.Map // Key: Tag, Value: []api.DetectRule
-	InboundDetectResult *sync.Map // key: Tag, Value: mapset.NewSet []api.DetectResult
+	mu      sync.Mutex
+	rules   map[string][]api.DetectRule
+	results map[string]map[api.DetectResult]bool
 }
 
 func New() *Manager {
-	return &Manager{
-		InboundRule:         new(sync.Map),
-		InboundDetectResult: new(sync.Map),
-	}
+	return &Manager{rules: make(map[string][]api.DetectRule), results: make(map[string]map[api.DetectResult]bool)}
 }
 
-func (r *Manager) UpdateRule(tag string, newRuleList []api.DetectRule) error {
-	if value, ok := r.InboundRule.LoadOrStore(tag, newRuleList); ok {
-		oldRuleList := value.([]api.DetectRule)
-		if !reflect.DeepEqual(oldRuleList, newRuleList) {
-			r.InboundRule.Store(tag, newRuleList)
+func (m *Manager) UpdateRule(tag string, rules []api.DetectRule) error {
+	for _, rule := range rules {
+		if rule.Pattern == nil {
+			return fmt.Errorf("rule %d has no pattern", rule.ID)
 		}
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.rules[tag] = append([]api.DetectRule{}, rules...)
 	return nil
 }
 
-func (r *Manager) GetDetectResult(tag string) (*[]api.DetectResult, error) {
-	detectResult := make([]api.DetectResult, 0)
-	if value, ok := r.InboundDetectResult.LoadAndDelete(tag); ok {
-		resultSet := value.(mapset.Set)
-		it := resultSet.Iterator()
-		for result := range it.C {
-			detectResult = append(detectResult, result.(api.DetectResult))
-		}
-	}
-	return &detectResult, nil
+func (m *Manager) Delete(tag string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.rules, tag)
+	delete(m.results, tag)
 }
 
-func (r *Manager) Detect(tag string, destination string, email string) (reject bool) {
-	reject = false
-	var hitRuleID = -1
-	// If we have some rule for this inbound
-	if value, ok := r.InboundRule.Load(tag); ok {
-		ruleList := value.([]api.DetectRule)
-		for _, r := range ruleList {
-			if r.Pattern.Match([]byte(destination)) {
-				hitRuleID = r.ID
-				reject = true
-				break
-			}
-		}
-		// If we hit some rule
-		if reject && hitRuleID != -1 {
-			l := strings.Split(email, "|")
-			uid, err := strconv.Atoi(l[len(l)-1])
-			if err != nil {
-				errors.LogDebug(context.Background(), fmt.Sprintf("Record illegal behavior failed! Cannot find user's uid: %s", email))
-				return reject
-			}
-			newSet := mapset.NewSetWith(api.DetectResult{UID: uid, RuleID: hitRuleID})
-			// If there are any hit history
-			if v, ok := r.InboundDetectResult.LoadOrStore(tag, newSet); ok {
-				resultSet := v.(mapset.Set)
-				// If this is a new record
-				if resultSet.Add(api.DetectResult{UID: uid, RuleID: hitRuleID}) {
-					r.InboundDetectResult.Store(tag, resultSet)
-				}
-			}
-		}
+func (m *Manager) GetDetectResult(tag string) (*[]api.DetectResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	results := make([]api.DetectResult, 0, len(m.results[tag]))
+	for result := range m.results[tag] {
+		results = append(results, result)
 	}
-	return reject
+	delete(m.results, tag)
+	return &results, nil
+}
+
+func (m *Manager) Detect(tag, destination, email string) bool {
+	m.mu.Lock()
+	rules := m.rules[tag]
+	m.mu.Unlock()
+	for _, rule := range rules {
+		if !rule.Pattern.MatchString(destination) {
+			continue
+		}
+		if rule.ID >= 0 {
+			_, suffix, _ := strings.Cut(email, "|")
+			if i := strings.LastIndexByte(suffix, '|'); i >= 0 {
+				suffix = suffix[i+1:]
+			}
+			if uid, err := strconv.Atoi(suffix); err == nil {
+				m.mu.Lock()
+				if m.results[tag] == nil {
+					m.results[tag] = make(map[api.DetectResult]bool)
+				}
+				m.results[tag][api.DetectResult{UID: uid, RuleID: rule.ID}] = true
+				m.mu.Unlock()
+			}
+		}
+		return true
+	}
+	return false
 }

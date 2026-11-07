@@ -2,17 +2,14 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/xtls/xray-core/common/protocol"
-	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/inbound"
 	"github.com/xtls/xray-core/features/outbound"
-	"github.com/xtls/xray-core/features/policy"
-	"github.com/xtls/xray-core/features/stats"
 	"github.com/xtls/xray-core/proxy"
-	"github.com/xtls/xray-core/transport"
 
 	"github.com/XrayR-project/XrayR/api"
 	"github.com/XrayR-project/XrayR/common/limiter"
@@ -23,23 +20,12 @@ func (c *Controller) removeInbound(tag string) error {
 	return err
 }
 
-// statsOutboundWrapper wraps outbound.Handler to ensure user downlink traffic is counted.
-type statsOutboundWrapper struct {
-	outbound.Handler
-	pm policy.Manager
-	sm stats.Manager
-}
-
-func (w *statsOutboundWrapper) Dispatch(ctx context.Context, link *transport.Link) {
-	// Disable kernel splice to avoid Vision/REALITY bypassing userland stats path
-	if sess := session.InboundFromContext(ctx); sess != nil {
-		sess.CanSpliceCopy = 3
-	}
-	w.Handler.Dispatch(ctx, link)
-}
-
 func (c *Controller) removeOutbound(tag string) error {
+	handler := c.obm.GetHandler(tag)
 	err := c.obm.RemoveHandler(context.Background(), tag)
+	if handler != nil {
+		return errors.Join(err, handler.Close())
+	}
 	return err
 }
 
@@ -53,6 +39,10 @@ func (c *Controller) addInbound(config *core.InboundHandlerConfig) error {
 		return fmt.Errorf("not an InboundHandler: %s", err)
 	}
 	if err := c.ibm.AddHandler(context.Background(), handler); err != nil {
+		if actual, _ := c.ibm.GetHandler(context.Background(), config.Tag); actual == handler {
+			c.ibm.RemoveHandler(context.Background(), config.Tag)
+		}
+		handler.Close()
 		return err
 	}
 	return nil
@@ -67,9 +57,12 @@ func (c *Controller) addOutbound(config *core.OutboundHandlerConfig) error {
 	if !ok {
 		return fmt.Errorf("not an InboundHandler: %s", err)
 	}
-	// Wrap outbound handler to ensure downlink stats are always counted (e.g., REALITY/VLESS cases)
-	handler = &statsOutboundWrapper{Handler: handler, pm: c.pm, sm: c.stm}
+
 	if err := c.obm.AddHandler(context.Background(), handler); err != nil {
+		if actual := c.dispatcher.Manager.GetHandler(config.Tag); actual == handler {
+			c.obm.RemoveHandler(context.Background(), config.Tag)
+		}
+		handler.Close()
 		return err
 	}
 	return nil
@@ -89,24 +82,26 @@ func (c *Controller) addUsers(users []*protocol.User, tag string) error {
 	if !ok {
 		return fmt.Errorf("handler %s has not implemented proxy.UserManager", tag)
 	}
+	var added []string
+	rollback := func(cause error) error {
+		for _, email := range added {
+			userManager.RemoveUser(context.Background(), email)
+		}
+		return cause
+	}
 	for _, item := range users {
+		if item == nil {
+			return rollback(fmt.Errorf("invalid user account"))
+		}
 		mUser, err := item.ToMemoryUser()
 		if err != nil {
-			return err
+			return rollback(err)
 		}
 		err = userManager.AddUser(context.Background(), mUser)
 		if err != nil {
-			return err
+			return rollback(err)
 		}
-		// Pre-register per-user traffic counters so core can increment them (downlink/uplink)
-		uName := "user>>>" + mUser.Email + ">>>traffic>>>uplink"
-		dName := "user>>>" + mUser.Email + ">>>traffic>>>downlink"
-		if _, _ = stats.GetOrRegisterCounter(c.stm, uName); true {
-			// no-op
-		}
-		if _, _ = stats.GetOrRegisterCounter(c.stm, dName); true {
-			// no-op
-		}
+		added = append(added, mUser.Email)
 	}
 	return nil
 }
@@ -123,7 +118,7 @@ func (c *Controller) removeUsers(users []string, tag string) error {
 
 	userManager, ok := inboundInstance.GetInbound().(proxy.UserManager)
 	if !ok {
-		return fmt.Errorf("handler %s is not implement proxy.UserManager", err)
+		return fmt.Errorf("handler %s does not implement proxy.UserManager", tag)
 	}
 	for _, email := range users {
 		err = userManager.RemoveUser(context.Background(), email)
@@ -132,33 +127,6 @@ func (c *Controller) removeUsers(users []string, tag string) error {
 		}
 	}
 	return nil
-}
-
-func (c *Controller) getTraffic(email string) (up int64, down int64, upCounter stats.Counter, downCounter stats.Counter) {
-	upName := "user>>>" + email + ">>>traffic>>>uplink"
-	downName := "user>>>" + email + ">>>traffic>>>downlink"
-	upCounter = c.stm.GetCounter(upName)
-	downCounter = c.stm.GetCounter(downName)
-	if upCounter != nil && upCounter.Value() != 0 {
-		up = upCounter.Value()
-	} else {
-		upCounter = nil
-	}
-	if downCounter != nil && downCounter.Value() != 0 {
-		down = downCounter.Value()
-	} else {
-		downCounter = nil
-	}
-	return up, down, upCounter, downCounter
-}
-
-func (c *Controller) resetTraffic(upCounterList *[]stats.Counter, downCounterList *[]stats.Counter) {
-	for _, upCounter := range *upCounterList {
-		upCounter.Set(0)
-	}
-	for _, downCounter := range *downCounterList {
-		downCounter.Set(0)
-	}
 }
 
 func (c *Controller) AddInboundLimiter(tag string, nodeSpeedLimit uint64, userList *[]api.UserInfo, globalDeviceLimitConfig *limiter.GlobalDeviceLimitConfig) error {

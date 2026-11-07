@@ -53,7 +53,7 @@ func main() {
 	}
 
 	panel.logger.Printf("listening on http://%s", *listen)
-	panel.logger.Printf("node_id=%d token=%q", *nodeID, *token)
+	panel.logger.Printf("node_id=%d", *nodeID)
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		panel.logger.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func main() {
 
 func (p *mockPanel) logRequest(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p.logger.Printf("%s %s query=%q", r.Method, r.URL.Path, r.URL.RawQuery)
+		p.logger.Printf("%s %s", r.Method, r.URL.Path)
 		next.ServeHTTP(w, r)
 	})
 }

@@ -1,6 +1,8 @@
 package limiter
 
 type GlobalDeviceLimitConfig struct {
+	Namespace     string `mapstructure:"Namespace"`
+	FailClosed    bool   `mapstructure:"FailClosed"`
 	Enable        bool   `mapstructure:"Enable"`
 	RedisNetwork  string `mapstructure:"RedisNetwork"` // tcp or unix
 	RedisAddr     string `mapstructure:"RedisAddr"`    // host:port, or /path/to/unix.sock

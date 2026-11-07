@@ -39,6 +39,8 @@ Nodes:
         LimitSpeed: 0 # The speedlimit of a limited user (unit: mbps)
         LimitDuration: 0 # How many minutes will the limiting last (unit: minute)
       GlobalDeviceLimitConfig:
+        Namespace: default-panel # Use a distinct namespace for each panel
+        FailClosed: false # Reject new connections on Redis errors when true
         Enable: false # Enable the global device limit of a user
         RedisNetwork: tcp # Redis protocol, tcp or unix
         RedisAddr: 127.0.0.1:6379 # Redis server address, or unix socket path
@@ -142,3 +144,4 @@ Nodes:
 #        DNSEnv: # DNS ENV option used by DNS provider
 #          ALICLOUD_ACCESS_KEY: aaa
 #          ALICLOUD_SECRET_KEY: bbb
+

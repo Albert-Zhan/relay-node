@@ -1,487 +1,213 @@
 package mydispatcher
 
-//go:generate go run github.com/xtls/xray-core/common/errors/errorgen
-
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/xtls/xray-core/app/dispatcher"
+	"github.com/xtls/xray-core/app/proxyman"
+	coreoutbound "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
-	"github.com/xtls/xray-core/common/errors"
-	"github.com/xtls/xray-core/common/log"
-	"github.com/xtls/xray-core/common/net"
-	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/dns"
 	"github.com/xtls/xray-core/features/outbound"
-	"github.com/xtls/xray-core/features/policy"
-	"github.com/xtls/xray-core/features/routing"
-	routingSession "github.com/xtls/xray-core/features/routing/session"
-	"github.com/xtls/xray-core/features/stats"
 	"github.com/xtls/xray-core/transport"
-	"github.com/xtls/xray-core/transport/pipe"
 
 	"github.com/XrayR-project/XrayR/common/limiter"
 	"github.com/XrayR-project/XrayR/common/rule"
 )
 
-var errSniffingTimeout = newError("timeout on sniffing")
-
-type cachedReader struct {
-	sync.Mutex
-	reader *pipe.Reader
-	cache  buf.MultiBuffer
-}
-
-func (r *cachedReader) Cache(b *buf.Buffer) {
-	mb, _ := r.reader.ReadMultiBufferTimeout(time.Millisecond * 100)
-	r.Lock()
-	if !mb.IsEmpty() {
-		r.cache, _ = buf.MergeMulti(r.cache, mb)
-	}
-	b.Clear()
-	rawBytes := b.Extend(buf.Size)
-	n := r.cache.Copy(rawBytes)
-	b.Resize(0, int32(n))
-	r.Unlock()
-}
-
-func (r *cachedReader) readInternal() buf.MultiBuffer {
-	r.Lock()
-	defer r.Unlock()
-
-	if r.cache != nil && !r.cache.IsEmpty() {
-		mb := r.cache
-		r.cache = nil
-		return mb
-	}
-
-	return nil
-}
-
-func (r *cachedReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
-	mb := r.readInternal()
-	if mb != nil {
-		return mb, nil
-	}
-
-	return r.reader.ReadMultiBuffer()
-}
-
-func (r *cachedReader) ReadMultiBufferTimeout(timeout time.Duration) (buf.MultiBuffer, error) {
-	mb := r.readInternal()
-	if mb != nil {
-		return mb, nil
-	}
-
-	return r.reader.ReadMultiBufferTimeout(timeout)
-}
-
-func (r *cachedReader) Interrupt() {
-	r.Lock()
-	if r.cache != nil {
-		r.cache = buf.ReleaseMulti(r.cache)
-	}
-	r.Unlock()
-	r.reader.Interrupt()
-}
-
-// DefaultDispatcher is a custom implementation that embeds the official dispatcher
-// and adds XrayR-specific features like rate limiting and rule management.
+// DefaultDispatcher decorates outbound management with XrayR's user policies.
+// The official routing dispatcher remains registered for VLESS and Mux, which
+// require its concrete type. Every outbound, including custom routes, passes
+// through this manager.
 type DefaultDispatcher struct {
-	*dispatcher.DefaultDispatcher
-	ohm         outbound.Manager
-	router      routing.Router
-	policy      policy.Manager
-	stats       stats.Manager
-	dns         dns.Client
-	fdns        dns.FakeDNSEngine
+	outbound.Manager
 	Limiter     *limiter.Limiter
 	RuleManager *rule.Manager
+	mu          sync.Mutex
+	active      map[*activeLink]bool
+	blocked     map[string]bool
 }
 
 func init() {
-	common.Must(common.RegisterConfig((*Config)(nil), func(ctx context.Context, config interface{}) (interface{}, error) {
-		// First create the official dispatcher
-		officialDispatcher := new(dispatcher.DefaultDispatcher)
-		d := &DefaultDispatcher{
-			DefaultDispatcher: officialDispatcher,
-		}
-
-		if err := core.RequireFeatures(ctx, func(om outbound.Manager, router routing.Router, pm policy.Manager, sm stats.Manager, dc dns.Client) error {
-			core.OptionalFeatures(ctx, func(fdns dns.FakeDNSEngine) {
-				d.fdns = fdns
-			})
-			// Initialize the official dispatcher with an empty config
-			dispatcherConfig := &dispatcher.Config{
-				Settings: &dispatcher.SessionConfig{},
-			}
-			if err := officialDispatcher.Init(dispatcherConfig, om, router, pm, sm); err != nil {
-				return err
-			}
-			// Initialize our custom fields
-			return d.Init(config.(*Config), om, router, pm, sm, dc)
-		}); err != nil {
+	common.Must(common.RegisterConfig((*Config)(nil), func(ctx context.Context, _ interface{}) (interface{}, error) {
+		manager, err := coreoutbound.New(ctx, &proxyman.OutboundConfig{})
+		if err != nil {
 			return nil, err
 		}
-		return d, nil
+		return &DefaultDispatcher{
+			Manager:     manager,
+			Limiter:     limiter.New(),
+			RuleManager: rule.New(),
+			active:      make(map[*activeLink]bool), blocked: make(map[string]bool),
+		}, nil
 	}))
 }
 
-// Init initializes DefaultDispatcher.
-func (d *DefaultDispatcher) Init(config *Config, om outbound.Manager, router routing.Router, pm policy.Manager, sm stats.Manager, dns dns.Client) error {
-	d.ohm = om
-	d.router = router
-	d.policy = pm
-	d.stats = sm
-	d.Limiter = limiter.New()
-	d.RuleManager = rule.New()
-	d.dns = dns
+func (*DefaultDispatcher) Type() interface{} { return Type() }
+
+func (d *DefaultDispatcher) Close() error {
+	return errors.Join(d.CloseInbound(""), d.Manager.Close(), d.Limiter.Close())
+}
+
+type activeLink struct {
+	tag    string
+	reader buf.Reader
+	writer buf.Writer
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func (d *DefaultDispatcher) OpenInbound(tag string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.blocked, tag)
+}
+
+// CloseInbound cancels active policy links and waits before counters are drained.
+func (d *DefaultDispatcher) CloseInbound(tag string) error {
+	d.mu.Lock()
+	if d.blocked == nil {
+		d.blocked = make(map[string]bool)
+	}
+	d.blocked[tag] = true
+	var links []*activeLink
+	for link := range d.active {
+		if tag == "" || link.tag == tag {
+			links = append(links, link)
+		}
+	}
+	d.mu.Unlock()
+	for _, link := range links {
+		link.cancel()
+		common.Interrupt(link.reader)
+		common.Interrupt(link.writer)
+	}
+	timeout := time.NewTimer(10 * time.Second)
+	defer timeout.Stop()
+	for _, link := range links {
+		select {
+		case <-link.done:
+		case <-timeout.C:
+			return fmt.Errorf("timed out stopping node connections")
+		}
+	}
 	return nil
 }
 
-// Type implements common.HasType for registering as a separate feature, not overriding core dispatcher.
-func (*DefaultDispatcher) Type() interface{} {
-	return Type()
+func (d *DefaultDispatcher) GetHandler(tag string) outbound.Handler {
+	return d.wrap(d.Manager.GetHandler(tag), false)
 }
 
-// Start implements common.Runnable.
-func (*DefaultDispatcher) Start() error {
+func (d *DefaultDispatcher) GetDefaultHandler() outbound.Handler {
+	return d.wrap(d.Manager.GetDefaultHandler(), true)
+}
+
+func (d *DefaultDispatcher) ListHandlers(ctx context.Context) []outbound.Handler {
+	handlers := d.Manager.ListHandlers(ctx)
+	for i, h := range handlers {
+		handlers[i] = d.wrap(h, false)
+	}
+	return handlers
+}
+
+func (d *DefaultDispatcher) Select(selectors []string) []string {
+	if selector, ok := d.Manager.(outbound.HandlerSelector); ok {
+		return selector.Select(selectors)
+	}
 	return nil
 }
 
-// Close implements common.Closable.
-func (*DefaultDispatcher) Close() error {
-	return nil
+func (d *DefaultDispatcher) wrap(h outbound.Handler, fallback bool) outbound.Handler {
+	if h == nil {
+		return nil
+	}
+	return &policyHandler{Handler: h, owner: d, fallback: fallback}
 }
 
-func (d *DefaultDispatcher) getLink(ctx context.Context) (*transport.Link, *transport.Link, error) {
-	opt := pipe.OptionsFromContext(ctx)
-	uplinkReader, uplinkWriter := pipe.New(opt...)
-	downlinkReader, downlinkWriter := pipe.New(opt...)
+type policyContextKey struct{}
 
-	inboundLink := &transport.Link{
-		Reader: downlinkReader,
-		Writer: uplinkWriter,
-	}
-
-	outboundLink := &transport.Link{
-		Reader: uplinkReader,
-		Writer: downlinkWriter,
-	}
-
-	sessionInbound := session.InboundFromContext(ctx)
-	var user *protocol.MemoryUser
-	if sessionInbound != nil {
-		// Disable splice to avoid Vision/REALITY bypassing stats path
-		sessionInbound.CanSpliceCopy = 3
-		user = sessionInbound.User
-		sessionInbound.CanSpliceCopy = 3
-	}
-
-	if user != nil && len(user.Email) > 0 {
-		// Speed Limit and Device Limit
-		bucket, ok, reject := d.Limiter.GetUserBucket(sessionInbound.Tag, user.Email, sessionInbound.Source.Address.IP().String())
-		if reject {
-			errors.LogWarning(ctx, "Devices reach the limit: ", user.Email)
-			common.Close(outboundLink.Writer)
-			common.Close(inboundLink.Writer)
-			common.Interrupt(outboundLink.Reader)
-			common.Interrupt(inboundLink.Reader)
-			return nil, nil, newError("Devices reach the limit: ", user.Email)
-		}
-		if ok {
-			inboundLink.Writer = d.Limiter.RateWriter(inboundLink.Writer, bucket)
-			outboundLink.Writer = d.Limiter.RateWriter(outboundLink.Writer, bucket)
-		}
-
-		p := d.policy.ForLevel(user.Level)
-		if p.Stats.UserUplink {
-			name := "user>>>" + user.Email + ">>>traffic>>>uplink"
-			if c, _ := stats.GetOrRegisterCounter(d.stats, name); c != nil {
-				inboundLink.Writer = &SizeStatWriter{
-					Counter: c,
-					Writer:  inboundLink.Writer,
-				}
-			}
-		}
-		if p.Stats.UserDownlink {
-			name := "user>>>" + user.Email + ">>>traffic>>>downlink"
-			if c, _ := stats.GetOrRegisterCounter(d.stats, name); c != nil {
-				outboundLink.Writer = &SizeStatWriter{
-					Counter: c,
-					Writer:  outboundLink.Writer,
-				}
-			}
-		}
-	}
-
-	return inboundLink, outboundLink, nil
+type policyHandler struct {
+	outbound.Handler
+	owner    *DefaultDispatcher
+	fallback bool
 }
 
-func (d *DefaultDispatcher) shouldOverride(ctx context.Context, result SniffResult, request session.SniffingRequest, destination net.Destination) bool {
-	domain := result.Domain()
-	for _, d := range request.ExcludeForDomain {
-		if strings.ToLower(domain) == d {
-			return false
+func (h *policyHandler) Dispatch(ctx context.Context, link *transport.Link) {
+	in := session.InboundFromContext(ctx)
+	handler := h.Handler
+	if h.fallback && in != nil {
+		// Preserve each node's SendIP when no explicit route selected an outbound.
+		if nodeHandler := h.owner.Manager.GetHandler(in.Tag); nodeHandler != nil {
+			handler = nodeHandler
 		}
 	}
-	protocolString := result.Protocol()
-	if resComp, ok := result.(SnifferResultComposite); ok {
-		protocolString = resComp.ProtocolForDomainResult()
-	}
-	for _, p := range request.OverrideDestinationForProtocol {
-		if strings.HasPrefix(protocolString, p) || strings.HasPrefix(p, protocolString) {
-			return true
-		}
-		if fkr0, ok := d.fdns.(dns.FakeDNSEngineRev0); ok && protocolString != "bittorrent" && p == "fakedns" &&
-			destination.Address.Family().IsIP() && fkr0.IsIPInIPPool(destination.Address) {
-			errors.LogInfo(ctx, "Using sniffer ", protocolString, " since the fake DNS missed")
-			return true
-		}
-		if resultSubset, ok := result.(SnifferIsProtoSubsetOf); ok {
-			if resultSubset.IsProtoSubsetOf(p) {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-// Dispatch implements routing.Dispatcher.
-func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destination) (*transport.Link, error) {
-	if !destination.IsValid() {
-		panic("Dispatcher: Invalid destination.")
-	}
-	outbounds := session.OutboundsFromContext(ctx)
-	if len(outbounds) == 0 {
-		outbounds = []*session.Outbound{{}}
-		ctx = session.ContextWithOutbounds(ctx, outbounds)
-	}
-	ob := outbounds[len(outbounds)-1]
-	ob.OriginalTarget = destination
-	ob.Target = destination
-	content := session.ContentFromContext(ctx)
-	if content == nil {
-		content = new(session.Content)
-		ctx = session.ContextWithContent(ctx, content)
-	}
-
-	sniffingRequest := content.SniffingRequest
-	inbound, outbound, err := d.getLink(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !sniffingRequest.Enabled {
-		go d.routedDispatch(ctx, outbound, destination)
-	} else {
-		go func() {
-			cReader := &cachedReader{
-				reader: outbound.Reader.(*pipe.Reader),
-			}
-			outbound.Reader = cReader
-			result, err := sniffer(ctx, cReader, sniffingRequest.MetadataOnly, destination.Network)
-			if err == nil {
-				content.Protocol = result.Protocol()
-			}
-			if err == nil && d.shouldOverride(ctx, result, sniffingRequest, destination) {
-				domain := result.Domain()
-				errors.LogInfo(ctx, "sniffed domain: ", domain)
-				destination.Address = net.ParseAddress(domain)
-				if sniffingRequest.RouteOnly && result.Protocol() != "fakedns" {
-					ob.RouteTarget = destination
-				} else {
-					ob.Target = destination
-				}
-			}
-			d.routedDispatch(ctx, outbound, destination)
-		}()
-	}
-	return inbound, nil
-}
-
-// DispatchLink implements routing.Dispatcher.
-func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.Destination, outbound *transport.Link) error {
-	if !destination.IsValid() {
-		return newError("Dispatcher: Invalid destination.")
-	}
-	outbounds := session.OutboundsFromContext(ctx)
-	if len(outbounds) == 0 {
-		outbounds = []*session.Outbound{{}}
-		ctx = session.ContextWithOutbounds(ctx, outbounds)
-	}
-	ob := outbounds[len(outbounds)-1]
-	ob.OriginalTarget = destination
-	ob.Target = destination
-	content := session.ContentFromContext(ctx)
-	if content == nil {
-		content = new(session.Content)
-		ctx = session.ContextWithContent(ctx, content)
-	}
-	sniffingRequest := content.SniffingRequest
-	if !sniffingRequest.Enabled {
-		go d.routedDispatch(ctx, outbound, destination)
-	} else {
-		go func() {
-			cReader := &cachedReader{
-				reader: outbound.Reader.(*pipe.Reader),
-			}
-			outbound.Reader = cReader
-			result, err := sniffer(ctx, cReader, sniffingRequest.MetadataOnly, destination.Network)
-			if err == nil {
-				content.Protocol = result.Protocol()
-			}
-			if err == nil && d.shouldOverride(ctx, result, sniffingRequest, destination) {
-				domain := result.Domain()
-				errors.LogInfo(ctx, "sniffed domain: ", domain)
-				destination.Address = net.ParseAddress(domain)
-				if sniffingRequest.RouteOnly && result.Protocol() != "fakedns" {
-					ob.RouteTarget = destination
-				} else {
-					ob.Target = destination
-				}
-			}
-			d.routedDispatch(ctx, outbound, destination)
-		}()
-	}
-
-	return nil
-}
-
-func sniffer(ctx context.Context, cReader *cachedReader, metadataOnly bool, network net.Network) (SniffResult, error) {
-	payload := buf.New()
-	defer payload.Release()
-
-	sniffer := NewSniffer(ctx)
-
-	metaresult, metadataErr := sniffer.SniffMetadata(ctx)
-
-	if metadataOnly {
-		return metaresult, metadataErr
-	}
-
-	contentResult, contentErr := func() (SniffResult, error) {
-		totalAttempt := 0
-		for {
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			default:
-				totalAttempt++
-				if totalAttempt > 2 {
-					return nil, errSniffingTimeout
-				}
-
-				cReader.Cache(payload)
-				if !payload.IsEmpty() {
-					result, err := sniffer.Sniff(ctx, payload.Bytes(), network)
-					if err != common.ErrNoClue {
-						return result, err
-					}
-				}
-				if payload.IsFull() {
-					return nil, errUnknownContent
-				}
-			}
-		}
-	}()
-	if contentErr != nil && metadataErr == nil {
-		return metaresult, nil
-	}
-	if contentErr == nil && metadataErr == nil {
-		return CompositeResult(metaresult, contentResult), nil
-	}
-	return contentResult, contentErr
-}
-
-func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *transport.Link, destination net.Destination) {
-	// Note: dns.HostsLookup interface has been removed in Xray-core v25.10.15
-	// The hosts lookup functionality is now handled internally by the DNS client
-	// Previous code for hosts lookup has been removed to maintain compatibility
-	// with the new Xray-core version
-
-	var handler outbound.Handler
-
-	// Check if domain and protocol hit the rule
-	sessionInbound := session.InboundFromContext(ctx)
-	// Whether the inbound connection contains a user
-	if sessionInbound.User != nil {
-		if d.RuleManager.Detect(sessionInbound.Tag, destination.String(), sessionInbound.User.Email) {
-			errors.LogError(ctx, fmt.Sprintf("User %s access %s reject by rule", sessionInbound.User.Email, destination.String()))
-			newError("destination is reject by rule")
-			common.Close(link.Writer)
-			common.Interrupt(link.Reader)
-			return
-		}
-	}
-
-	routingLink := routingSession.AsRoutingContext(ctx)
-	inTag := routingLink.GetInboundTag()
-	isPickRoute := 0
-	if forcedOutboundTag := session.GetForcedOutboundTagFromContext(ctx); forcedOutboundTag != "" {
-		ctx = session.SetForcedOutboundTagToContext(ctx, "")
-		if h := d.ohm.GetHandler(forcedOutboundTag); h != nil {
-			isPickRoute = 1
-			errors.LogInfo(ctx, "taking platform initialized detour [", forcedOutboundTag, "] for [", destination, "]")
-			handler = h
-		} else {
-			errors.LogError(ctx, "non existing tag for platform initialized detour: ", forcedOutboundTag)
-			common.Close(link.Writer)
-			common.Interrupt(link.Reader)
-			return
-		}
-	} else if d.router != nil {
-		if route, err := d.router.PickRoute(routingLink); err == nil {
-			outTag := route.GetOutboundTag()
-			if h := d.ohm.GetHandler(outTag); h != nil {
-				isPickRoute = 2
-				errors.LogInfo(ctx, "taking detour [", outTag, "] for [", destination, "]")
-				handler = h
-			} else {
-				errors.LogWarning(ctx, "non existing outTag: ", outTag)
-			}
-		} else {
-			errors.LogInfo(ctx, "default route for ", destination)
-		}
-	}
-
-	if handler == nil {
-		handler = d.ohm.GetHandler(inTag) // Default outbound handler tag should be as same as the inbound tag
-	}
-
-	// If there is no outbound with tag as same as the inbound tag
-	if handler == nil {
-		handler = d.ohm.GetDefaultHandler()
-	}
-
-	if handler == nil {
-		errors.LogInfo(ctx, "default outbound handler not exist")
-		common.Close(link.Writer)
-		common.Interrupt(link.Reader)
+	if ctx.Value(policyContextKey{}) != nil || in == nil || in.User == nil || in.User.Email == "" || !h.owner.Limiter.HasInbound(in.Tag) {
+		handler.Dispatch(ctx, link)
 		return
 	}
-
-	if accessMessage := log.AccessMessageFromContext(ctx); accessMessage != nil {
-		if tag := handler.Tag(); tag != "" {
-			if inTag == "" {
-				accessMessage.Detour = tag
-			} else if isPickRoute == 1 {
-				accessMessage.Detour = inTag + " ==> " + tag
-			} else if isPickRoute == 2 {
-				accessMessage.Detour = inTag + " -> " + tag
-			} else {
-				accessMessage.Detour = inTag + " >> " + tag
-			}
-		}
-		log.Record(accessMessage)
+	ctx, cancel := context.WithCancel(ctx)
+	active := &activeLink{tag: in.Tag, reader: link.Reader, writer: link.Writer, cancel: cancel, done: make(chan struct{})}
+	h.owner.mu.Lock()
+	if h.owner.blocked[""] || h.owner.blocked[in.Tag] {
+		h.owner.mu.Unlock()
+		cancel()
+		reject(ctx, link, fmt.Errorf("node is stopping"))
+		return
 	}
+	if h.owner.active == nil {
+		h.owner.active = make(map[*activeLink]bool)
+	}
+	h.owner.active[active] = true
+	h.owner.mu.Unlock()
+	defer func() {
+		cancel()
+		h.owner.mu.Lock()
+		delete(h.owner.active, active)
+		h.owner.mu.Unlock()
+		close(active.done)
+	}()
 
+	outbounds := session.OutboundsFromContext(ctx)
+	if len(outbounds) > 0 {
+		ob := outbounds[len(outbounds)-1]
+		dest := ob.Target
+		if ob.RouteTarget.IsValid() {
+			dest = ob.RouteTarget
+		}
+		if h.owner.RuleManager.Detect(in.Tag, dest.String(), in.User.Email) {
+			reject(ctx, link, fmt.Errorf("destination rejected by node rule"))
+			return
+		}
+	}
+	ip := ""
+	if in.Source.Address != nil {
+		ip = in.Source.Address.String()
+	}
+	buckets, release, err := h.owner.Limiter.Acquire(ctx, in.Tag, in.User.Email, ip)
+	if err != nil {
+		reject(ctx, link, err)
+		return
+	}
+	defer release()
+	// Vision's zero-copy path would bypass policy readers and writers.
+	if in.CanSpliceCopy != 3 {
+		in.CanSpliceCopy = 3
+	}
+	ctx = context.WithValue(ctx, policyContextKey{}, true)
+	if len(buckets) > 0 {
+		link.Reader = limiter.NewReader(ctx, link.Reader, buckets...)
+		link.Writer = limiter.NewWriter(ctx, link.Writer, buckets...)
+	}
+	// Statistics are owned by the official dispatcher; do not count bytes twice.
 	handler.Dispatch(ctx, link)
+}
+
+func reject(ctx context.Context, link *transport.Link, err error) {
+	session.SubmitOutboundErrorToOriginator(ctx, err)
+	common.Close(link.Writer)
+	common.Interrupt(link.Reader)
 }

@@ -1,22 +1,18 @@
-// Package limiter is to control the links that go into the dispatcher
+// Package limiter applies node and user bandwidth limits and tracks active IPs.
 package limiter
 
 import (
 	"context"
+	"crypto/sha256"
+	"errors"
 	"fmt"
-	"strconv"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/eko/gocache/lib/v4/cache"
-	"github.com/eko/gocache/lib/v4/marshaler"
-	"github.com/eko/gocache/lib/v4/store"
-	goCacheStore "github.com/eko/gocache/store/go_cache/v4"
-	redisStore "github.com/eko/gocache/store/redis/v4"
-	goCache "github.com/patrickmn/go-cache"
 	"github.com/redis/go-redis/v9"
-	"github.com/xtls/xray-core/common/errors"
+	log "github.com/sirupsen/logrus"
 	"golang.org/x/time/rate"
 
 	"github.com/XrayR-project/XrayR/api"
@@ -28,264 +24,341 @@ type UserInfo struct {
 	DeviceLimit int
 }
 
+type device struct {
+	uid      int
+	active   int
+	lastSeen time.Time
+}
+
 type InboundInfo struct {
-	Tag            string
-	NodeSpeedLimit uint64
-	UserInfo       *sync.Map // Key: Email value: UserInfo
-	BucketHub      *sync.Map // key: Email, value: *rate.Limiter
-	UserOnlineIP   *sync.Map // Key: Email, value: {Key: IP, value: UID}
-	GlobalLimit    struct {
-		config         *GlobalDeviceLimitConfig
-		globalOnlineIP *marshaler.Marshaler
-	}
+	mu         sync.Mutex
+	tag        string
+	users      map[string]UserInfo
+	buckets    map[string]*rate.Limiter
+	nodeBucket *rate.Limiter
+	devices    map[string]map[string]*device
+	global     *GlobalDeviceLimitConfig
+	redis      *redis.Client
+	cancel     context.CancelFunc
+	done       chan struct{}
+	closed     bool
 }
 
-type Limiter struct {
-	InboundInfo *sync.Map // Key: Tag, Value: *InboundInfo
+type Limiter struct{ InboundInfo *sync.Map }
+
+func New() *Limiter { return &Limiter{InboundInfo: new(sync.Map)} }
+
+func newBucket(limit uint64) *rate.Limiter {
+	if limit == 0 {
+		return rate.NewLimiter(rate.Inf, 1<<20)
+	}
+	return rate.NewLimiter(rate.Limit(limit), int(min(limit, 1<<20)))
 }
 
-func New() *Limiter {
-	return &Limiter{
-		InboundInfo: new(sync.Map),
-	}
-}
-
-func (l *Limiter) AddInboundLimiter(tag string, nodeSpeedLimit uint64, userList *[]api.UserInfo, globalLimit *GlobalDeviceLimitConfig) error {
-	inboundInfo := &InboundInfo{
-		Tag:            tag,
-		NodeSpeedLimit: nodeSpeedLimit,
-		BucketHub:      new(sync.Map),
-		UserOnlineIP:   new(sync.Map),
-	}
-
-	if globalLimit != nil && globalLimit.Enable {
-		inboundInfo.GlobalLimit.config = globalLimit
-
-		// init local store
-		gs := goCacheStore.NewGoCache(goCache.New(time.Duration(globalLimit.Expiry)*time.Second, 1*time.Minute))
-
-		// init redis store
-		rs := redisStore.NewRedis(redis.NewClient(
-			&redis.Options{
-				Network:  globalLimit.RedisNetwork,
-				Addr:     globalLimit.RedisAddr,
-				Username: globalLimit.RedisUsername,
-				Password: globalLimit.RedisPassword,
-				DB:       globalLimit.RedisDB,
-			}),
-			store.WithExpiration(time.Duration(globalLimit.Expiry)*time.Second))
-
-		// init chained cache. First use local go-cache, if go-cache is nil, then use redis cache
-		cacheManager := cache.NewChain[any](
-			cache.New[any](gs), // go-cache is priority
-			cache.New[any](rs),
-		)
-		inboundInfo.GlobalLimit.globalOnlineIP = marshaler.New(cacheManager)
-	}
-
-	userMap := new(sync.Map)
-	for _, u := range *userList {
-		userMap.Store(fmt.Sprintf("%s|%s|%d", tag, u.Email, u.UID), UserInfo{
-			UID:         u.UID,
-			SpeedLimit:  u.SpeedLimit,
-			DeviceLimit: u.DeviceLimit,
-		})
-	}
-	inboundInfo.UserInfo = userMap
-	l.InboundInfo.Store(tag, inboundInfo) // Replace the old inbound info
-	return nil
-}
-
-func (l *Limiter) UpdateInboundLimiter(tag string, updatedUserList *[]api.UserInfo) error {
-	if value, ok := l.InboundInfo.Load(tag); ok {
-		inboundInfo := value.(*InboundInfo)
-		// Update User info
-		for _, u := range *updatedUserList {
-			inboundInfo.UserInfo.Store(fmt.Sprintf("%s|%s|%d", tag, u.Email, u.UID), UserInfo{
-				UID:         u.UID,
-				SpeedLimit:  u.SpeedLimit,
-				DeviceLimit: u.DeviceLimit,
-			})
-			// Update old limiter bucket
-			limit := determineRate(inboundInfo.NodeSpeedLimit, u.SpeedLimit)
-			if limit > 0 {
-				if bucket, ok := inboundInfo.BucketHub.Load(fmt.Sprintf("%s|%s|%d", tag, u.Email, u.UID)); ok {
-					limiter := bucket.(*rate.Limiter)
-					limiter.SetLimit(rate.Limit(limit))
-					limiter.SetBurst(int(limit))
-				}
-			} else {
-				inboundInfo.BucketHub.Delete(fmt.Sprintf("%s|%s|%d", tag, u.Email, u.UID))
-			}
-		}
+func setBucket(bucket *rate.Limiter, limit uint64) {
+	if limit == 0 {
+		bucket.SetLimit(rate.Inf)
+		bucket.SetBurst(1 << 20)
 	} else {
-		return fmt.Errorf("no such inbound in limiter: %s", tag)
+		bucket.SetLimit(rate.Limit(limit))
+		bucket.SetBurst(int(min(limit, 1<<20)))
 	}
-	return nil
 }
 
-func (l *Limiter) DeleteInboundLimiter(tag string) error {
-	l.InboundInfo.Delete(tag)
-	return nil
+func userKey(tag string, u api.UserInfo) string {
+	return fmt.Sprintf("%s|%s|%d", tag, u.Email, u.UID)
 }
 
-func (l *Limiter) GetOnlineDevice(tag string) (*[]api.OnlineUser, error) {
-	var onlineUser []api.OnlineUser
+func (l *Limiter) HasInbound(tag string) bool {
+	_, ok := l.InboundInfo.Load(tag)
+	return ok
+}
 
+func (l *Limiter) HasActiveUser(tag, email string) bool {
 	if value, ok := l.InboundInfo.Load(tag); ok {
-		inboundInfo := value.(*InboundInfo)
-		// Clear Speed Limiter bucket for users who are not online
-		inboundInfo.BucketHub.Range(func(key, value interface{}) bool {
-			email := key.(string)
-			if _, exists := inboundInfo.UserOnlineIP.Load(email); !exists {
-				inboundInfo.BucketHub.Delete(email)
-			}
-			return true
-		})
-		inboundInfo.UserOnlineIP.Range(func(key, value interface{}) bool {
-			email := key.(string)
-			ipMap := value.(*sync.Map)
-			ipMap.Range(func(key, value interface{}) bool {
-				uid := value.(int)
-				ip := key.(string)
-				onlineUser = append(onlineUser, api.OnlineUser{UID: uid, IP: ip})
+		info := value.(*InboundInfo)
+		info.mu.Lock()
+		defer info.mu.Unlock()
+		for _, device := range info.devices[email] {
+			if device.active > 0 {
 				return true
-			})
-			inboundInfo.UserOnlineIP.Delete(email) // Reset online device
-			return true
-		})
-	} else {
-		return nil, fmt.Errorf("no such inbound in limiter: %s", tag)
-	}
-
-	return &onlineUser, nil
-}
-
-func (l *Limiter) GetUserBucket(tag string, email string, ip string) (limiter *rate.Limiter, SpeedLimit bool, Reject bool) {
-	if value, ok := l.InboundInfo.Load(tag); ok {
-		var (
-			userLimit        uint64 = 0
-			deviceLimit, uid int
-		)
-
-		inboundInfo := value.(*InboundInfo)
-		nodeLimit := inboundInfo.NodeSpeedLimit
-
-		if v, ok := inboundInfo.UserInfo.Load(email); ok {
-			u := v.(UserInfo)
-			uid = u.UID
-			userLimit = u.SpeedLimit
-			deviceLimit = u.DeviceLimit
-		}
-
-		// Local device limit
-		ipMap := new(sync.Map)
-		ipMap.Store(ip, uid)
-		// If any device is online
-		if v, ok := inboundInfo.UserOnlineIP.LoadOrStore(email, ipMap); ok {
-			ipMap := v.(*sync.Map)
-			// If this is a new ip
-			if _, ok := ipMap.LoadOrStore(ip, uid); !ok {
-				counter := 0
-				ipMap.Range(func(key, value interface{}) bool {
-					counter++
-					return true
-				})
-				if counter > deviceLimit && deviceLimit > 0 {
-					ipMap.Delete(ip)
-					return nil, false, true
-				}
 			}
 		}
-
-		// GlobalLimit
-		if inboundInfo.GlobalLimit.config != nil && inboundInfo.GlobalLimit.config.Enable {
-			if reject := globalLimit(inboundInfo, email, uid, ip, deviceLimit); reject {
-				return nil, false, true
-			}
-		}
-
-		// Speed limit
-		limit := determineRate(nodeLimit, userLimit) // Determine the speed limit rate
-		if limit > 0 {
-			limiter := rate.NewLimiter(rate.Limit(limit), int(limit)) // Byte/s
-			if v, ok := inboundInfo.BucketHub.LoadOrStore(email, limiter); ok {
-				bucket := v.(*rate.Limiter)
-				return bucket, true, false
-			} else {
-				return limiter, true, false
-			}
-		} else {
-			return nil, false, false
-		}
-	} else {
-		errors.LogDebug(context.Background(), "Get Inbound Limiter information failed")
-		return nil, false, false
 	}
-}
-
-// Global device limit
-func globalLimit(inboundInfo *InboundInfo, email string, uid int, ip string, deviceLimit int) bool {
-
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(inboundInfo.GlobalLimit.config.Timeout)*time.Second)
-	defer cancel()
-
-	// reformat email for unique key
-	uniqueKey := strings.Replace(email, inboundInfo.Tag, strconv.Itoa(deviceLimit), 1)
-
-	v, err := inboundInfo.GlobalLimit.globalOnlineIP.Get(ctx, uniqueKey, new(map[string]int))
-	if err != nil {
-		if _, ok := err.(*store.NotFound); ok {
-			// If the email is a new device
-			go pushIP(inboundInfo, uniqueKey, &map[string]int{ip: uid})
-		} else {
-			errors.LogErrorInner(context.Background(), err, "cache service")
-		}
-		return false
-	}
-
-	ipMap := v.(*map[string]int)
-	// Reject device reach limit directly
-	if deviceLimit > 0 && len(*ipMap) > deviceLimit {
-		return true
-	}
-
-	// If the ip is not in cache
-	if _, ok := (*ipMap)[ip]; !ok {
-		(*ipMap)[ip] = uid
-		go pushIP(inboundInfo, uniqueKey, ipMap)
-	}
-
 	return false
 }
 
-// push the ip to cache
-func pushIP(inboundInfo *InboundInfo, uniqueKey string, ipMap *map[string]int) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(inboundInfo.GlobalLimit.config.Timeout)*time.Second)
-	defer cancel()
+func (l *Limiter) AddInboundLimiter(tag string, nodeLimit uint64, users *[]api.UserInfo, global *GlobalDeviceLimitConfig) error {
+	if users == nil {
+		return errors.New("user list is nil")
+	}
+	info := &InboundInfo{
+		tag: tag, users: make(map[string]UserInfo),
+		buckets:    make(map[string]*rate.Limiter),
+		nodeBucket: newBucket(nodeLimit),
+		devices:    make(map[string]map[string]*device),
+	}
+	for _, u := range *users {
+		key := userKey(tag, u)
+		info.users[key] = UserInfo{u.UID, u.SpeedLimit, u.DeviceLimit}
+		info.buckets[key] = newBucket(u.SpeedLimit)
+	}
+	if global != nil && global.Enable {
+		if global.Expiry < 3 || global.Timeout <= 0 || global.RedisAddr == "" {
+			return errors.New("global device limit requires RedisAddr, Timeout > 0 and Expiry >= 3")
+		}
+		cfg := *global
+		info.global = &cfg
+		info.redis = redis.NewClient(&redis.Options{
+			Network: cfg.RedisNetwork, Addr: cfg.RedisAddr,
+			Username: cfg.RedisUsername, Password: cfg.RedisPassword, DB: cfg.RedisDB,
+			DialTimeout:  time.Duration(cfg.Timeout) * time.Second,
+			ReadTimeout:  time.Duration(cfg.Timeout) * time.Second,
+			WriteTimeout: time.Duration(cfg.Timeout) * time.Second,
+		})
+		ctx, cancel := context.WithCancel(context.Background())
+		info.cancel, info.done = cancel, make(chan struct{})
+		go info.refreshLeases(ctx)
+	}
+	if old, loaded := l.InboundInfo.Swap(tag, info); loaded {
+		return old.(*InboundInfo).close()
+	}
+	return nil
+}
 
-	if err := inboundInfo.GlobalLimit.globalOnlineIP.Set(ctx, uniqueKey, ipMap); err != nil {
-		errors.LogErrorInner(context.Background(), err, "cache service")
+func (l *Limiter) UpdateInboundLimiter(tag string, users *[]api.UserInfo) error {
+	value, ok := l.InboundInfo.Load(tag)
+	if !ok {
+		return fmt.Errorf("no such inbound in limiter: %s", tag)
+	}
+	info := value.(*InboundInfo)
+	info.mu.Lock()
+	defer info.mu.Unlock()
+	for _, u := range *users {
+		key := userKey(tag, u)
+		info.users[key] = UserInfo{u.UID, u.SpeedLimit, u.DeviceLimit}
+		if bucket, ok := info.buckets[key]; ok {
+			setBucket(bucket, u.SpeedLimit)
+		} else {
+			info.buckets[key] = newBucket(u.SpeedLimit)
+		}
+	}
+	return nil
+}
+
+func (l *Limiter) RemoveUsers(tag string, keys []string) {
+	if value, ok := l.InboundInfo.Load(tag); ok {
+		info := value.(*InboundInfo)
+		info.mu.Lock()
+		defer info.mu.Unlock()
+		for _, key := range keys {
+			delete(info.users, key)
+		}
 	}
 }
 
-// determineRate returns the minimum non-zero rate
-func determineRate(nodeLimit, userLimit uint64) (limit uint64) {
-	if nodeLimit == 0 || userLimit == 0 {
-		if nodeLimit > userLimit {
-			return nodeLimit
-		} else if nodeLimit < userLimit {
-			return userLimit
-		} else {
-			return 0
+func (l *Limiter) DeleteInboundLimiter(tag string) error {
+	if value, ok := l.InboundInfo.LoadAndDelete(tag); ok {
+		return value.(*InboundInfo).close()
+	}
+	return nil
+}
+
+func (l *Limiter) Close() error {
+	var errs []error
+	l.InboundInfo.Range(func(key, _ any) bool {
+		errs = append(errs, l.DeleteInboundLimiter(key.(string)))
+		return true
+	})
+	return errors.Join(errs...)
+}
+
+func (info *InboundInfo) close() error {
+	info.mu.Lock()
+	if info.closed {
+		info.mu.Unlock()
+		return nil
+	}
+	info.closed = true
+	info.mu.Unlock()
+	if info.cancel != nil {
+		info.cancel()
+		<-info.done
+	}
+	if info.redis != nil {
+		return info.redis.Close()
+	}
+	return nil
+}
+
+// Acquire reserves an IP until release is called. Reporting never resets this
+// reservation, so a long-lived connection continues to count toward the limit.
+func (l *Limiter) Acquire(ctx context.Context, tag, email, ip string) ([]*rate.Limiter, func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	value, ok := l.InboundInfo.Load(tag)
+	if !ok {
+		return nil, nil, fmt.Errorf("unknown inbound: %s", tag)
+	}
+	info := value.(*InboundInfo)
+	info.mu.Lock()
+	user, ok := info.users[email]
+	if !ok || info.closed {
+		info.mu.Unlock()
+		return nil, nil, errors.New("user is no longer available")
+	}
+	ips := info.devices[email]
+	if ips == nil {
+		ips = make(map[string]*device)
+		info.devices[email] = ips
+	}
+	d := ips[ip]
+	if d == nil || d.active == 0 {
+		count := 0
+		for _, other := range ips {
+			if other.active > 0 {
+				count++
+			}
 		}
-	} else {
-		if nodeLimit > userLimit {
-			return userLimit
-		} else if nodeLimit < userLimit {
-			return nodeLimit
-		} else {
-			return nodeLimit
+		if user.DeviceLimit > 0 && count >= user.DeviceLimit {
+			info.mu.Unlock()
+			return nil, nil, errors.New("local device limit reached")
+		}
+		if d == nil {
+			d = &device{uid: user.UID}
+			ips[ip] = d
+		}
+	}
+	d.active++
+	d.lastSeen = time.Now()
+	buckets := []*rate.Limiter{info.nodeBucket, info.buckets[email]}
+	info.mu.Unlock()
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			info.mu.Lock()
+			defer info.mu.Unlock()
+			d.active--
+			d.lastSeen = time.Now()
+		})
+	}
+	if info.global != nil && user.DeviceLimit > 0 {
+		allowed, err := info.lease(ctx, email, ip, user.DeviceLimit)
+		if err != nil {
+			if ctx.Err() != nil || info.global.FailClosed {
+				release()
+				return nil, nil, fmt.Errorf("global device limit unavailable: %w", err)
+			}
+			log.WithError(err).Warn("Global device limit unavailable; allowing connection")
+		} else if !allowed {
+			release()
+			return nil, nil, errors.New("global device limit reached")
+		}
+	}
+	return buckets, release, nil
+}
+
+// GetOnlineDevice snapshots active IPs and IPs seen in the last two minutes.
+// Active reservations are retained until their connections finish.
+func (l *Limiter) GetOnlineDevice(tag string) (*[]api.OnlineUser, error) {
+	value, ok := l.InboundInfo.Load(tag)
+	if !ok {
+		return nil, fmt.Errorf("unknown inbound: %s", tag)
+	}
+	info := value.(*InboundInfo)
+	info.mu.Lock()
+	defer info.mu.Unlock()
+	seen := make(map[api.OnlineUser]bool)
+	cutoff := time.Now().Add(-2 * time.Minute)
+	for email, ips := range info.devices {
+		for ip, d := range ips {
+			if d.active == 0 && d.lastSeen.Before(cutoff) {
+				delete(ips, ip)
+				continue
+			}
+			seen[api.OnlineUser{UID: d.uid, IP: ip}] = true
+		}
+		if len(ips) == 0 {
+			delete(info.devices, email)
+			if _, exists := info.users[email]; !exists {
+				delete(info.buckets, email)
+			}
+		}
+	}
+	users := make([]api.OnlineUser, 0, len(seen))
+	for u := range seen {
+		users = append(users, u)
+	}
+	sort.Slice(users, func(i, j int) bool {
+		if users[i].UID != users[j].UID {
+			return users[i].UID < users[j].UID
+		}
+		return users[i].IP < users[j].IP
+	})
+	return &users, nil
+}
+
+// Redis evaluates expiry, cardinality and admission in one atomic operation.
+// Leases use Redis time so nodes with different wall clocks agree.
+var admitIP = redis.NewScript(`
+local t = redis.call('TIME')
+local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+local ttl = tonumber(ARGV[2])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - ttl)
+if not redis.call('ZSCORE', KEYS[1], ARGV[1]) and redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then
+  return 0
+end
+redis.call('ZADD', KEYS[1], now, ARGV[1])
+redis.call('PEXPIRE', KEYS[1], ttl)
+return 1
+`)
+
+func (info *InboundInfo) lease(parent context.Context, email, ip string, limit int) (bool, error) {
+	ctx, cancel := context.WithTimeout(parent, time.Duration(info.global.Timeout)*time.Second)
+	defer cancel()
+	identity := strings.TrimPrefix(email, info.tag+"|")
+	hash := sha256.Sum256([]byte(info.global.Namespace + "|" + identity))
+	key := fmt.Sprintf("xrayr:devices:%x", hash)
+	result, err := admitIP.Run(ctx, info.redis, []string{key}, ip, info.global.Expiry*1000, limit).Int()
+	return result == 1, err
+}
+
+func (info *InboundInfo) refreshLeases(ctx context.Context) {
+	defer close(info.done)
+	ticker := time.NewTicker(time.Duration(info.global.Expiry) * time.Second / 3)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			type lease struct {
+				email, ip string
+				limit     int
+			}
+			var active []lease
+			info.mu.Lock()
+			for email, ips := range info.devices {
+				u, exists := info.users[email]
+				if !exists || u.DeviceLimit <= 0 {
+					continue
+				}
+				for ip, d := range ips {
+					if d.active > 0 {
+						active = append(active, lease{email, ip, u.DeviceLimit})
+					}
+				}
+			}
+			info.mu.Unlock()
+			for _, l := range active {
+				if ctx.Err() != nil {
+					return
+				}
+				if _, err := info.lease(ctx, l.email, l.ip, l.limit); err != nil && ctx.Err() == nil {
+					log.WithError(err).Warn("Could not renew global device lease")
+				}
+			}
 		}
 	}
 }

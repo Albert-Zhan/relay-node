@@ -89,3 +89,30 @@ curl.exe --proxy socks5h://127.0.0.1:10808 https://example.com
 ```
 
 The mock panel logs traffic reported to the `push` endpoint.
+
+
+## Regression checks
+
+Run from the repository root (Bash / Git Bash):
+
+```bash
+bash scripts/test.sh
+```
+
+Default tests create isolated local HTTP/TCP servers and an in-memory Redis.
+They do not need the manually started mock, panel credentials or ACME services.
+Go's race detector requires a supported native target and C compiler; use
+`XRAYR_RACE=0 bash scripts/test.sh` when unavailable.
+
+The legacy external-panel and live-certificate demonstrations use the
+`integration` build tag and require their own explicit test configuration. Do not
+run the entire legacy integration suite as an unattended CI job.
+
+Local configuration checking:
+
+```powershell
+go run . -c ./dev/config.yml --check
+```
+
+The development REALITY key and user are public fixtures for loopback testing.
+Replace them before deploying a node. The mock omits tokens from request logs.

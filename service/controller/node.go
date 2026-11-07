@@ -1,0 +1,284 @@
+package controller
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/xtls/xray-core/common/protocol"
+	"github.com/xtls/xray-core/core"
+
+	"github.com/XrayR-project/XrayR/api"
+)
+
+type handlerPlan struct {
+	in  *core.InboundHandlerConfig
+	out *core.OutboundHandlerConfig
+}
+
+func (c *Controller) prepareNode(node *api.NodeInfo, tag string) ([]handlerPlan, error) {
+	var plans []handlerPlan
+	build := func(info *api.NodeInfo, name string) error {
+		in, err := InboundBuilder(c.config, info, name)
+		if err != nil {
+			return err
+		}
+		out, err := OutboundBuilder(c.config, info, name)
+		if err != nil {
+			return err
+		}
+		plans = append(plans, handlerPlan{in: in, out: out})
+		return nil
+	}
+	if node.NodeType != "Shadowsocks-Plugin" {
+		if err := build(node, tag); err != nil {
+			return nil, err
+		}
+	} else {
+		if node.Port >= 65535 {
+			return nil, errors.New("Shadowsocks plugin requires two consecutive ports")
+		}
+		plain := *node
+		plain.TransportProtocol, plain.EnableTLS = "tcp", false
+		if err := build(&plain, tag); err != nil {
+			return nil, err
+		}
+		plugin := *node
+		plugin.Port++
+		plugin.NodeType = "dokodemo-door"
+		if err := build(&plugin, fmt.Sprintf("dokodemo-door_%s+1", tag)); err != nil {
+			return nil, err
+		}
+	}
+	return plans, nil
+}
+
+func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag string, plans []handlerPlan) error {
+	if c.dispatcher.Limiter.HasInbound(tag) {
+		return fmt.Errorf("duplicate node listener tag: %s", tag)
+	}
+	if err := c.AddInboundLimiter(tag, node.SpeedLimit, users, c.config.GlobalDeviceLimitConfig); err != nil {
+		return err
+	}
+	c.dispatcher.OpenInbound(tag)
+	var inTags, outTags []string
+	rollback := func() {
+		for _, name := range inTags {
+			c.removeInbound(name)
+		}
+		for _, name := range outTags {
+			c.removeOutbound(name)
+		}
+		c.DeleteInboundLimiter(tag)
+	}
+	for _, plan := range plans {
+		if err := c.addOutbound(plan.out); err != nil {
+			rollback()
+			return err
+		}
+		outTags = append(outTags, plan.out.Tag)
+	}
+	for _, plan := range plans {
+		if err := c.addInbound(plan.in); err != nil {
+			rollback()
+			return err
+		}
+		inTags = append(inTags, plan.in.Tag)
+	}
+	if err := c.addNewUser(users, node); err != nil {
+		rollback()
+		return err
+	}
+	for _, u := range *users {
+		c.trafficUsers[c.buildUserTag(&u)] = u
+	}
+	return nil
+}
+
+func (c *Controller) uninstallNode(plans []handlerPlan) error {
+	var errs []error
+	if len(plans) > 0 {
+		errs = append(errs, c.dispatcher.CloseInbound(plans[0].in.Tag))
+	}
+	for _, plan := range plans {
+		errs = append(errs, c.removeInbound(plan.in.Tag))
+	}
+	for _, plan := range plans {
+		errs = append(errs, c.removeOutbound(plan.out.Tag))
+	}
+	return errors.Join(errs...)
+}
+
+func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) error {
+	plans, err := c.prepareNode(node, fmt.Sprintf("%s_%s_%d", node.NodeType, c.config.ListenIP, node.Port))
+	if err != nil {
+		return err
+	}
+	if err := c.validateUsers(users, node); err != nil {
+		return err
+	}
+	c.collectTraffic()
+	oldNode, oldUsers, oldTag, oldPlans := c.nodeInfo, c.userList, c.Tag, c.plans
+	if err := c.uninstallNode(oldPlans); err != nil {
+		return err
+	}
+	c.DeleteInboundLimiter(oldTag)
+	c.nodeInfo, c.userList = node, users
+	c.Tag = c.buildNodeTag()
+	if err := c.installNode(node, users, c.Tag, plans); err != nil {
+		c.nodeInfo, c.userList, c.Tag, c.plans = oldNode, oldUsers, oldTag, oldPlans
+		restoreErr := c.installNode(oldNode, oldUsers, oldTag, oldPlans)
+		return errors.Join(fmt.Errorf("replace node: %w", err), restoreErr)
+	}
+	c.plans = plans
+	c.UpdateRule(c.Tag, c.rules)
+	if oldTag != c.Tag {
+		if results, err := c.GetDetectResult(oldTag); err == nil {
+			for _, result := range *results {
+				c.pendingDetect[result] = true
+			}
+		}
+		c.dispatcher.RuleManager.Delete(oldTag)
+	}
+	clear(c.limitedUsers)
+	clear(c.warnedUsers)
+	return nil
+}
+
+func compareUserList(old, next *[]api.UserInfo) (deleted, added []api.UserInfo) {
+	oldUsers, newUsers := make(map[int]api.UserInfo), make(map[int]api.UserInfo)
+	for _, u := range *old {
+		oldUsers[u.UID] = u
+	}
+	for _, u := range *next {
+		newUsers[u.UID] = u
+	}
+	for _, u := range *old {
+		if v, ok := newUsers[u.UID]; !ok || u != v {
+			deleted = append(deleted, u)
+		}
+	}
+	for _, u := range *next {
+		if v, ok := oldUsers[u.UID]; !ok || u != v {
+			added = append(added, u)
+		}
+	}
+	return
+}
+
+func (c *Controller) syncUsers(users *[]api.UserInfo) error {
+	deleted, added := compareUserList(c.userList, users)
+	if len(deleted)+len(added) == 0 {
+		return nil
+	}
+	if err := c.validateUsers(users, c.nodeInfo); err != nil {
+		return err
+	}
+	c.collectTraffic()
+	var removed, installed []api.UserInfo
+	rollback := func(cause error) error {
+		var errs []error
+		errs = append(errs, cause)
+		for _, u := range installed {
+			errs = append(errs, c.removeUsers([]string{c.buildUserTag(&u)}, c.Tag))
+		}
+		for _, u := range removed {
+			one := []api.UserInfo{u}
+			errs = append(errs, c.addNewUser(&one, c.nodeInfo))
+		}
+		return errors.Join(errs...)
+	}
+	for _, u := range deleted {
+		if err := c.removeUsers([]string{c.buildUserTag(&u)}, c.Tag); err != nil {
+			return rollback(err)
+		}
+		removed = append(removed, u)
+	}
+	for _, u := range added {
+		one := []api.UserInfo{u}
+		if err := c.addNewUser(&one, c.nodeInfo); err != nil {
+			return rollback(err)
+		}
+		installed = append(installed, u)
+	}
+	keys := make([]string, 0, len(deleted))
+	for _, u := range deleted {
+		keys = append(keys, c.buildUserTag(&u))
+		delete(c.limitedUsers, u)
+		delete(c.warnedUsers, u)
+	}
+	c.dispatcher.Limiter.RemoveUsers(c.Tag, keys)
+	if err := c.UpdateInboundLimiter(c.Tag, &added); err != nil {
+		return rollback(err)
+	}
+	for _, u := range added {
+		c.trafficUsers[c.buildUserTag(&u)] = u
+	}
+	c.userList = users
+	c.logger.Printf("%d users removed, %d users added", len(deleted), len(added))
+	return nil
+}
+
+func (c *Controller) validateUsers(users *[]api.UserInfo, node *api.NodeInfo) error {
+	oldNode := c.nodeInfo
+	c.nodeInfo = node
+	defer func() { c.nodeInfo = oldNode }()
+	built, err := c.protocolUsers(users, node)
+	if err != nil {
+		return err
+	}
+	for i, u := range built {
+		if u == nil {
+			return fmt.Errorf("invalid account for user %d", (*users)[i].UID)
+		}
+		if _, err := u.ToMemoryUser(); err != nil {
+			return fmt.Errorf("invalid user %d: %w", (*users)[i].UID, err)
+		}
+	}
+	return nil
+}
+
+func (c *Controller) protocolUsers(users *[]api.UserInfo, node *api.NodeInfo) ([]*protocol.User, error) {
+	switch node.NodeType {
+	case "V2ray", "Vmess", "Vless":
+		if node.EnableVless || node.NodeType == "Vless" {
+			return c.buildVlessUser(users), nil
+		}
+		return c.buildVmessUser(users), nil
+	case "Trojan":
+		return c.buildTrojanUser(users), nil
+	case "Shadowsocks":
+		return c.buildSSUser(users, node.CypherMethod), nil
+	case "Shadowsocks-Plugin":
+		return c.buildSSPluginUser(users), nil
+	default:
+		return nil, fmt.Errorf("unsupported node type: %s", node.NodeType)
+	}
+}
+
+// Snapshot holds already validated state for rollback without requiring a
+// working panel connection after a configuration switch fails.
+type Snapshot struct {
+	client    api.API
+	config    *Config
+	panelType string
+	node      *api.NodeInfo
+	users     []api.UserInfo
+	plans     []handlerPlan
+	rules     []api.DetectRule
+}
+
+func (c *Controller) Snapshot() Snapshot {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return Snapshot{client: c.apiClient, config: c.config, panelType: c.panelType,
+		node: c.nodeInfo, users: append([]api.UserInfo{}, (*c.userList)...),
+		plans: c.plans, rules: append([]api.DetectRule{}, c.rules...)}
+}
+
+func Restore(server *core.Instance, s Snapshot) *Controller {
+	c := New(server, s.client, s.config, s.panelType)
+	c.nodeInfo, c.userList, c.plans, c.rules = s.node, &s.users, s.plans, s.rules
+	c.Tag = c.buildNodeTag()
+	c.prepared = true
+	return c
+}

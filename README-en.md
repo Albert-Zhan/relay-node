@@ -1,110 +1,49 @@
-# XrayR
+# XrayR maintained fork
 
-[![](https://img.shields.io/badge/TgChat-@XrayR讨论-blue.svg)](https://t.me/XrayR_project)
-[![](https://img.shields.io/badge/Channel-@XrayR通知-blue.svg)](https://t.me/XrayR_channel)
-![](https://img.shields.io/github/stars/XrayR-project/XrayR)
-![](https://img.shields.io/github/forks/XrayR-project/XrayR)
-![](https://github.com/XrayR-project/XrayR/actions/workflows/release.yml/badge.svg)
-![](https://github.com/XrayR-project/XrayR/actions/workflows/docker.yml/badge.svg)
-[![Github All Releases](https://img.shields.io/github/downloads/XrayR-project/XrayR/total.svg)]()
+[中文文档](README.md) · [Development setup](dev/README.md)
 
-[Iranian(farsi) README](https://github.com/XrayR-project/XrayR/blob/master/README_Fa.md), [Vietnamese(vi) README](https://github.com/XrayR-project/XrayR/blob/master/README-vi.md), [English(en) README](https://github.com/XrayR-project/XrayR/blob/master/README-en.md)
+This repository maintains a fork of [XrayR-project/XrayR](https://github.com/XrayR-project/XrayR). `main` is the stable branch; `dev` contains maintenance changes. Use this repository's builds and GHCR image rather than the upstream install script.
 
-A Xray backend framework that can easily support many panels.
+## Build and run
 
-A back -end framework based on XRAY supports V2ay, Trojan, Shadowsocks protocols, which are easy to expand and support multi -panel docker.
+Use the toolchain declared in `go.mod`:
 
-
-If you like this project, you can click STAR+WATCH in the upper right corner to continue to pay attention to the progress of this project.
-
-## Guide for use
-
-Tutorial：[Detailed tutorial](https://xrayr-project.github.io/XrayR-doc/)
-
-
-## Disclaimer
-
-This project is just my personal learning and development and maintenance. I do not guarantee any availability and is not responsible for any consequences caused by the use of this software.
-
-## Features
-
-* Permanent open source and free.
-* Support V2Ray, Trojan, Shadowsocks multiple protocols.
-* Support new features such as Vless and XTLS.
-* Support single instance docking multi -panel and multi -node, no need to start repeatedly.
-* Support restriction online IP
-* Support node port level and user level speed limit.
-* The configuration is simple and clear.
-* Modify the automatic restart instance.
-* Easy to compile and upgrade, you can quickly update the core version and support the new features of XRAY-CORE.
-
-## Function
-
-| Function        | v2ray | trojan | shadowsocks |
-|-----------|-------|--------|-------------|
-| Get node information    | √     | √      | √           |
-| Get user information    | √     | √      | √           |
-| User traffic statistics    | √     | √      | √           |
-| Server information report   | √     | √      | √           |
-| Automatically apply for a TLS certificate | √     | √      | √           |
-| Automatic renewal TLS certificate | √     | √      | √           |
-| Number of online people    | √     | √      | √           |
-| Online user restrictions    | √     | √      | √           |
-| Audit rules      | √     | √      | √           |
-| Node port speed limit    | √     | √      | √           |
-| According to user speed limit    | √     | √      | √           |
-| Custom DNS    | √     | √      | √           |
-
-## Support for panels
-
-| Panel                                                     | v2ray | trojan | shadowsocks             |
-|--------------------------------------------------------|-------|--------|-------------------------|
-| sspanel-uim                                            | √     | √      | √ (Single-ended multi-user and V2Ray-Plugin) |
-| v2board                                                | √     | √      | √                       |
-| [PMPanel](https://github.com/ByteInternetHK/PMPanel)   | √     | √      | √                       |
-| [ProxyPanel](https://github.com/ProxyPanel/ProxyPanel) | √     | √      | √                       |
-| [WHMCS (V2RaySocks)](https://v2raysocks.doxtex.com/)   | √     | √      | √                       |
-| [BunPanel](https://github.com/pennyMorant/bunpanel-release)   | √     | √      | √                       |
-
-## Software Installation
-
-### 1-Click installation
-
-```
-wget -N https://raw.githubusercontent.com/XrayR-project/XrayR-release/master/install.sh && bash install.sh
+```bash
+go build -o XrayR .
+./XrayR -c ./config.yml --check
+./XrayR -c ./config.yml
 ```
 
-### Docker
+Start from `release/config/config.yml.example`. The check command validates local files without contacting panels, requesting certificates or opening listeners. Panel-returned state is validated during startup. Prefer absolute paths for optional configuration files.
 
-[Docker deployment tutorial](https://xrayr-project.github.io/XrayR-doc/xrayr-xia-zai-he-an-zhuang/install/docker)
+## Behavior
 
-### Manual installation
+The official Xray Dispatcher handles routing and statistics. An outbound manager decorator applies XrayR policies, including custom routes, without replacing the concrete Dispatcher required by VLESS and Mux. Policy-managed connections disable splice.
 
-[Manual installation tutorial](https://xrayr-project.github.io/XrayR-doc/xrayr-xia-zai-he-an-zhuang/install/manual)
+Node bandwidth is shared across its users; user bandwidth is shared across that user's upload and download connections. Rates in configuration are Mbps, with zero meaning unlimited. Active token buckets receive user limit updates.
 
-## Configuration file and detailed use tutorial
+Valid empty user arrays revoke all users. Invalid JSON, missing or null arrays remain errors. Failed responses do not commit ETags. Invalid rules return errors instead of terminating the process.
 
-[Detailed tutorial](https://xrayr-project.github.io/XrayR-doc/)
+Reload prepares the new configuration before closing the old instance. Activation failures restore cached node state without fetching panel data. A successful reload rebuilds the instance and interrupts existing connections.
 
-## Thanks
+Traffic is atomically collected into an in-memory pending queue. Failed reports retain their bytes; bytes arriving during a report belong to the next batch. Unconfirmed queues transfer across reloads for the same panel address, node type and node ID. Removed nodes' queues remain in the current process until that identity is added again. Crash durability is not provided. Ambiguous HTTP delivery can cause duplicate billing unless the panel supports idempotency.
 
-* [Project X](https://github.com/XTLS/)
-* [V2Fly](https://github.com/v2fly)
-* [VNet-V2ray](https://github.com/ProxyPanel/VNet-V2ray)
-* [Air-Universe](https://github.com/crossfw/Air-Universe)
+Local device limits count active distinct source IPs. Reporting does not reset reservations. Redis admission uses an atomic Lua operation with expiring leases and active-session renewal. `GlobalDeviceLimitConfig.Namespace` defaults to the panel API host. Use a separate namespace per panel and consistent namespace/lease settings across its nodes; `Timeout > 0` and `Expiry >= 3` are required. `FailClosed` defaults to false: Redis failures allow admission with a warning; true rejects new connections whose limits cannot be checked.
 
-## Licence
+Remote status, online-user and illegal-behavior reporting depend on each adapter. NewV2board currently implements configuration, user retrieval, traffic upload and rule retrieval; its other report methods are no-ops. Local enforcement remains available.
 
-[Mozilla Public License Version 2.0](https://github.com/XrayR-project/XrayR/blob/master/LICENSE)
+## Validation and release
 
-## Telgram
+```bash
+bash scripts/test.sh
+# On systems without race support:
+XRAYR_RACE=0 bash scripts/test.sh
+```
 
-[Xrayr back-end discussion](https://t.me/XrayR_project)
+The pinned core's VLESS/Vision handlers use unsafe TLS internals. The test script preserves race instrumentation and disables checkptr only for those upstream handlers; repository code retains normal pointer checks.
 
-[Xrayr notification](https://t.me/XrayR_channel)
+Default tests use local HTTP/TCP fixtures and in-memory Redis. Legacy external-panel and live-ACME demonstrations require the explicit `integration` build tag and an independently configured test environment; the legacy controller demonstration waits for a process signal.
 
-## Stargazers over time
+CI verifies pushes and PRs targeting `main` / `dev`, including race and Linux amd64/arm64 builds. Published releases produce archives, SHA256SUMS and `ghcr.io/albert-zhan/xrayr` images after verification. GeoIP/GeoSite assets come from the release's source commit. Private images require GHCR authentication.
 
-[![Stargazers over time](https://starchart.cc/XrayR-project/XrayR.svg)](https://starchart.cc/XrayR-project/XrayR)
-
-
+See [README.md](README.md) for configuration and deployment details. Original attribution is retained. Licensed under [MPL 2.0](LICENSE).

@@ -1,12 +1,10 @@
 package gov2panel
 
 import (
-	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
-	"os"
 	"regexp"
 	"time"
 
@@ -20,6 +18,7 @@ import (
 
 // APIClient API config
 type APIClient struct {
+	initErr             error
 	ctx                 context.Context
 	APIHost             string
 	NodeID              int
@@ -41,7 +40,9 @@ func New(apiConfig *api.Config) *APIClient {
 
 	//https://goframe.org/pages/viewpage.action?pageId=1114381
 
+	localRuleList, localRuleErr := api.ReadLocalRules(apiConfig.RuleListPath)
 	apiClient := &APIClient{
+		initErr:             localRuleErr,
 		ctx:                 context.Background(),
 		APIHost:             apiConfig.APIHost,
 		NodeID:              apiConfig.NodeID,
@@ -54,47 +55,15 @@ func New(apiConfig *api.Config) *APIClient {
 		RuleListPath:        apiConfig.RuleListPath,
 		DisableCustomConfig: apiConfig.DisableCustomConfig,
 
-		LocalRuleList: readLocalRuleList(apiConfig.RuleListPath), //加载本地路由规则
+		LocalRuleList: localRuleList,
 	}
 	return apiClient
 }
 
-// readLocalRuleList reads the local rule list file
-func readLocalRuleList(path string) (LocalRuleList []api.DetectRule) {
-
-	LocalRuleList = make([]api.DetectRule, 0)
-	if path != "" {
-		// open the file
-		file, err := os.Open(path)
-
-		// handle errors while opening
-		if err != nil {
-			log.Printf("Error when opening file: %s", err)
-			return LocalRuleList
-		}
-
-		fileScanner := bufio.NewScanner(file)
-
-		// read line by line
-		for fileScanner.Scan() {
-			LocalRuleList = append(LocalRuleList, api.DetectRule{
-				ID:      -1,
-				Pattern: regexp.MustCompile(fileScanner.Text()),
-			})
-		}
-		// handle first encountered error while reading
-		if err := fileScanner.Err(); err != nil {
-			log.Fatalf("Error while reading file: %s", err)
-			return
-		}
-
-		file.Close()
-	}
-
-	return LocalRuleList
-}
-
 func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 
 	apiPath := "/api/server/config"
 	reslutJson, err := c.sendRequest(
@@ -156,6 +125,9 @@ func parseDNSConfig(routes []route) (nameServerList []*conf.NameServerConfig) {
 
 // GetUserList will pull user form panel
 func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 
 	apiPath := "/api/server/user"
 
@@ -238,6 +210,9 @@ func (c *APIClient) Describe() api.ClientInfo {
 
 // GetNodeRule implements the API interface
 func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 	ruleList := c.LocalRuleList
 
 	apiPath := "/api/server/config"
@@ -259,9 +234,13 @@ func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
 	for i := range routes {
 		if routes[i].Action == "block" {
 			for _, v := range routes[i].Match {
+				pattern, err := regexp.Compile(v)
+				if err != nil {
+					return nil, fmt.Errorf("invalid panel rule: %w", err)
+				}
 				ruleList = append(ruleList, api.DetectRule{
 					ID:      i,
-					Pattern: regexp.MustCompile(v),
+					Pattern: pattern,
 				})
 			}
 
@@ -293,7 +272,7 @@ func (c *APIClient) sendRequest(headerM map[string]string, method string, url st
 	} else {
 		client.SetTimeout(5 * time.Second)
 	}
-	client.Retry(3, 10*time.Second) //方法用于设置请求失败时重连次数和重连间隔。
+	// Reports are retried by the controller, not by the HTTP client.
 
 	client.SetHeaderMap(headerM)
 	client.SetHeader("Content-Type", "application/json")
@@ -316,7 +295,14 @@ func (c *APIClient) sendRequest(headerM map[string]string, method string, url st
 	}
 	defer gResponse.Close()
 
-	reslutJson = gjson.New(gResponse.ReadAllString())
+	if gResponse.StatusCode >= 400 {
+		return nil, fmt.Errorf("panel returned HTTP %d", gResponse.StatusCode)
+	}
+	body := gResponse.ReadAllString()
+	if !json.Valid([]byte(body)) {
+		return nil, fmt.Errorf("panel returned invalid JSON")
+	}
+	reslutJson = gjson.New(body)
 	if reslutJson == nil {
 		err = fmt.Errorf("http reslut to json, err : %s", gResponse.ReadAllString())
 	}
@@ -327,3 +313,5 @@ func (c *APIClient) sendRequest(headerM map[string]string, method string, url st
 
 	return
 }
+
+func (c *APIClient) SetContext(ctx context.Context) { c.ctx = ctx }

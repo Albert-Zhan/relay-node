@@ -1,109 +1,109 @@
 # XrayR
 
-[![](https://img.shields.io/badge/TgChat-@XrayR讨论-blue.svg)](https://t.me/XrayR_project)
-[![](https://img.shields.io/badge/Channel-@XrayR通知-blue.svg)](https://t.me/XrayR_channel)
-![](https://img.shields.io/github/stars/XrayR-project/XrayR)
-![](https://img.shields.io/github/forks/XrayR-project/XrayR)
-![](https://github.com/XrayR-project/XrayR/actions/workflows/release.yml/badge.svg)
-![](https://github.com/XrayR-project/XrayR/actions/workflows/docker.yml/badge.svg)
-[![Github All Releases](https://img.shields.io/github/downloads/XrayR-project/XrayR/total.svg)]()
+[![CI](https://github.com/Albert-Zhan/xrayR/actions/workflows/ci.yml/badge.svg)](https://github.com/Albert-Zhan/xrayR/actions/workflows/ci.yml)
+[English](README-en.md)
 
+基于 [XrayR-project/XrayR](https://github.com/XrayR-project/XrayR) 的独立维护版本，使用 Xray-core 连接面板与代理节点。支持单进程管理多个面板和节点，提供用户同步、流量上报、节点及用户限速、在线 IP 限制、规则拦截和证书管理。
 
-[English](https://github.com/XrayR-project/XrayR/blob/master/README-en.md)|[Iranian](https://github.com/XrayR-project/XrayR/blob/master/README_Fa.md)|[Vietnamese](https://github.com/XrayR-project/XrayR/blob/master/README-vi.md)
+`main` 为稳定分支，`dev` 为开发和回归验证分支。此仓库的安装包、镜像和版本信息由本仓库构建；上游安装脚本不会安装此维护版本。首次正式发布前可从源码构建。
 
-A Xray backend framework that can easily support many panels.
+## 构建与运行
 
-一个基于Xray的后端框架，支持V2ay,Trojan,Shadowsocks协议，极易扩展，支持多面板对接。
+Go 版本及工具链以 [go.mod](go.mod) 为准。开发验证优先覆盖 Linux amd64、arm64。
 
-如果您喜欢本项目，可以右上角点个star+watch，持续关注本项目的进展。
-
-使用教程：[详细使用教程](https://xrayr-project.github.io/XrayR-doc/)
-
-
-## 免责声明
-
-本项目只是本人个人学习开发并维护，本人不保证任何可用性，也不对使用本软件造成的任何后果负责。
-
-## 特点
-
-* 永久开源且免费。
-* 支持V2ray，Trojan， Shadowsocks多种协议。
-* 支持Vless和XTLS等新特性。
-* 支持单实例对接多面板、多节点，无需重复启动。
-* 支持限制在线IP
-* 支持节点端口级别、用户级别限速。
-* 配置简单明了。
-* 修改配置自动重启实例。
-* 方便编译和升级，可以快速更新核心版本， 支持Xray-core新特性。
-
-## 功能介绍
-
-| 功能        | v2ray | trojan | shadowsocks |
-|-----------|-------|--------|-------------|
-| 获取节点信息    | √     | √      | √           |
-| 获取用户信息    | √     | √      | √           |
-| 用户流量统计    | √     | √      | √           |
-| 服务器信息上报   | √     | √      | √           |
-| 自动申请tls证书 | √     | √      | √           |
-| 自动续签tls证书 | √     | √      | √           |
-| 在线人数统计    | √     | √      | √           |
-| 在线用户限制    | √     | √      | √           |
-| 审计规则      | √     | √      | √           |
-| 节点端口限速    | √     | √      | √           |
-| 按照用户限速    | √     | √      | √           |
-| 自定义DNS    | √     | √      | √           |
-
-## 支持前端
-
-| 前端                                                     | v2ray | trojan | shadowsocks             |
-|--------------------------------------------------------|-------|--------|-------------------------|
-| sspanel-uim                                            | √     | √      | √ (单端口多用户和V2ray-Plugin) |
-| v2board                                                | √     | √      | √                       |
-| [PMPanel](https://github.com/ByteInternetHK/PMPanel)   | √     | √      | √                       |
-| [ProxyPanel](https://github.com/ProxyPanel/ProxyPanel) | √     | √      | √                       |
-| [WHMCS (V2RaySocks)](https://v2raysocks.doxtex.com/)   | √     | √      | √                       |
-| [GoV2Panel](https://github.com/pingProMax/gov2panel)   | √     | √      | √                       |
-| [BunPanel](https://github.com/pennyMorant/bunpanel-release)   | √     | √      | √                       |
-
-## 软件安装
-
-### 一键安装
-
-```
-wget -N https://raw.githubusercontent.com/XrayR-project/XrayR-release/master/install.sh && bash install.sh
+```bash
+git clone https://github.com/Albert-Zhan/xrayR.git
+cd xrayR
+git switch dev
+go build -o XrayR .
+cp release/config/config.yml.example config.yml
+# 修改面板地址、密钥、节点和证书配置后运行
+./XrayR -c ./config.yml
 ```
 
-### 使用Docker部署软件
+本地配置校验不访问面板、不申请证书、不打开节点监听端口：
 
-[Docker部署教程](https://xrayr-project.github.io/XrayR-doc/xrayr-xia-zai-he-an-zhuang/install/docker)
+```bash
+./XrayR -c ./config.yml --check
+```
 
-### 手动安装
+运行时仍会校验面板返回的节点、用户和规则。DNS、路由、自定义出入站文件路径按照配置填写；运行目录与配置目录不同的情况下，建议使用绝对路径。程序将配置文件所在目录用作 Xray 的资源目录及证书存储目录。
 
-[手动安装教程](https://xrayr-project.github.io/XrayR-doc/xrayr-xia-zai-he-an-zhuang/install/manual)
+本地模拟面板和 GoLand / PowerShell 调试见 [dev/README.md](dev/README.md)。完整配置字段见 [配置示例](release/config/config.yml.example)。
 
-## 配置文件及详细使用教程
+## 面板和代理协议
 
-[详细使用教程](https://xrayr-project.github.io/XrayR-doc/)
+面板适配器包含 SSpanel、NewV2board / V2board、PMpanel、Proxypanel、V2RaySocks、GoV2Panel、BunPanel。代理协议包含 VMess、VLESS、Trojan、Shadowsocks；支持的传输和安全设置取决于面板及当前固定的 Xray-core 版本。
 
-## Thanks
+状态、在线用户和违规记录能否上传，取决于面板接口的能力。例如当前 NewV2board 适配器实现节点配置、用户拉取、流量上传和规则读取，其状态、在线用户、违规上传方法未提供远程上报。节点本地设备限制和规则拦截仍可使用。
 
-* [Project X](https://github.com/XTLS/)
-* [V2Fly](https://github.com/v2fly)
-* [VNet-V2ray](https://github.com/ProxyPanel/VNet-V2ray)
-* [Air-Universe](https://github.com/crossfw/Air-Universe)
+## 运行行为
 
-## Licence
+- **策略接入**：保留 Xray-core 官方 Dispatcher，在出站管理层执行用户策略；自定义路由也经过相同的设备限制、限速和拦截检查。统计由官方 Dispatcher 负责，避免重复计数。受策略管理的连接关闭 splice，以使流量经过限速包装器。
+- **带宽限制**：配置中的速率单位为 Mbps，内部转换为字节/秒。节点速率由节点内所有用户共享；用户速率由该用户的上下行连接共享。速率为 `0` 表示不限速。已有连接持有的令牌桶会随用户限速更新。
+- **用户同步**：合法的空用户数组表示撤销全部用户；缺失、null 或无法解析的数据是接口错误。失败响应不更新 ETag，应用状态失败后重新获取配置。用户变更失败会尝试恢复已执行的变更。
+- **配置重载**：保存主配置文件后先解析和准备新实例，失败时保留原实例。切换监听失败时使用已验证的旧节点快照恢复。成功重载会重建实例并中断现有连接，不保证无感切换。
+- **流量上报**：计数器原子采集到内存待上报队列；请求期间新增字节进入下一轮。失败时保留队列，删除用户、更新节点和退出时收集剩余流量。配置重载时仍未确认的队列转交给对应节点；已移除节点的队列留在当前进程，重新加入同一面板地址、节点类型、节点 ID 后继续处理。
+- **计量边界**：待上报队列目前保存在内存。进程崩溃、强制结束或退出时面板持续不可用，仍可能丢失未确认记录；面板已入账但响应丢失时，重试可能重复计费。严格持久化和去重需要节点落盘及面板幂等协议共同支持。
+- **关闭**：SIGINT / SIGTERM 会取消轮询、关闭节点连接、收集计量并尝试最终上报。连接收尾及最终上报分别有超时边界，服务管理器应预留足够的停止时间。
 
-[Mozilla Public License Version 2.0](https://github.com/XrayR-project/XrayR/blob/master/LICENSE)
+### 在线 IP 与跨节点设备限制
 
-## Telgram
+本地设备限制依据活跃连接的不同来源 IP。上报快照不会清空活跃连接；在线快照同时包含最近两分钟有活动的 IP。
 
-[XrayR后端讨论](https://t.me/XrayR_project)
+启用 `GlobalDeviceLimitConfig` 后，Redis 通过 Lua 原子执行过期清理、数量检查和 IP 准入，活跃连接定期续租。相同用户跨节点共享 IP 租约，断开后租约最多保留 `Expiry` 秒。`Namespace` 未填写时使用面板 `ApiHost`；同一面板各节点应使用一致的命名空间和租约设置，不同面板部署应使用不同的命名空间。
 
-[XrayR通知](https://t.me/XrayR_channel)
+```yaml
+GlobalDeviceLimitConfig:
+  Enable: true
+  Namespace: my-panel
+  FailClosed: false
+  RedisNetwork: tcp
+  RedisAddr: 127.0.0.1:6379
+  RedisDB: 0
+  Timeout: 2
+  Expiry: 60
+```
 
-## Stargazers over time
+以上字段放在节点的 `ControllerConfig` 内。`Timeout` 必须大于零，`Expiry` 至少为 3 秒。Redis 不可用时，`FailClosed: false` 记录错误并允许新连接；设为 `true` 则拒绝无法检查的新连接。网络分区及租约失效期间的严格全局配额仍取决于 Redis 可用性。
 
-[![Stargazers over time](https://starchart.cc/XrayR-project/XrayR.svg)](https://starchart.cc/XrayR-project/XrayR)
+## 测试与维护
 
+```bash
+bash scripts/test.sh
+# 不支持 race 的开发平台可运行：
+XRAYR_RACE=0 bash scripts/test.sh
+# 单独执行普通测试：
+go test -timeout 3m ./...
+```
 
+race 检查保留数据竞争检测；固定的 Xray-core VLESS/Vision 处理器使用 TLS 内部结构的 `unsafe` 访问，测试脚本仅对这两个上游处理器关闭 `checkptr` 插桩，本仓库代码保持正常指针检查。
+
+默认测试使用本地 HTTP、TCP 和内存 Redis，包括用户空列表、ETag、无效规则、请求取消、流量重试、并发设备准入、真实代理链路及重载回退。无需真实面板、DNS 云凭据或 ACME 证书服务。
+
+历史上连接外部面板或申请真实证书的测试由 `integration` 构建标签隔离。仅在专用环境调整相应测试配置后显式运行，例如 `go test -tags=integration ./api/sspanel -run TestGetV2rayNodeInfo -timeout 30s`。其中旧 Controller 演示会等待系统信号，不应加入默认 CI。
+
+`main` / `dev` 推送及 PR 执行静态检查、普通测试、race 和 Linux 双架构构建。普通依赖、Go 工具链及 Xray-core 升级应分别提交，并保留代理链路回归。
+
+## 发布与 Docker
+
+带版本、提交和构建时间信息的本地构建：
+
+```bash
+VERSION=dev bash scripts/build.sh
+./dist/XrayR version
+```
+
+发布 GitHub Release 后自动验证、交叉编译、上传 ZIP / SHA256SUMS，并发布 `ghcr.io/albert-zhan/xrayr` 多架构镜像。其他交叉编译目标沿用发行矩阵；Linux amd64、arm64 为持续构建验证目标。GeoIP / GeoSite 数据取自对应源码提交的 `release/config/`，不在打包期间下载可变的远程文件。
+
+```bash
+docker run -d --name xrayr --restart unless-stopped \
+  -v /etc/XrayR:/etc/XrayR --network host \
+  ghcr.io/albert-zhan/xrayr:<version>
+```
+
+私有仓库的镜像拉取需要相应 GHCR 权限。配置和证书目录通过卷保存，实际运行权限按宿主机部署方式设置。
+
+## 上游与许可
+
+保留上游来源及贡献记录。感谢 XrayR-project、Project X、V2Fly 及相关面板项目。许可证见 [LICENSE](LICENSE)，协议为 Mozilla Public License 2.0。

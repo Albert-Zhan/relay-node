@@ -1,10 +1,9 @@
 package pmpanel
 
 import (
-	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -19,6 +18,7 @@ import (
 
 // APIClient create a api client to the panel.
 type APIClient struct {
+	initErr       error
 	client        *resty.Client
 	APIHost       string
 	NodeID        int
@@ -35,7 +35,7 @@ type APIClient struct {
 func New(apiConfig *api.Config) *APIClient {
 
 	client := resty.New()
-	client.SetRetryCount(3)
+	client.SetRetryCount(0) // The controller retries reports; POST delivery may be ambiguous.
 	if apiConfig.Timeout > 0 {
 		client.SetTimeout(time.Duration(apiConfig.Timeout) * time.Second)
 	} else {
@@ -54,8 +54,9 @@ func New(apiConfig *api.Config) *APIClient {
 		"key": apiConfig.Key,
 	})
 	// Read local rule list
-	localRuleList := readLocalRuleList(apiConfig.RuleListPath)
+	localRuleList, localRuleErr := api.ReadLocalRules(apiConfig.RuleListPath)
 	apiClient := &APIClient{
+		initErr:       localRuleErr,
 		client:        client,
 		NodeID:        apiConfig.NodeID,
 		Key:           apiConfig.Key,
@@ -70,42 +71,6 @@ func New(apiConfig *api.Config) *APIClient {
 	return apiClient
 }
 
-// readLocalRuleList reads the local rule list file
-func readLocalRuleList(path string) (LocalRuleList []api.DetectRule) {
-
-	LocalRuleList = make([]api.DetectRule, 0)
-	if path != "" {
-		// open the file
-		file, err := os.Open(path)
-
-		// handle errors while opening
-		if err != nil {
-			log.Printf("Error when opening file: %s", err)
-			return LocalRuleList
-		}
-
-		fileScanner := bufio.NewScanner(file)
-
-		// read line by line
-		for fileScanner.Scan() {
-			LocalRuleList = append(LocalRuleList, api.DetectRule{
-				ID:      -1,
-				Pattern: regexp.MustCompile(fileScanner.Text()),
-			})
-		}
-		// handle first encountered error while reading
-		if err := fileScanner.Err(); err != nil {
-			log.Fatalf("Error while reading file: %s", err)
-			return
-		}
-
-		file.Close()
-	}
-
-	return LocalRuleList
-}
-
-// Describe return a description of the client
 func (c *APIClient) Describe() api.ClientInfo {
 	return api.ClientInfo{APIHost: c.APIHost, NodeID: c.NodeID, Key: c.Key, NodeType: c.NodeType}
 }
@@ -124,9 +89,8 @@ func (c *APIClient) parseResponse(res *resty.Response, path string, err error) (
 		return nil, fmt.Errorf("request %s failed: %s", c.assembleURL(path), err)
 	}
 
-	if res.StatusCode() > 400 {
-		body := res.Body()
-		return nil, fmt.Errorf("request %s failed: %s, %s", c.assembleURL(path), string(body), err)
+	if res.StatusCode() >= 400 {
+		return nil, fmt.Errorf("panel returned HTTP %d", res.StatusCode())
 	}
 	response := res.Result().(*Response)
 
@@ -139,6 +103,9 @@ func (c *APIClient) parseResponse(res *resty.Response, path string, err error) (
 
 // GetNodeInfo will pull NodeInfo Config from sspanel
 func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 	path := fmt.Sprintf("/api/node")
 	var nodeType = ""
 	switch c.NodeType {
@@ -192,6 +159,9 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 
 // GetUserList will pull user form sspanel
 func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 	path := "/api/users"
 	var nodeType = ""
 	switch c.NodeType {
@@ -310,6 +280,9 @@ func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) error {
 
 // GetNodeRule will pull the audit rule form pmpanel
 func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 	ruleList := c.LocalRuleList
 	path := "/api/rules"
 	var nodeType = ""
@@ -344,9 +317,13 @@ func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
 	}
 
 	for _, r := range *ruleListResponse {
+		pattern, err := regexp.Compile(r.Content)
+		if err != nil {
+			return nil, fmt.Errorf("invalid panel rule: %w", err)
+		}
 		ruleList = append(ruleList, api.DetectRule{
 			ID:      r.ID,
-			Pattern: regexp.MustCompile(r.Content),
+			Pattern: pattern,
 		})
 	}
 	return &ruleList, nil
@@ -487,4 +464,8 @@ func (c *APIClient) ParseUserListResponse(userInfoResponse *[]UserResponse) (*[]
 	}
 
 	return &userList, nil
+}
+
+func (c *APIClient) SetContext(ctx context.Context) {
+	c.client.OnBeforeRequest(func(_ *resty.Client, req *resty.Request) error { req.SetContext(ctx); return nil })
 }

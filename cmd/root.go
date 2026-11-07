@@ -1,18 +1,17 @@
 package cmd
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
-	"path"
-	"runtime"
-	"strings"
+	"path/filepath"
 	"syscall"
 	"time"
 
-	log "github.com/sirupsen/logrus"
-
 	"github.com/fsnotify/fsnotify"
+	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
@@ -20,102 +19,98 @@ import (
 )
 
 var (
-	cfgFile string
-	rootCmd = &cobra.Command{
-		Use: "XrayR",
-		Run: func(cmd *cobra.Command, args []string) {
-			if err := run(); err != nil {
-				log.Fatal(err)
-			}
-		},
-	}
+	cfgFile     string
+	checkConfig bool
+	rootCmd     = &cobra.Command{Use: "XrayR", SilenceUsage: true, RunE: func(_ *cobra.Command, _ []string) error { return run() }}
 )
 
 func init() {
-	rootCmd.PersistentFlags().StringVarP(&cfgFile, "config", "c", "", "Config file for XrayR.")
+	rootCmd.PersistentFlags().StringVarP(&cfgFile, "config", "c", "config.yml", "Configuration file")
+	rootCmd.Flags().BoolVar(&checkConfig, "check", false, "Validate local configuration without contacting panels or opening listeners")
 }
 
-func getConfig() *viper.Viper {
-	config := viper.New()
-
-	// Set custom path and name
-	if cfgFile != "" {
-		configName := path.Base(cfgFile)
-		configFileExt := path.Ext(cfgFile)
-		configNameOnly := strings.TrimSuffix(configName, configFileExt)
-		configPath := path.Dir(cfgFile)
-		config.SetConfigName(configNameOnly)
-		config.SetConfigType(strings.TrimPrefix(configFileExt, "."))
-		config.AddConfigPath(configPath)
-		// Set ASSET Path and Config Path for XrayR
-		os.Setenv("XRAY_LOCATION_ASSET", configPath)
-		os.Setenv("XRAY_LOCATION_CONFIG", configPath)
-	} else {
-		// Set default config path
-		config.SetConfigName("config")
-		config.SetConfigType("yml")
-		config.AddConfigPath(".")
-
+func readConfig(filename string) (*panel.Config, error) {
+	v := viper.New()
+	v.SetConfigFile(filename)
+	if err := v.ReadInConfig(); err != nil {
+		return nil, fmt.Errorf("read configuration: %w", err)
 	}
-
-	if err := config.ReadInConfig(); err != nil {
-		log.Panicf("Config file error: %s \n", err)
+	cfg := new(panel.Config)
+	if err := v.UnmarshalExact(cfg); err != nil {
+		return nil, fmt.Errorf("decode configuration: %w", err)
 	}
-
-	config.WatchConfig() // Watch the config
-
-	return config
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
 }
 
-func run() error {
+func run() (err error) {
 	showVersion()
-
-	config := getConfig()
-	panelConfig := &panel.Config{}
-	if err := config.Unmarshal(panelConfig); err != nil {
-		return fmt.Errorf("Parse config file %v failed: %s \n", cfgFile, err)
+	filename, err := filepath.Abs(cfgFile)
+	if err != nil {
+		return err
 	}
-
-	if panelConfig.LogConfig.Level == "debug" {
-		log.SetReportCaller(true)
+	os.Setenv("XRAY_LOCATION_ASSET", filepath.Dir(filename))
+	os.Setenv("XRAY_LOCATION_CONFIG", filepath.Dir(filename))
+	cfg, err := readConfig(filename)
+	if err != nil {
+		return err
 	}
+	if checkConfig {
+		if err := panel.Check(cfg); err != nil {
+			return err
+		}
+		fmt.Println("Configuration is valid")
+		return nil
+	}
+	log.SetReportCaller(cfg.LogConfig.Level == "debug")
+	p := panel.New(cfg)
+	if err := p.Start(); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, p.Close()) }()
 
-	p := panel.New(panelConfig)
-	lastTime := time.Now()
-	config.OnConfigChange(func(e fsnotify.Event) {
-		// Discarding event received within a short period of time after receiving an event.
-		if time.Now().After(lastTime.Add(3 * time.Second)) {
-			// Hot reload function
-			fmt.Println("Config file changed:", e.Name)
-			p.Close()
-			// Delete old instance and trigger GC
-			runtime.GC()
-			if err := config.Unmarshal(panelConfig); err != nil {
-				log.Panicf("Parse config file %v failed: %s \n", cfgFile, err)
-			}
-
-			if panelConfig.LogConfig.Level == "debug" {
-				log.SetReportCaller(true)
-			}
-
-			p.Start()
-			lastTime = time.Now()
+	events := make(chan struct{}, 1)
+	watch := viper.New()
+	watch.SetConfigFile(filename)
+	watch.OnConfigChange(func(_ fsnotify.Event) {
+		select {
+		case events <- struct{}{}:
+		default:
 		}
 	})
-
-	p.Start()
-	defer p.Close()
-
-	// Explicitly triggering GC to remove garbage from config loading.
-	runtime.GC()
-	// Running backend
-	osSignals := make(chan os.Signal, 1)
-	signal.Notify(osSignals, os.Interrupt, os.Kill, syscall.SIGTERM)
-	<-osSignals
-
-	return nil
+	watch.WatchConfig()
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	defer timer.Stop()
+	var reload <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-events:
+			timer.Reset(300 * time.Millisecond)
+			reload = timer.C
+		case <-reload:
+			reload = nil
+			next, err := readConfig(filename)
+			if err == nil {
+				err = p.Reload(next)
+			}
+			if err != nil {
+				log.WithError(err).Error("Configuration reload failed")
+				if !p.Running {
+					return err
+				}
+				continue
+			}
+			log.SetReportCaller(next.LogConfig.Level == "debug")
+			log.Info("Configuration reloaded")
+		}
+	}
 }
 
-func Execute() error {
-	return rootCmd.Execute()
-}
+func Execute() error { return rootCmd.Execute() }

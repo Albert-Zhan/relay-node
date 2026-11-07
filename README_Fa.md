@@ -1,3 +1,5 @@
+> This is a historical upstream translation. Current behavior, builds and installation instructions: [中文](README.md) / [English](README-en.md).
+
 # XrayR
 
 [![](https://img.shields.io/badge/TgChat-@XrayR讨论-blue.svg)](https://t.me/XrayR_project)
@@ -101,5 +103,6 @@ wget -N https://raw.githubusercontent.com/XrayR-project/XrayR-release/master/ins
 ## Stargazers over time
 
 [![Stargazers over time](https://starchart.cc/XrayR-project/XrayR.svg)](https://starchart.cc/XrayR-project/XrayR)
+
 
 

@@ -1,11 +1,10 @@
 package v2raysocks
 
 import (
-	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -24,6 +23,7 @@ import (
 
 // APIClient create an api client to the panel.
 type APIClient struct {
+	initErr       error
 	client        *resty.Client
 	APIHost       string
 	NodeID        int
@@ -44,7 +44,7 @@ func New(apiConfig *api.Config) *APIClient {
 
 	client := resty.New()
 	client.SetHeader("User-Agent", "XrayR/0.9.6")
-	client.SetRetryCount(3)
+	client.SetRetryCount(0) // The controller retries reports; POST delivery may be ambiguous.
 	if apiConfig.Timeout > 0 {
 		client.SetTimeout(time.Duration(apiConfig.Timeout) * time.Second)
 	} else {
@@ -66,8 +66,9 @@ func New(apiConfig *api.Config) *APIClient {
 		"token":   apiConfig.Key,
 	})
 	// Read local rule list
-	localRuleList := readLocalRuleList(apiConfig.RuleListPath)
+	localRuleList, localRuleErr := api.ReadLocalRules(apiConfig.RuleListPath)
 	apiClient := &APIClient{
+		initErr:       localRuleErr,
 		client:        client,
 		NodeID:        apiConfig.NodeID,
 		Key:           apiConfig.Key,
@@ -83,42 +84,6 @@ func New(apiConfig *api.Config) *APIClient {
 	return apiClient
 }
 
-// readLocalRuleList reads the local rule list file
-func readLocalRuleList(path string) (LocalRuleList []api.DetectRule) {
-
-	LocalRuleList = make([]api.DetectRule, 0)
-	if path != "" {
-		// open the file
-		file, err := os.Open(path)
-
-		// handle errors while opening
-		if err != nil {
-			log.Printf("Error when opening file: %s", err)
-			return LocalRuleList
-		}
-
-		fileScanner := bufio.NewScanner(file)
-
-		// read line by line
-		for fileScanner.Scan() {
-			LocalRuleList = append(LocalRuleList, api.DetectRule{
-				ID:      -1,
-				Pattern: regexp.MustCompile(fileScanner.Text()),
-			})
-		}
-		// handle first encountered error while reading
-		if err := fileScanner.Err(); err != nil {
-			log.Fatalf("Error while reading file: %s", err)
-			return
-		}
-
-		file.Close()
-	}
-
-	return LocalRuleList
-}
-
-// Describe return a description of the client
 func (c *APIClient) Describe() api.ClientInfo {
 	return api.ClientInfo{APIHost: c.APIHost, NodeID: c.NodeID, Key: c.Key, NodeType: c.NodeType}
 }
@@ -137,19 +102,21 @@ func (c *APIClient) parseResponse(res *resty.Response, path string, err error) (
 		return nil, fmt.Errorf("request %s failed: %s", c.assembleURL(path), err)
 	}
 
-	if res.StatusCode() > 400 {
-		body := res.Body()
-		return nil, fmt.Errorf("request %s failed: %s, %s", c.assembleURL(path), string(body), err)
+	if res.StatusCode() >= 400 {
+		return nil, fmt.Errorf("panel returned HTTP %d", res.StatusCode())
 	}
 	rtn, err := simplejson.NewJson(res.Body())
 	if err != nil {
-		return nil, fmt.Errorf("ret %s invalid", res.String())
+		return nil, fmt.Errorf("invalid panel JSON response: %w", err)
 	}
 	return rtn, nil
 }
 
 // GetNodeInfo will pull NodeInfo Config from panel
 func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 	var nodeType string
 	switch strings.ToLower(c.NodeType) {
 	case "v2ray", "vmess", "vless":
@@ -169,13 +136,18 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 		Get(c.APIHost)
 
 	// Etag identifier for a specific version of a resource. StatusCode = 304 means no changed
+	if err != nil {
+		return nil, fmt.Errorf("panel request failed: %w", err)
+	}
 	if res.StatusCode() == 304 {
 		return nil, errors.New(api.NodeNotModified)
 	}
 	// update etag
-	if res.Header().Get("Etag") != "" && res.Header().Get("Etag") != c.eTags["config"] {
-		c.eTags["config"] = res.Header().Get("Etag")
-	}
+	defer func() {
+		if err == nil {
+			c.eTags["config"] = res.Header().Get("Etag")
+		}
+	}()
 
 	response, err := c.parseResponse(res, "", err)
 	c.access.Lock()
@@ -206,6 +178,9 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 
 // GetUserList will pull user form panel
 func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 	var nodeType string
 	switch c.NodeType {
 	case "V2ray", "Vmess", "Vless", "Trojan", "Shadowsocks":
@@ -223,13 +198,18 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 		Get(c.APIHost)
 
 	// Etag identifier for a specific version of a resource. StatusCode = 304 means no changed
+	if err != nil {
+		return nil, fmt.Errorf("panel request failed: %w", err)
+	}
 	if res.StatusCode() == 304 {
 		return nil, errors.New(api.UserNotModified)
 	}
 	// update etag
-	if res.Header().Get("Etag") != "" && res.Header().Get("Etag") != c.eTags["user"] {
-		c.eTags["user"] = res.Header().Get("Etag")
-	}
+	defer func() {
+		if err == nil {
+			c.eTags["user"] = res.Header().Get("Etag")
+		}
+	}()
 
 	response, err := c.parseResponse(res, "", err)
 	if err != nil {
@@ -300,17 +280,27 @@ func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) error {
 
 // GetNodeRule implements the API interface
 func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 	ruleList := c.LocalRuleList
 
 	// fix: reuse config response
 	c.access.Lock()
 	defer c.access.Unlock()
+	if c.ConfigResp == nil {
+		return nil, fmt.Errorf("node config has not been loaded")
+	}
 	ruleListResponse := c.ConfigResp.Get("routing").Get("rules").GetIndex(1).Get("domain").MustStringArray()
 	for i, rule := range ruleListResponse {
 		rule = strings.TrimPrefix(rule, "regexp:")
+		pattern, err := regexp.Compile(rule)
+		if err != nil {
+			return nil, fmt.Errorf("invalid panel rule: %w", err)
+		}
 		ruleListItem := api.DetectRule{
 			ID:      i,
-			Pattern: regexp.MustCompile(rule),
+			Pattern: pattern,
 		}
 		ruleList = append(ruleList, ruleListItem)
 	}
@@ -526,3 +516,9 @@ func (c *APIClient) ParseV2rayNodeResponse(nodeInfoResponse *simplejson.Json) (*
 	}
 	return nodeInfo, nil
 }
+
+func (c *APIClient) SetContext(ctx context.Context) {
+	c.client.OnBeforeRequest(func(_ *resty.Client, req *resty.Request) error { req.SetContext(ctx); return nil })
+}
+
+func (c *APIClient) InvalidateCache() { c.eTags = make(map[string]string) }
