@@ -76,6 +76,13 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 	if err := c.AddInboundLimiter(tag, node.SpeedLimit, users, c.config.GlobalDeviceLimitConfig); err != nil {
 		return err
 	}
+	keys := make([]string, 0, len(*users))
+	for _, u := range *users {
+		keys = append(keys, c.buildUserTag(&u))
+	}
+	if err := c.dispatcher.SetUserAccess(tag, keys); err != nil {
+		return errors.Join(err, c.DeleteInboundLimiter(tag))
+	}
 	c.dispatcher.OpenInbound(tag)
 	var installed []handlerPlan
 	rollback := func(cause error) error {
@@ -269,6 +276,14 @@ func (c *Controller) syncUsers(users *[]api.UserInfo) error {
 	}
 	for _, u := range added {
 		c.trafficUsers[c.buildUserTag(&u)] = u
+	}
+	nextKeys := make([]string, 0, len(*users))
+	for _, u := range *users {
+		nextKeys = append(nextKeys, c.buildUserTag(&u))
+	}
+	if err := c.dispatcher.SetUserAccess(c.Tag, nextKeys); err != nil {
+		c.nodeDirty = true
+		return rollback(err)
 	}
 	c.userList = users
 	c.logger.Printf("%d users removed, %d users added", len(deleted), len(added))

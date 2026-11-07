@@ -176,7 +176,7 @@ def main():
                 return exports
 
             clients = subscription_clients()
-            with socketserver.ThreadingTCPServer(('127.0.0.1', 0), Echo) as echo, socketserver.ThreadingUDPServer(('127.0.0.1',0),UDPEcho) as udp_echo:
+            with socketserver.ThreadingTCPServer(('127.0.0.1', 0), Echo) as echo, socketserver.ThreadingUDPServer(('127.0.0.1',0),UDPEcho) as udp_echo, contextlib.ExitStack() as held_streams:
                 threading.Thread(target=echo.serve_forever, daemon=True).start()
                 threading.Thread(target=udp_echo.serve_forever,daemon=True).start()
                 def exchange(item, i):
@@ -341,10 +341,38 @@ def main():
                 # URL rotation must revoke already-downloaded UUID/passwords,
                 # independently of any server transport-key change.
                 old_clients=json.loads(json.dumps(clients))
+                # Keep one established TCP stream for each credential family.
+                # Rotation must terminate these, not just reject future handshakes.
+                held=[]
+                for kind in ['vmess','trojan','ss2022','vless']:
+                    original=next(item for item in old_clients if item['protocol']==kind)
+                    cfg=json.loads(json.dumps(original['config']));socks=free_port()
+                    cfg['inbounds']=[{'listen':'127.0.0.1','port':socks,'protocol':'socks','settings':{'auth':'noauth'}}]
+                    cfgfile=work/f'held-{kind}.json';cfgfile.write_text(json.dumps(cfg))
+                    log=open(work/f'held-{kind}.log','w+');logs.append(log)
+                    process=subprocess.Popen([str(args.client.resolve()),'run','-c',str(cfgfile)],stdout=log,stderr=subprocess.STDOUT);processes.append(process)
+                    wait_port(socks,process)
+                    tunnel=socket.create_connection(('127.0.0.1',socks),5);tunnel.settimeout(5);held_streams.callback(tunnel.close)
+                    tunnel.sendall(b'\x05\x01\x00');receive(tunnel,2)
+                    tunnel.sendall(b'\x05\x01\x00\x01'+socket.inet_aton('127.0.0.1')+struct.pack('!H',echo.server_address[1]));receive(tunnel,10)
+                    tunnel.sendall(b'before-reset');assert receive(tunnel,12)==b'before-reset'
+                    held.append((kind,tunnel,process))
                 old_subscription_url=subscription_url
                 subscription=api(f'/users/{user_id}/subscription/rotate','POST')
                 subscription_url=subscription['urls']['xray']
-                time.sleep(3)
+                for _ in range(60):
+                    states=[api(f'/nodes/{node_id}')['node'] for node_id,_ in nodes]
+                    if all((n.get('runtime') or {}).get('applied_users_revision')==n['desired_users_revision'] for n in states):break
+                    time.sleep(.2)
+                else:raise RuntimeError('nodes did not confirm user credential application')
+                for kind,tunnel,process in held:
+                    try:
+                        tunnel.sendall(b'after-reset');receive(tunnel,11)
+                    except (OSError,RuntimeError):pass
+                    else:raise RuntimeError(f'established {kind} session survived credential reset')
+                    finally:
+                        tunnel.close();process.terminate();process.wait(timeout=5);processes.remove(process)
+                print('PASS established VMess/Trojan/SS2022/VLESS streams disconnected after credential reset',flush=True)
                 try:
                     urllib.request.urlopen(old_subscription_url,timeout=5)
                 except urllib.error.HTTPError as error:

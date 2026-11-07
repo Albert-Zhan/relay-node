@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -72,7 +73,7 @@ func setBucket(bucket *rate.Limiter, limit uint64) {
 }
 
 func userKey(tag string, u api.UserInfo) string {
-	return fmt.Sprintf("%s|%s|%d", tag, u.Email, u.UID)
+	return api.UserTag(tag, u)
 }
 
 func (l *Limiter) HasInbound(tag string) bool {
@@ -392,7 +393,13 @@ return 1
 func (info *InboundInfo) lease(parent context.Context, email, ip string, limit int) (bool, error) {
 	ctx, cancel := context.WithTimeout(parent, time.Duration(info.global.Timeout)*time.Second)
 	defer cancel()
-	identity := strings.TrimPrefix(email, info.tag+"|")
+	// Credential generations differ by protocol (SS2022 derives a user key).
+	// Global IP admission must remain one identity per panel namespace and UID.
+	identity := email[strings.LastIndexByte(email, '|')+1:]
+	uid, err := strconv.Atoi(identity)
+	if err != nil || uid <= 0 {
+		return false, errors.New("invalid device-limit user identity")
+	}
 	hash := sha256.Sum256([]byte(info.global.Namespace + "|" + identity))
 	key := fmt.Sprintf("xrayr:devices:%x", hash)
 	result, err := admitIP.Run(ctx, info.redis, []string{key}, ip, info.global.Expiry*1000, limit).Int()

@@ -67,7 +67,7 @@ func TestSuccessfulRenewalResetsLeaseLossGrace(t *testing.T) {
 	store.FlushAll()
 	info.renewLeases(context.Background(), now.Add(time.Second))
 	store.FlushAll()
-	if allowed, err := info.lease(context.Background(), "node|user|1", "192.0.2.2", 1); err != nil || !allowed {
+	if allowed, err := info.lease(context.Background(), userKey("node", api.UserInfo{UID: 1, Email: "user"}), "192.0.2.2", 1); err != nil || !allowed {
 		t.Fatal("could not occupy slot")
 	}
 	info.renewLeases(context.Background(), now.Add(3*time.Second))
@@ -103,4 +103,37 @@ func TestLeaseLossConfigValidation(t *testing.T) {
 			t.Fatal("invalid lease policy accepted")
 		}
 	}
+}
+
+func TestGlobalIPIdentitySurvivesProtocolCredentialDifferences(t *testing.T) {
+	store := miniredis.RunT(t)
+	cfg := &GlobalDeviceLimitConfig{Enable: true, Namespace: "panel", RedisAddr: store.Addr(), Timeout: 1, Expiry: 60, FailClosed: true}
+	a, b := New(), New()
+	defer a.Close()
+	defer b.Close()
+	u := api.UserInfo{UID: 1, UUID: "uuid", DeviceLimit: 1}
+	v := u
+	v.Passwd = "derived-ss-key"
+	v.Method = "2022-blake3-aes-128-gcm"
+	aa, bb := []api.UserInfo{u}, []api.UserInfo{v}
+	if err := a.AddInboundLimiter("a", 0, &aa, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.AddInboundLimiter("b", 0, &bb, cfg); err != nil {
+		t.Fatal(err)
+	}
+	_, release, err := a.Acquire(context.Background(), "a", userKey("a", u), "192.0.2.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, release, err := b.Acquire(context.Background(), "b", userKey("b", v), "192.0.2.2"); err == nil {
+		release()
+		t.Fatal("protocol credentials split global UID identity")
+	}
+	_, releaseB, err := b.Acquire(context.Background(), "b", userKey("b", v), "192.0.2.1")
+	if err != nil {
+		t.Fatal("same IP across protocols rejected", err)
+	}
+	defer releaseB()
 }

@@ -30,6 +30,7 @@ type DefaultDispatcher struct {
 	mu          sync.Mutex
 	active      map[*activeLink]bool
 	blocked     map[string]bool
+	admitted    map[string]map[string]bool
 }
 
 func init() {
@@ -55,6 +56,7 @@ func (d *DefaultDispatcher) Close() error {
 
 type activeLink struct {
 	tag    string
+	user   string
 	reader buf.Reader
 	writer buf.Writer
 	cancel context.CancelFunc
@@ -81,6 +83,38 @@ func (d *DefaultDispatcher) CloseInbound(tag string) error {
 		}
 	}
 	d.mu.Unlock()
+	return closeLinks(links)
+}
+
+// SetUserAccess atomically fences stale authenticated requests and snapshots
+// links to cancel. Credential generations live in the user key, scoped by tag.
+// Newly authorized links are never included in this cancellation snapshot.
+func (d *DefaultDispatcher) SetUserAccess(tag string, users []string) error {
+	next := make(map[string]bool, len(users))
+	for _, user := range users {
+		next[user] = true
+	}
+	d.mu.Lock()
+	if d.admitted == nil {
+		d.admitted = make(map[string]map[string]bool)
+	}
+	d.admitted[tag] = next
+	var links []*activeLink
+	for link := range d.active {
+		if link.tag == tag && !next[link.user] {
+			links = append(links, link)
+		}
+	}
+	d.mu.Unlock()
+	return closeLinks(links)
+}
+
+// Caller holds mu. An unregistered inbound is left to its original policy.
+func (d *DefaultDispatcher) userAdmitted(tag, user string) bool {
+	users, managed := d.admitted[tag]
+	return !managed || users[user]
+}
+func closeLinks(links []*activeLink) error {
 	for _, link := range links {
 		link.cancel()
 		common.Interrupt(link.reader)
@@ -92,7 +126,7 @@ func (d *DefaultDispatcher) CloseInbound(tag string) error {
 		select {
 		case <-link.done:
 		case <-timeout.C:
-			return fmt.Errorf("timed out stopping node connections")
+			return fmt.Errorf("timed out stopping connections")
 		}
 	}
 	return nil
@@ -136,6 +170,13 @@ type policyHandler struct {
 	fallback bool
 }
 
+func (d *DefaultDispatcher) managedInbound(tag string) bool {
+	d.mu.Lock()
+	_, managed := d.admitted[tag]
+	d.mu.Unlock()
+	return managed || d.Limiter.HasInbound(tag)
+}
+
 func (h *policyHandler) Dispatch(ctx context.Context, link *transport.Link) {
 	in := session.InboundFromContext(ctx)
 	handler := h.Handler
@@ -145,17 +186,17 @@ func (h *policyHandler) Dispatch(ctx context.Context, link *transport.Link) {
 			handler = nodeHandler
 		}
 	}
-	if ctx.Value(policyContextKey{}) != nil || in == nil || in.User == nil || in.User.Email == "" || !h.owner.Limiter.HasInbound(in.Tag) {
+	if ctx.Value(policyContextKey{}) != nil || in == nil || in.User == nil || in.User.Email == "" || !h.owner.managedInbound(in.Tag) {
 		handler.Dispatch(ctx, link)
 		return
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	active := &activeLink{tag: in.Tag, reader: link.Reader, writer: link.Writer, cancel: cancel, done: make(chan struct{})}
+	active := &activeLink{tag: in.Tag, user: in.User.Email, reader: link.Reader, writer: link.Writer, cancel: cancel, done: make(chan struct{})}
 	h.owner.mu.Lock()
-	if h.owner.blocked[""] || h.owner.blocked[in.Tag] {
+	if h.owner.blocked[""] || h.owner.blocked[in.Tag] || !h.owner.userAdmitted(in.Tag, in.User.Email) {
 		h.owner.mu.Unlock()
 		cancel()
-		reject(ctx, link, fmt.Errorf("node is stopping"))
+		reject(ctx, link, fmt.Errorf("node or user is no longer admitted"))
 		return
 	}
 	if h.owner.active == nil {

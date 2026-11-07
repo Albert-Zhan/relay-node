@@ -38,7 +38,7 @@ func TestDeniedRedisLeaseStopsRealVLESSConnection(t *testing.T) {
 	if err := other.AddInboundLimiter("other", 0, &users, global); err != nil {
 		t.Fatal(err)
 	}
-	_, release, err := other.Acquire(context.Background(), "other", "other|"+users[0].Email+"|1", "192.0.2.2")
+	_, release, err := other.Acquire(context.Background(), "other", api.UserTag("other", users[0]), "192.0.2.2")
 	if err != nil {
 		t.Fatal(err)
 	}
