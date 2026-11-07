@@ -40,6 +40,8 @@ type Controller struct {
 	Tag           string
 	userList      *[]api.UserInfo
 	plans         []handlerPlan
+	cleanupPlans  []handlerPlan // Owned handlers left by an unsuccessful install.
+	nodeDirty     bool          // Cached node needs cleanup and reinstallation.
 	rules         []api.DetectRule
 	limitedUsers  map[api.UserInfo]LimitInfo
 	warnedUsers   map[api.UserInfo]int
@@ -156,8 +158,14 @@ func (c *Controller) Start() error {
 		c.ctx, c.cancel = context.WithCancel(context.Background())
 		c.bindContext(c.ctx)
 	}
-	if err := c.installNode(c.nodeInfo, c.userList, c.Tag, c.plans); err != nil {
-		return err
+	if len(c.cleanupPlans) > 0 || c.nodeDirty {
+		if err := c.restoreNode(); err != nil {
+			return err
+		}
+	} else {
+		if err := c.installNode(c.nodeInfo, c.userList, c.Tag, c.plans); err != nil {
+			return err
+		}
 	}
 	if err := c.UpdateRule(c.Tag, c.rules); err != nil {
 		return err
@@ -213,7 +221,7 @@ func (c *Controller) Close() error {
 	}
 	c.running = false
 	var errs []error
-	errs = append(errs, c.uninstallNode(c.plans))
+	errs = append(errs, c.uninstallNode(c.cleanupPlans), c.uninstallNode(c.plans))
 	// Use a fresh, bounded context for the final report after cancelling polls.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -234,6 +242,11 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 			}
 		}
 	}()
+	if c.nodeDirty {
+		if err := c.restoreNode(); err != nil {
+			return err
+		}
+	}
 	node, err := c.apiClient.GetNodeInfo()
 	if err != nil {
 		if err.Error() != api.NodeNotModified {

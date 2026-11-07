@@ -26,6 +26,8 @@ Valid empty user arrays revoke all users. Invalid JSON, missing or null arrays r
 
 Reload prepares the new configuration before closing the old instance. Activation failures restore cached node state without fetching panel data. A successful reload rebuilds the instance and interrupts existing connections.
 
+Panel-driven node updates also recover cached state after teardown or installation failures. Incomplete cleanup is retried before further panel requests, allowing recovery during a panel outage. Persistent port conflicts or handler-removal failures must clear before recovery can complete.
+
 Traffic is atomically collected into an in-memory pending queue. Failed reports retain their bytes; bytes arriving during a report belong to the next batch. Unconfirmed queues transfer across reloads for the same panel address, node type and node ID. Removed nodes' queues remain in the current process until that identity is added again. Crash durability is not provided. Ambiguous HTTP delivery can cause duplicate billing unless the panel supports idempotency.
 
 Local device limits count active distinct source IPs. Reporting does not reset reservations. Redis admission uses an atomic Lua operation with expiring leases and active-session renewal. `GlobalDeviceLimitConfig.Namespace` defaults to the panel API host. Use a separate namespace per panel and consistent namespace/lease settings across its nodes; `Timeout > 0` and `Expiry >= 3` are required. `FailClosed` defaults to false: Redis failures allow admission with a warning; true rejects new connections whose limits cannot be checked.

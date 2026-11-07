@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/inbound"
@@ -17,14 +18,20 @@ import (
 
 func (c *Controller) removeInbound(tag string) error {
 	err := c.ibm.RemoveHandler(context.Background(), tag)
+	if errors.Is(err, common.ErrNoClue) && tag != "" {
+		return nil // Repeating a partially completed teardown is safe.
+	}
 	return err
 }
 
 func (c *Controller) removeOutbound(tag string) error {
 	handler := c.obm.GetHandler(tag)
 	err := c.obm.RemoveHandler(context.Background(), tag)
+	if err != nil {
+		return err // Keep a registered outbound usable until removal succeeds.
+	}
 	if handler != nil {
-		return errors.Join(err, handler.Close())
+		return handler.Close()
 	}
 	return err
 }
@@ -39,11 +46,14 @@ func (c *Controller) addInbound(config *core.InboundHandlerConfig) error {
 		return fmt.Errorf("not an InboundHandler: %s", err)
 	}
 	if err := c.ibm.AddHandler(context.Background(), handler); err != nil {
+		var cleanupErr error
 		if actual, _ := c.ibm.GetHandler(context.Background(), config.Tag); actual == handler {
-			c.ibm.RemoveHandler(context.Background(), config.Tag)
+			cleanupErr = c.removeInbound(config.Tag)
+			if cleanupErr != nil {
+				c.cleanupPlans = append(c.cleanupPlans, handlerPlan{in: config})
+			}
 		}
-		handler.Close()
-		return err
+		return errors.Join(err, cleanupErr, handler.Close())
 	}
 	return nil
 }
@@ -59,11 +69,14 @@ func (c *Controller) addOutbound(config *core.OutboundHandlerConfig) error {
 	}
 
 	if err := c.obm.AddHandler(context.Background(), handler); err != nil {
+		var cleanupErr error
 		if actual := c.dispatcher.Manager.GetHandler(config.Tag); actual == handler {
-			c.obm.RemoveHandler(context.Background(), config.Tag)
+			cleanupErr = c.obm.RemoveHandler(context.Background(), config.Tag)
+			if cleanupErr != nil {
+				c.cleanupPlans = append(c.cleanupPlans, handlerPlan{out: config})
+			}
 		}
-		handler.Close()
-		return err
+		return errors.Join(err, cleanupErr, handler.Close())
 	}
 	return nil
 }

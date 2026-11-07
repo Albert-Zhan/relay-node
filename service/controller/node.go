@@ -60,33 +60,35 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 		return err
 	}
 	c.dispatcher.OpenInbound(tag)
-	var inTags, outTags []string
-	rollback := func() {
-		for _, name := range inTags {
-			c.removeInbound(name)
+	var installed []handlerPlan
+	rollback := func(cause error) error {
+		// Retain ownership of handlers whose cleanup failed, so a later poll can
+		// finish the rollback before restoring the cached node.
+		var errs []error
+		errs = append(errs, cause, c.dispatcher.CloseInbound(tag))
+		for _, plan := range installed {
+			if err := c.uninstallNode([]handlerPlan{plan}); err != nil {
+				c.cleanupPlans = append(c.cleanupPlans, plan)
+				errs = append(errs, err)
+			}
 		}
-		for _, name := range outTags {
-			c.removeOutbound(name)
-		}
-		c.DeleteInboundLimiter(tag)
+		errs = append(errs, c.DeleteInboundLimiter(tag))
+		return errors.Join(errs...)
 	}
 	for _, plan := range plans {
 		if err := c.addOutbound(plan.out); err != nil {
-			rollback()
-			return err
+			return rollback(err)
 		}
-		outTags = append(outTags, plan.out.Tag)
+		installed = append(installed, handlerPlan{out: plan.out})
 	}
 	for _, plan := range plans {
 		if err := c.addInbound(plan.in); err != nil {
-			rollback()
-			return err
+			return rollback(err)
 		}
-		inTags = append(inTags, plan.in.Tag)
+		installed = append(installed, handlerPlan{in: plan.in})
 	}
 	if err := c.addNewUser(users, node); err != nil {
-		rollback()
-		return err
+		return rollback(err)
 	}
 	for _, u := range *users {
 		c.trafficUsers[c.buildUserTag(&u)] = u
@@ -96,16 +98,38 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 
 func (c *Controller) uninstallNode(plans []handlerPlan) error {
 	var errs []error
-	if len(plans) > 0 {
-		errs = append(errs, c.dispatcher.CloseInbound(plans[0].in.Tag))
+	for _, plan := range plans {
+		if plan.in != nil {
+			errs = append(errs, c.dispatcher.CloseInbound(plan.in.Tag), c.removeInbound(plan.in.Tag))
+		}
 	}
 	for _, plan := range plans {
-		errs = append(errs, c.removeInbound(plan.in.Tag))
-	}
-	for _, plan := range plans {
-		errs = append(errs, c.removeOutbound(plan.out.Tag))
+		if plan.out != nil {
+			errs = append(errs, c.removeOutbound(plan.out.Tag))
+		}
 	}
 	return errors.Join(errs...)
+}
+
+// restoreNode repairs a partially dismantled node from validated cached state.
+// It runs before panel requests, so recovery does not depend on panel uptime.
+func (c *Controller) restoreNode() error {
+	c.nodeDirty = true
+	err := errors.Join(c.uninstallNode(c.cleanupPlans), c.uninstallNode(c.plans), c.DeleteInboundLimiter(c.Tag))
+	if err != nil {
+		return fmt.Errorf("clean up node before recovery: %w", err)
+	}
+	c.cleanupPlans = nil
+	if err := c.installNode(c.nodeInfo, c.userList, c.Tag, c.plans); err != nil {
+		return fmt.Errorf("restore cached node: %w", err)
+	}
+	if err := c.UpdateRule(c.Tag, c.rules); err != nil {
+		return fmt.Errorf("restore cached rules: %w", err)
+	}
+	clear(c.limitedUsers)
+	clear(c.warnedUsers)
+	c.nodeDirty = false
+	return nil
 }
 
 func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) error {
@@ -118,19 +142,24 @@ func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) erro
 	}
 	c.collectTraffic()
 	oldNode, oldUsers, oldTag, oldPlans := c.nodeInfo, c.userList, c.Tag, c.plans
+	c.nodeDirty = true
 	if err := c.uninstallNode(oldPlans); err != nil {
-		return err
+		return errors.Join(fmt.Errorf("remove previous node: %w", err), c.restoreNode())
 	}
-	c.DeleteInboundLimiter(oldTag)
+	if err := c.DeleteInboundLimiter(oldTag); err != nil {
+		return errors.Join(err, c.restoreNode())
+	}
 	c.nodeInfo, c.userList = node, users
 	c.Tag = c.buildNodeTag()
 	if err := c.installNode(node, users, c.Tag, plans); err != nil {
 		c.nodeInfo, c.userList, c.Tag, c.plans = oldNode, oldUsers, oldTag, oldPlans
-		restoreErr := c.installNode(oldNode, oldUsers, oldTag, oldPlans)
-		return errors.Join(fmt.Errorf("replace node: %w", err), restoreErr)
+		return errors.Join(fmt.Errorf("replace node: %w", err), c.restoreNode())
 	}
 	c.plans = plans
-	c.UpdateRule(c.Tag, c.rules)
+	if err := c.UpdateRule(c.Tag, c.rules); err != nil {
+		return err
+	}
+	c.nodeDirty = false
 	if oldTag != c.Tag {
 		if results, err := c.GetDetectResult(oldTag); err == nil {
 			for _, result := range *results {
