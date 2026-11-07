@@ -45,26 +45,32 @@ func TestBindingRejectsAmbiguousJSON(t *testing.T) {
 
 func TestETagStableForNestedMaps(t *testing.T) {
 	data := gin.H{"sort": 11, "custom_config": gin.H{"network": "tcp", "offset_port_node": 8443, "tls": false}}
-	var tag string
+	var tag, representation string
 	for i := range 32 {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
-		if i > 0 {
-			c.Request.Header.Set("If-None-Match", tag)
-		}
 		etag(c, data)
 		c.Writer.WriteHeaderNow()
 		if i == 0 {
-			tag = w.Header().Get("ETag")
+			tag, representation = w.Header().Get("ETag"), w.Body.String()
 			var response struct {
 				Data map[string]any `json:"data"`
 			}
 			if tag == "" || json.Unmarshal(w.Body.Bytes(), &response) != nil || len(response.Data) != 2 {
 				t.Fatal("initial node response missing data or ETag")
 			}
-		} else if w.Code != 304 || w.Header().Get("ETag") != tag || w.Body.Len() != 0 {
-			t.Fatalf("unchanged configuration invalidated ETag: %d", w.Code)
+		} else if w.Code != 200 || w.Header().Get("ETag") != tag || w.Body.String() != representation {
+			t.Fatalf("unchanged configuration changed its representation or ETag: %d", w.Code)
 		}
+	}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	c.Request.Header.Set("If-None-Match", tag)
+	etag(c, data)
+	c.Writer.WriteHeaderNow()
+	if w.Code != 304 || w.Header().Get("ETag") != tag || w.Body.Len() != 0 {
+		t.Fatalf("unchanged configuration invalidated ETag: %d", w.Code)
 	}
 }
