@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Node, type Page } from "./api";
+import { DetectionHealth, DetectionRetention } from "./DetectionHealth";
 import { Field } from "./FormField";
 
 type RuleInput = {
@@ -131,6 +132,10 @@ export function Detection({
     nodes.find((n) => n.id === id)?.name || `节点 #${id}`;
   return (
     <>
+      <DetectionHealth
+        node={tab === "logs" ? node : ""}
+        revision={revision + tick}
+      />
       <section className="card">
         <div className="table-tools detection-tools">
           <div className="heading-actions">
@@ -370,7 +375,7 @@ export function Detection({
               disabled={busy || days < 1 || days > 3650}
               onClick={() => setCleanup(true)}
             >
-              清理旧日志
+              全局清理旧日志
             </button>
             <span className="subtle">按接收时间清理，每次最多 5000 条。</span>
           </div>
@@ -396,7 +401,7 @@ export function Detection({
         )}
         {cleanup && (
           <div className="notice">
-            确认删除 {days} 天前接收的日志？
+            确认删除所有节点 {days} 天前接收的日志？
             <button
               className="button danger"
               disabled={busy}
@@ -419,6 +424,7 @@ export function Detection({
           </div>
         )}
       </section>
+      <DetectionRetention revision={revision} />
       {form && (
         <RuleForm
           rule={form === "new" ? null : form}

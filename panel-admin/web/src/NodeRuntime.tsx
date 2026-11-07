@@ -79,6 +79,27 @@ export function NodeRuntime({ node }: { node: Node }) {
         {r.traffic_error && (
           <p className="error-box">最近上报失败，待报数据将继续重试。</p>
         )}
+        {node.audit_runtime ? (
+          <div>
+            <p>
+              审计事件：{node.audit_runtime.pending_events} 条待报 /{" "}
+              {node.audit_runtime.buffered_events} 条未落盘
+            </p>
+            <p>
+              累计省略命中：{node.audit_runtime.dropped_total} 次
+              {!node.audit_runtime_fresh ? " · 状态已过期" : ""}
+            </p>
+            <p>审计正文占用：{bytes(node.audit_runtime.storage_bytes)}</p>
+            {node.audit_runtime.last_error && (
+              <p className="error-box">审计上报失败，已落盘事件将继续重试。</p>
+            )}
+            {node.audit_runtime.storage_error && (
+              <p className="error-box">审计本地存储异常，请检查容量和权限。</p>
+            )}
+          </div>
+        ) : (
+          <p>审计运行状态未上报</p>
+        )}
         <p>
           最近上报：
           {new Date(r.last_seen_at).toLocaleString("zh-CN", { hour12: false })}

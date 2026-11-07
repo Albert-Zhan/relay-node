@@ -416,6 +416,12 @@ test("node runtime distinguishes applied configuration and an update failure", a
       report_interval: 1,
       pending_batches: 1,
       pending_bytes: 42,
+      audit_status_version: 1,
+      audit_pending_events: 3,
+      audit_pending_hits: 9,
+      audit_buffered_events: 1,
+      audit_dropped_total: 7,
+      audit_last_error: "audit_report_failed",
     };
     const auth = { Authorization: `Bearer ${detail.api_key}` };
     expect(
@@ -432,6 +438,8 @@ test("node runtime distinguishes applied configuration and an update failure", a
     await expect(row).toContainText("节点配置：已应用");
     await expect(row).toContainText("访问规则：已应用");
     await expect(row).toContainText("待报流量：42 B / 1 批");
+    await expect(row).toContainText("审计事件：3 条待报 / 1 条未落盘");
+    await expect(row).toContainText("累计省略命中：7 次");
     const failed = {
       ...status,
       observed_at: status.observed_at + 1,
@@ -451,5 +459,43 @@ test("node runtime distinguishes applied configuration and an update failure", a
     await expect(row).toContainText("应用失败 / 保留旧配置");
   } finally {
     await page.request.delete(`/api/admin/nodes/${id}`, { headers });
+  }
+});
+
+test("administrator configures bounded audit retention", async ({ page }) => {
+  await page.goto("/");
+  await page
+    .getByLabel("用户名", { exact: true })
+    .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
+  await page
+    .getByLabel("密码", { exact: true })
+    .fill(process.env.PANEL_TEST_ADMIN_PASSWORD || "browser-test-password");
+  await page.getByRole("button", { name: "登录管理后台" }).click();
+  await page.getByRole("link", { name: "访问审计", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "审计上报状态", exact: true }),
+  ).toBeVisible();
+  const section = page.getByRole("region", {
+    name: "审计日志自动清理",
+    exact: true,
+  });
+  await expect(section.getByLabel("自动清理开关")).toHaveValue("off");
+  try {
+    await section.getByLabel("自动清理开关").selectOption("on");
+    await section.getByLabel("自动清理保留天数").fill("7");
+    await section.getByLabel("自动清理批次大小").fill("100");
+    await section.getByLabel("自动清理间隔分钟").fill("5");
+    await section.getByRole("button", { name: "保存清理策略" }).click();
+    await expect(section.getByRole("status")).toContainText("策略已保存");
+    await page.reload();
+    await expect(section.getByLabel("自动清理开关")).toHaveValue("on");
+    await expect(section.getByLabel("自动清理保留天数")).toHaveValue("7");
+  } finally {
+    await section.getByLabel("自动清理开关").selectOption("off");
+    await section.getByLabel("自动清理保留天数").fill("30");
+    await section.getByLabel("自动清理批次大小").fill("1000");
+    await section.getByLabel("自动清理间隔分钟").fill("60");
+    await section.getByRole("button", { name: "保存清理策略" }).click();
+    await expect(section.getByRole("status")).toContainText("策略已保存");
   }
 });

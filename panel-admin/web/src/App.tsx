@@ -1930,7 +1930,8 @@ function OnlinePage({ revision, nodes }: { revision: number; nodes: Node[] }) {
   );
 }
 const actionLabels: Record<string, string> = {
-  "detection.save": "保存访问规则",
+  "detection.retention": "修改审计清理策略",
+ "detection.save": "保存访问规则",
   "detection.delete": "删除访问规则",
   "detection.cleanup": "清理命中日志",
   "admin.login": "管理员登录",
