@@ -29,19 +29,28 @@ func init() {
 }
 
 func x25519() error {
+	private, public, err := x25519KeyPair(priKey)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Private key: %s\nPublic key: %s\n", private, public)
+	return nil
+}
+
+func x25519KeyPair(input string) (private, public string, err error) {
 	privateKey := make([]byte, curve25519.ScalarSize)
 
-	if priKey == "" {
+	if input == "" {
 		if _, err := rand.Read(privateKey); err != nil {
-			return err
+			return "", "", err
 		}
 	} else {
-		p, err := base64.RawURLEncoding.DecodeString(priKey)
+		p, err := base64.RawURLEncoding.DecodeString(input)
 		if err != nil {
-			return err
+			return "", "", err
 		}
 		if len(p) != curve25519.ScalarSize {
-			return errors.New("invalid private key")
+			return "", "", errors.New("invalid private key")
 		}
 		privateKey = p
 	}
@@ -54,13 +63,7 @@ func x25519() error {
 
 	publicKey, err := curve25519.X25519(privateKey, curve25519.Basepoint)
 	if err != nil {
-		return err
+		return "", "", err
 	}
-
-	output := fmt.Sprintf("Private key: %v\nPublic key: %v",
-		base64.RawURLEncoding.EncodeToString(privateKey),
-		base64.RawURLEncoding.EncodeToString(publicKey))
-	fmt.Println(output)
-
-	return nil
+	return base64.RawURLEncoding.EncodeToString(privateKey), base64.RawURLEncoding.EncodeToString(publicKey), nil
 }

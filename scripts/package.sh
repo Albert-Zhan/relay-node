@@ -16,7 +16,7 @@ cp README.md README-en.md LICENSE "$stage/"
 cp -R docs security "$stage/"
 mkdir -p "$stage/release/config"
 cp release/XrayR.service release/compose.yml "$stage/release/"
-cp release/config/config.yml.example "$stage/release/config/"
+cp release/config/*.yml.example "$stage/release/config/"
 cp release/config/config.yml.example "$stage/config.yml"
 for file in dns.json route.json custom_inbound.json custom_outbound.json rulelist geoip.dat geosite.dat; do
   cp "release/config/$file" "$stage/$file"
