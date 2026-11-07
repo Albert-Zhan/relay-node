@@ -32,10 +32,7 @@ func ClientConfig(kind, address string, s Settings, c Credentials) map[string]an
 	}
 	settings := map[string]any{"vnext": []any{map[string]any{"address": address, "port": port, "users": []any{map[string]any{"id": c.UUID, "security": "auto", "alterId": 0}}}}}
 	if kind == "vless" {
-		clientFlow := s.Flow
-		if s.AllowUDP443 && clientFlow == "xtls-rprx-vision" {
-			clientFlow += "-udp443"
-		}
+		clientFlow := clientFlow(s)
 		settings = map[string]any{"vnext": []any{map[string]any{"address": address, "port": port, "users": []any{map[string]any{"id": c.UUID, "encryption": VLESSClientEncryption(s), "flow": clientFlow}}}}}
 		settings["packetEncoding"] = "xudp"
 	}

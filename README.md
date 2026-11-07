@@ -19,7 +19,7 @@
 
 REALITY 支持 TCP/RAW、gRPC 和 XHTTP。普通 Vision 使用 TCP/RAW + TLS/REALITY；启用 VLESS Encryption 后也可用于其他已支持传输。VLESS 客户端导出支持 XUDP 和 Vision UDP443 变体。
 
-VLESS / REALITY、XHTTP 模式和 VLESS Encryption 使用本项目的自定义面板扩展，面板、后端和客户端配置需匹配，见 [SSPanel 对接](docs/sspanel.md)。Panel Admin 已提供相应表单和客户端导出。
+VLESS / REALITY、XHTTP 模式和 VLESS Encryption 使用本项目的自定义面板扩展，面板、后端和客户端配置需匹配，见 [SSPanel 对接](docs/sspanel.md)。Panel Admin 已提供相应表单、客户端导出与[令牌授权订阅](panel-admin/docs/subscriptions.md)。
 
 传统 SS 多端口、TUIC 暂未支持。旧 `h2/http` 传输和 `security: xtls` 不支持，启动时会提示调整配置。
 

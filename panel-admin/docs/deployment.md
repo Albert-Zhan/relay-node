@@ -81,13 +81,13 @@ panel.example.com {
 
 只将实际反代来源 IP / 网络写入 `PANEL_TRUSTED_PROXIES`；容器中看到的来源可能是 Docker 网桥网关。不要设置 `0.0.0.0/0` 或 `::/0`。证书私钥接口只接受直接 TLS、受信反代明确传入的 `X-Forwarded-Proto: https`，或面板 origin 与直连来源均为 loopback HTTP 的开发访问。仅设置 HTTPS 的 `PANEL_PUBLIC_URL` 不能替代可信代理配置。未配置可信代理时，转发头被忽略，登录限流与来源白名单按直接连接 IP 判断。反代必须覆盖客户端伪造的转发头，限制请求体为 1 MiB，并正确传递 Host。
 
-节点密钥在旧 API 的 query 中传递；访问日志可能含密钥、用户 ID。反代不记录 `/mod_mu` 查询字符串，或关闭这组路径的访问日志。Go 服务默认不打印请求 URL、正文与数据库 SQL。不要将 Go 8080、MySQL、Redis 暴露给公网绕过入口。
+节点密钥在旧 API 的 query 中传递；访问日志可能含密钥、用户 ID。反代不记录 `/mod_mu` 查询字符串，或关闭这组路径的访问日志。订阅令牌在 `/sub/{token}` 路径中，反代 / CDN 应跳过共享缓存，关闭这组路径的访问日志或脱敏令牌。Go 服务默认不打印请求 URL、正文与数据库 SQL。不要将 Go 8080、MySQL、Redis 暴露给公网绕过入口。
 
 `GET /healthz` 检查 MySQL 与 Redis，可用于监控。Go 出错返回通用信息；启动日志区分配置、迁移、数据库和 Redis 连接失败。
 
 ## 数据、升级与备份
 
-MySQL 是持久配置、管理员密码哈希、流量和审计的来源；Redis 用于 8 小时会话、登录限流与近期在线 IP。Compose 为两者使用独立持久卷。
+MySQL 是持久配置、管理员密码哈希、流量和审计的来源；Redis 用于 8 小时会话、登录和订阅限流、近期在线 IP 与有界订阅请求记录。Compose 为两者使用独立持久卷。
 
 升级前停止面板写入，备份 MySQL 和 `.env`，尤其是 `PANEL_MASTER_KEY`。例如：
 

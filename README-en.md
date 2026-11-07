@@ -21,7 +21,7 @@ Audit events use a separate bounded SQLite quota with stable IDs, retry receipts
 
 REALITY supports TCP/RAW, gRPC and XHTTP. Standard Vision requires TCP/RAW with TLS or REALITY. With VLESS Encryption enabled, Vision also works over the other supported transports. VLESS client exports support XUDP and the Vision UDP443 variant.
 
-VLESS/REALITY, XHTTP modes and VLESS Encryption use this project's custom panel extensions. Panel, backend and client settings must match; see [SSPanel integration](docs/sspanel.md). Panel Admin includes the corresponding forms and client exports.
+VLESS/REALITY, XHTTP modes and VLESS Encryption use this project's custom panel extensions. Panel, backend and client settings must match; see [SSPanel integration](docs/sspanel.md). Panel Admin includes the corresponding forms, client exports and [token-authorized subscriptions (Chinese)](panel-admin/docs/subscriptions.md).
 
 Traditional multi-port Shadowsocks and TUIC are not supported. Removed `h2/http` transports and `security: xtls` produce configuration guidance at startup.
 

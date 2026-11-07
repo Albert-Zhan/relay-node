@@ -4,14 +4,15 @@
 
 后端使用 Go / Gin / GORM / go-redis v9，Cobra 管理启动命令、Viper 解析启动配置；前端使用 React / TypeScript / Vite。MySQL 保存配置与计量，Redis 保存会话、登录限流和近期在线 IP。应用提供 SSPanel WebAPI 兼容接口，使用独立数据库。
 
-[可靠计量与状态](docs/reliability.md) · [访问审计](docs/detection.md) · [部署与备份](docs/deployment.md) · [接口规范](docs/api.md) · [开发与测试](CONTRIBUTING.md) · [独立仓库配置](docs/repository.md)
+[客户端订阅](docs/subscriptions.md) · [可靠计量与状态](docs/reliability.md) · [访问审计](docs/detection.md) · [部署与备份](docs/deployment.md) · [接口规范](docs/api.md) · [开发与测试](CONTRIBUTING.md) · [独立仓库配置](docs/repository.md)
 
 ## 当前功能
 
 - 管理员登录、修改密码、退出登录；修改密码使所有旧会话失效。
 - 节点增删改、启停、限速、流量配额与倍率、独立接入密钥及来源 IP / CIDR 白名单。
 - 用户增删改、节点分配、配额、有效期、限速、来源 IP 数上限、凭据轮换。
-- 复制三字段 XrayR 接入配置，按节点导出用户的 Xray 客户端出站配置。
+- 复制三字段 XrayR 接入配置；导出有效节点的 Xray 出站配置与分享链接。
+- 用户独立订阅令牌、重置 / 启停、通用 Base64 / 分享链接 / Xray JSON 订阅、限流与近期请求记录。
 - 流量统计、累计倍率余数、幂等批次入账、最近七天趋势、近期在线 IP、管理员操作日志。
 - 节点监听自检、配置/规则应用版本与待报流量状态。
 - 目标域名 / IP / CIDR / 正则访问规则，拦截或仅记录、节点范围、规则测试与命中日志。
@@ -30,7 +31,7 @@ REALITY 支持 TCP/RAW、gRPC、XHTTP。未启用 VLESS Encryption 时，Vision 
 
 传统 SS 多端口、TUIC、mKCP 尚未接入；旧 `h2/http` 不接受保存。
 
-当前功能限于管理后台，不含用户门户、注册、支付、套餐、订阅分发、远程执行节点命令或完整 SSPanel 数据导入。
+当前提供管理后台及令牌授权的客户端订阅，不含用户门户、注册、支付、套餐、远程执行节点命令或完整 SSPanel 数据导入。Mihomo / sing-box 专用订阅格式尚未接入。
 
 ## Docker 部署
 
@@ -56,7 +57,7 @@ docker compose logs --tail=100 panel
 
 默认只在宿主机 `127.0.0.1:8080` 发布面板，MySQL / Redis 不发布端口。本机试用保持 `PANEL_PUBLIC_URL=http://127.0.0.1:8080`，浏览器使用这个地址。远程部署请按[部署说明](docs/deployment.md)配置 HTTPS 反向代理。
 
-登录后依次创建节点 → 创建用户并分配节点 → 复制节点接入配置 → 启动 XrayR。不要对已使用的数据卷执行 `docker compose down -v`。
+登录后依次创建节点 → 创建用户并分配节点 → 复制节点接入配置 → 启动 XrayR。然后在用户列表打开“订阅管理”创建并复制客户端订阅；也可单独复制节点分享链接。不要对已使用的数据卷执行 `docker compose down -v`。
 
 ## 启动命令与配置
 
@@ -96,6 +97,12 @@ NodeID: 1
 节点协议、监听端口与用户限制由面板下发。连接地址用于客户端连接；“实际监听端口”用于 XrayR 监听，“对外端口”用于端口映射后的客户端配置，0 表示与监听端口相同。
 
 普通 TLS 节点可在“证书管理”创建证书，然后在节点编辑页选择绑定。DNS 模式由面板后台签发并自动续期，上传模式需自行更新；节点自动下载、校验、缓存并上报版本。未绑定时仍使用节点本地 `certs/<NodeID>/fullchain.pem` 和 `privkey.pem`。生产节点接入地址必须使用 HTTPS，详见[证书管理](docs/certificates.md)。轮换接入密钥后需同步更新节点 `ApiKey`。
+
+## 客户端订阅
+
+用户列表打开“订阅管理”，按需创建链接。默认链接返回 Base64 分享列表，可选原始链接列表或 Xray JSON 配置集；订阅按用户有效期、配额、节点分配及节点状态实时筛选。禁用或重置订阅只影响配置获取，撤销已分发的连接凭据需要另外重置用户凭据。
+
+VMess XHTTP 请使用 Xray JSON；JSON 配置集需兼容客户端管理器导入，其他客户端不能直接按 Mihomo / sing-box 格式读取。完整格式、返回状态和部署缓存要求见[客户端订阅](docs/subscriptions.md)。
 
 ## 配置 VLESS / REALITY
 

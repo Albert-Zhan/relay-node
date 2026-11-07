@@ -152,7 +152,26 @@ def main():
             processes.append(server)
             for _, port in nodes:
                 wait_port(port, server)
-            clients = api(f'/users/{user_id}/connections')['items']
+            subscription = api(f'/users/{user_id}/subscription', 'POST')
+            subscription_url = subscription['urls']['xray']
+
+            def subscription_clients():
+                # No administrator cookies: the token is the only credential.
+                public = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                with public.open(subscription_url, timeout=10) as response:
+                    profiles = json.load(response)
+                    if 'upload=' not in response.headers.get('Subscription-Userinfo', ''):
+                        raise RuntimeError('subscription metadata missing')
+                exports = api(f'/users/{user_id}/connections')['items']
+                if len(profiles) != len(exports):
+                    raise RuntimeError('subscription and admin export membership differ')
+                for item, profile in zip(exports, profiles):
+                    if profile['remarks'] != item['name'] or profile['outbounds'] != item['config']['outbounds']:
+                        raise RuntimeError('subscription transport or credentials differ')
+                    item['config'] = profile
+                return exports
+
+            clients = subscription_clients()
             with socketserver.ThreadingTCPServer(('127.0.0.1', 0), Echo) as echo, socketserver.ThreadingUDPServer(('127.0.0.1',0),UDPEcho) as udp_echo:
                 threading.Thread(target=echo.serve_forever, daemon=True).start()
                 threading.Thread(target=udp_echo.serve_forever,daemon=True).start()
@@ -235,11 +254,11 @@ def main():
                 body={key:detail[key] for key in ['name','address','protocol','enabled','speed_limit','traffic_limit','traffic_rate','allowed_ips','settings']}
                 api(f'/nodes/{node_id}','PUT',body)
                 api(f'/users/{user_id}/rotate-credentials','POST')
-                fresh=next(item for item in api(f'/users/{user_id}/connections')['items'] if item['node_id']==node_id)
+                fresh=next(item for item in subscription_clients() if item['node_id']==node_id)
                 if fresh['config']['outbounds'][0]['streamSettings']['realitySettings']['publicKey']==old_public:raise RuntimeError('REALITY key did not rotate')
                 time.sleep(3) # Wait for the one-second node/user polling interval.
                 exchange(fresh,len(clients))
-                print('PASS REALITY and user credential hot reload',flush=True)
+                print('PASS subscription refresh after REALITY and user credential hot reload',flush=True)
                 udp_echo.shutdown()
                 echo.shutdown()
             for _ in range(50):

@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json/v2"
 	"time"
 
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/protocol"
@@ -46,29 +45,22 @@ func (s *Server) userConnections(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	raw, err := s.Store.Box.Open(user.CredentialsCipher, "user.credentials.v1")
+	nodes, credentials, err := s.clientNodes(c.Request.Context(), user, time.Now())
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	var credentials protocol.Credentials
-	if err := json.Unmarshal(raw, &credentials); err != nil {
-		fail(c, err)
-		return
-	}
-	var nodes []store.Node
-	if err := s.Store.DB.WithContext(c.Request.Context()).Model(&store.Node{}).Select("nodes.*").Joins("JOIN node_users ON node_users.node_id = nodes.id").Where("node_users.user_id = ? AND node_users.enabled = ? AND nodes.deleted_at IS NULL", id, true).Order("nodes.id ASC").Find(&nodes).Error; err != nil {
-		fail(c, err)
-		return
-	}
 	items := []gin.H{}
-	for _, node := range nodes {
-		view, err := s.nodeView(node)
+	for _, entry := range nodes {
+		node, settings := entry.node, entry.settings
+		item := gin.H{"node_id": node.ID, "name": node.Name, "protocol": node.Protocol, "enabled": node.Enabled, "config": protocol.ClientConfig(node.Protocol, node.Address, settings, credentials)}
+		link, err := protocol.ShareLink(node.Protocol, node.Address, node.Name, settings, credentials)
 		if err != nil {
-			fail(c, err)
-			return
+			item["share_error"] = err.Error()
+		} else {
+			item["share_link"] = link
 		}
-		items = append(items, gin.H{"node_id": node.ID, "name": node.Name, "protocol": node.Protocol, "enabled": node.Enabled, "config": protocol.ClientConfig(node.Protocol, node.Address, view.Settings, credentials)})
+		items = append(items, item)
 	}
-	writeJSON(c, 200, gin.H{"items": items})
+	writeJSON(c, 200, gin.H{"items": items, "access_state": user.AccessState(time.Now())})
 }

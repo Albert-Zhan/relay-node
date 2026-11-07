@@ -9,13 +9,13 @@
 | `cmd/panel` | init-env、启动、信号关闭 |
 | `internal/config` | 环境配置、来源校验基础配置 |
 | `internal/secret` | 密钥生成与 AES-GCM 带用途认证的加密 |
-| `internal/protocol` | 协议验证、SSPanel runtime 映射、客户端出站导出 |
+| `internal/protocol` | 协议验证、SSPanel runtime 映射、客户端出站、分享链接与配置集生成 |
 | `internal/store` | GORM 持久层、事务、计费、SQL 迁移 |
 | `internal/httpapi` | Gin 管理 API、会话 / CSRF、兼容节点接口 |
 | `web/src` | React 管理后台，真实 API 数据 |
 | `web/tests` | Playwright 管理流程测试 |
 
-MySQL 是业务状态来源。Redis 不参与流量入账，宕机会影响登录、健康检查与在线展示，但不会让已提交的流量丢失。敏感字段在 MySQL 中加密，哈希只用于查询节点密钥；主密钥与数据库分开保管。主密钥指纹用于阻止误配置，当前没有在线主密钥轮换工具。
+MySQL 是业务状态来源。Redis 不参与流量入账，宕机会影响登录、健康检查与在线展示，但不会让已提交的流量丢失。敏感字段在 MySQL 中加密，哈希用于查询节点密钥和订阅令牌；主密钥与数据库分开保管。主密钥指纹用于阻止误配置，当前没有在线主密钥轮换工具。
 
 迁移使用显式 SQL 与校验和，不依赖 AutoMigrate 隐式变更。当前仅建表迁移，DDL 失败可重跑；后续数据迁移必须单独设计中断恢复。节点配置与用户修改、计费、敏感操作均在事务中提交，操作审计与配置修改同事务。
 
@@ -23,9 +23,9 @@ SSPanel 兼容层提供 VLESS / REALITY 扩展，协议层进行组合验证与�
 
 ## 后续扩展
 
-版本化 API 可使用 `/api/node/v1`，独立的 protocol / config_version 与批次幂等标识；暂保留 `/mod_mu` 兼容入口。再增加 desired / applied 版本与节点确认，区分拉取心跳和真正的配置应用状态。当前配置能力和限制见 API 文档，不把尚未实现的版本化 API 作为既有能力。
+`/api/node/v1` 承载托管证书、幂等流量和运行状态扩展，保留 `/mod_mu` 兼容入口。节点上报配置 / 规则实际应用版本，管理后台区分拉取心跳和配置应用状态；用户逐项的应用确认尚未实现。
 
-可按需增加：管理员恢复 CLI、MFA / 多管理员权限、历史归档、告警、节点配置校验与连接诊断、订阅分发、用户分组和周期配额重置。这些功能尚未实现。
+可按需增加：管理员恢复 CLI、MFA / 多管理员权限、历史归档、告警、节点配置校验与连接诊断、更多客户端订阅格式、用户分组和周期配额重置。这些功能尚未实现。
 
 ## 托管证书
 
@@ -42,3 +42,9 @@ SSPanel 兼容层提供 VLESS / REALITY 扩展，协议层进行组合验证与�
 `internal/app.Run(ctx, cfg)` 持有 MySQL、Redis、HTTP server 与证书 worker。完成数据服务准备并成功绑定 HTTP 端口后启动 worker；父 context 控制两者的退出，HTTP 有 15 秒的优雅关闭窗口，数据库在后台任务退出后关闭。后台任务不由 HTTP 请求触发，`help`、`version`、`init-env`、`config check` 不启动它。
 
 基础配置只在启动时读取，无热更新。业务层不持有 Viper 或从全局读取可变配置；节点、用户及证书业务状态继续经由 MySQL 管理。
+
+## 准入与订阅
+
+`internal/store/access.go` 集中定义用户和节点的有效性规则及 SQL 筛选。节点用户下发、管理员客户端导出与订阅共用它；后台的 `access_state` 由同一规则计算，管理员开关继续单独保存。
+
+订阅管理沿用管理员会话 / CSRF，客户端通过独立令牌获取配置。MySQL 保存持久授权、令牌哈希和可重新展示的加密原值，修改与操作审计同事务。Redis 仅负责限流与有上限、带过期的请求记录；不缓存连接凭据。`internal/protocol` 提供客户端格式生成，Gin 层负责授权、响应元数据和格式错误，XrayR 不承担订阅生成。详见[使用与边界](subscriptions.md)。

@@ -43,7 +43,7 @@ go build -trimpath -o dist/panel ./cmd/panel
 bash scripts/check.sh
 ```
 
-脚本检查 gofmt、module 整洁、vet、race 测试、后端构建、实际 CLI 的帮助 / 版本 / 配置生成 / 离线校验，以及 TypeScript / Vite 构建。未配置测试数据服务时，数据库集成用例会跳过，不表示完成接口集成验证。
+脚本检查 gofmt、module 整洁、vet、race 测试、后端构建、实际 CLI 的帮助 / 版本 / 配置生成 / 离线校验，以及 TypeScript / Vite 构建。未配置测试数据服务时，数据库集成用例会跳过，不表示完成接口集成验证。订阅集成用例另覆盖准入筛选、令牌加密 / 轮换 / 撤销、条件请求授权、格式边界、限流及 Redis 故障。
 
 只使用独立的测试实例；Go 集成测试会创建并删除随机命名的数据库，测试账户需要 CREATE / DROP DATABASE 权限。Redis 测试使用独立前缀。
 
@@ -81,7 +81,7 @@ PANEL_TEST_ADMIN_PASSWORD=browser-test-password bash scripts/test-browser.sh \
   /absolute/path/XrayR /absolute/path/xray-client
 ```
 
-联调另需 Python 3、OpenSSL 与 Go。覆盖 VMess、Trojan、SS2022、VLESS 各传输、TLS / REALITY、XHTTP 四种模式、VLESS Encryption、流量上报、密钥更新、托管证书下载 / 轮换 / 版本确认及节点暂停恢复。脚本创建本地 TLS 1.3 / H2 目标，结束时软删除测试数据，不访问公网伪装站点。证书任务通过假签发器测试互斥、持久重试和账户保存，不调用真实 CA 或改写公网 DNS；实际 DNS / CA 验证请使用独立测试域名和最小权限凭据。二进制可在 [XrayR 仓库](https://github.com/Albert-Zhan/xrayR/tree/dev)通过其构建说明准备，面板独立 CI 不下载该私有仓库。
+联调从无管理员 Cookie 的公开 Xray JSON 订阅获取客户端配置，并与管理导出核对节点和参数；随后使用这些配置建立真实 TCP / UDP 连接及验证密钥轮换后的订阅刷新。联调另需 Python 3、OpenSSL 与 Go。覆盖 VMess、Trojan、SS2022、VLESS 各传输、TLS / REALITY、XHTTP 四种模式、VLESS Encryption、流量上报、密钥更新、托管证书下载 / 轮换 / 版本确认及节点暂停恢复。脚本创建本地 TLS 1.3 / H2 目标，结束时软删除测试数据，不访问公网伪装站点。证书任务通过假签发器测试互斥、持久重试和账户保存，不调用真实 CA 或改写公网 DNS；实际 DNS / CA 验证请使用独立测试域名和最小权限凭据。二进制可在 [XrayR 仓库](https://github.com/Albert-Zhan/xrayR/tree/dev)通过其构建说明准备，面板独立 CI 不下载该私有仓库。
 
 ## JSON 处理
 

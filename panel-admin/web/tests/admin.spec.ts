@@ -499,3 +499,105 @@ test("administrator configures bounded audit retention", async ({ page }) => {
     await expect(section.getByRole("status")).toContainText("策略已保存");
   }
 });
+
+test("administrator distributes and revokes user subscriptions", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  await page
+    .getByLabel("用户名", { exact: true })
+    .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
+  await page
+    .getByLabel("密码", { exact: true })
+    .fill(process.env.PANEL_TEST_ADMIN_PASSWORD || "browser-test-password");
+  await page.getByRole("button", { name: "登录管理后台" }).click();
+  await expect(
+    page.getByRole("heading", { name: "概览", exact: true }),
+  ).toBeVisible();
+  const session = await (await page.request.get("/api/admin/session")).json();
+  const headers = { "X-CSRF-Token": session.csrf_token };
+  const name = `Subscription ${Date.now()}`;
+  const nr = await page.request.post("/api/admin/nodes", {
+    headers,
+    data: {
+      name,
+      address: "node.example.com",
+      protocol: "ss2022",
+      enabled: true,
+      traffic_rate: 1,
+      settings: { port: 8443 },
+    },
+  });
+  expect(nr.ok()).toBeTruthy();
+  const node = await nr.json();
+  const ur = await page.request.post("/api/admin/users", {
+    headers,
+    data: { name, enabled: true, quota: 1000, node_ids: [node.id] },
+  });
+  expect(ur.ok()).toBeTruthy();
+  const user = await ur.json();
+  try {
+    await page.getByRole("link", { name: "用户管理", exact: true }).click();
+    const row = page.getByRole("row").filter({ hasText: name });
+    await row.getByRole("button", { name: "订阅管理", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "创建订阅", exact: true }).click();
+    await expect(
+      dialog.getByText("订阅状态：已启用", { exact: true }),
+    ).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const bounds = await dialog.boundingBox();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+    expect(
+      await dialog.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth,
+      ),
+    ).toBeTruthy();
+    await dialog.getByLabel("订阅格式").selectOption("xray");
+    const link = dialog.getByLabel("订阅链接", { exact: true });
+    await expect(link).toHaveValue(/\/sub\/[a-f0-9]{64}\/xray$/);
+    const oldURL = await link.inputValue();
+    let response = await request.get(oldURL);
+    expect(response.status()).toBe(200);
+    expect((await response.json()).length).toBe(1);
+    expect(response.headers()["subscription-userinfo"]).toContain("total=1000");
+    await dialog
+      .getByRole("button", { name: "重置订阅链接", exact: true })
+      .click();
+    await dialog
+      .getByRole("button", { name: "确认重置链接", exact: true })
+      .click();
+    await expect(link).not.toHaveValue(oldURL);
+    const newURL = await link.inputValue();
+    expect((await request.get(oldURL)).status()).toBe(404);
+    await dialog.getByRole("button", { name: "禁用订阅", exact: true }).click();
+    await dialog
+      .getByRole("button", { name: "确认禁用订阅", exact: true })
+      .click();
+    await expect(
+      dialog.getByText("订阅状态：已禁用", { exact: true }),
+    ).toBeVisible();
+    expect((await request.get(newURL)).status()).toBe(404);
+    await dialog.getByRole("button", { name: "启用订阅", exact: true }).click();
+    await expect(
+      dialog.getByText("订阅状态：已启用", { exact: true }),
+    ).toBeVisible();
+    expect((await request.get(newURL)).status()).toBe(200);
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await page.request.post(`/api/admin/users/${user.id}/status`, {
+      headers,
+      data: { enabled: false },
+    });
+    expect((await request.get(newURL)).status()).toBe(403);
+    await page.reload();
+    await expect(page.getByRole("row").filter({ hasText: name })).toContainText(
+      "已停用",
+    );
+  } finally {
+    await page.request.delete(`/api/admin/users/${user.id}`, { headers });
+    await page.request.delete(`/api/admin/nodes/${node.id}`, { headers });
+  }
+});

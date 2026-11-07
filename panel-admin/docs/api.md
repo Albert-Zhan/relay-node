@@ -23,7 +23,10 @@ JSON 编解码使用 Go JSON v2。请求字段名区分大小写，重复字段�
 | POST | `/nodes/:id/reset-traffic` | 清零节点当前配额计数 |
 | GET / POST | `/users` | 分页列表 / 新建，支持 q 搜索 |
 | GET / PUT / DELETE | `/users/:id` | 网络凭据 / 完整替换用户配置 / 软删除 |
-| GET | `/users/:id/connections` | 按已分配节点导出 Xray outbounds；含敏感凭据 |
+| GET | `/users/:id/connections` | 仅导出当前有效用户与节点；返回 Xray outbounds、可表达时的 share_link；含敏感凭据 |
+| GET / POST | `/users/:id/subscription` | 读取状态 / 幂等创建；返回 urls、eligible_nodes、unsupported_links、recent_requests |
+| POST | `/users/:id/subscription/rotate` | 重置令牌，旧链接失效，保留订阅开关 |
+| POST | `/users/:id/subscription/status` | `{enabled:true/false}`，只控制订阅获取 |
 | POST | `/users/:id/status` | `{enabled:true/false}` |
 | POST | `/users/:id/rotate-credentials` | 重新生成 UUID 与协议密码 |
 | POST | `/users/:id/reset-traffic` | 清零用户当前已用流量 |
@@ -177,3 +180,13 @@ applied 必须匹配该证书的真实历史版本与指纹，实际应用版本
 `GET /api/admin/detection/status?node_id=...` 返回节点状态 `items`，附节点名称及 `fresh` 标记；节点详情另有 `audit_runtime/audit_runtime_fresh`。`GET/PUT /api/admin/detection/retention` 配置自动清理，详细字段与范围见[访问审计](detection.md)。自动任务由 `serve` 内置 worker 执行，默认关闭。
 
 命中上报使用稳定事件 ID 和独立 `detection_receipts` 回执。入库批量查询引用数据，单批 200 条；相同 ID 的不同内容返回 409，无效引用返回 400，存储故障返回 503。手动或自动清理会为旧日志补建回执，回执不随命中日志过期。
+
+## 客户端订阅 API
+
+`GET /sub/:token` 默认 Base64 链接列表，`GET /sub/:token/:format` 支持 `base64`、`links`、`xray`，同样支持 HEAD。通过独立令牌授权，不需要管理员 Cookie、CSRF 或节点 ApiKey。成功响应带 `Subscription-Userinfo`、ETag 与私有缓存策略；304 之前仍执行当前授权与节点筛选。
+
+未知 / 禁用令牌返回 404，用户停用 / 到期 / 超额 / 删除返回 403，无有效节点返回空列表；未知格式 400，不能无损生成链接的节点组合返回 422，限流 429，Redis 故障 503。节点 / 用户列表与客户端导出增加 `access_state`，取值为 available、disabled、expired、quota_exhausted、deleted；节点没有 expired。
+
+订阅读取返回 `initialized`、`enabled`、`access_state`、`eligible_nodes`、`urls`、`unsupported_links`、`recent_requests`，初始化后含 `updated_at`。GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。近期记录不可读时 `logs_unavailable=true`，不影响其他订阅管理信息。
+
+详见[客户端订阅](subscriptions.md)。

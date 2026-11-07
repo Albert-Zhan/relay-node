@@ -1557,3 +1557,8 @@ dialog::backdrop {
 .audit-health-grid strong { display: block; font-size: 24px; margin-top: 8px; }
 .audit-policy-form { padding: 20px; display: grid; grid-template-columns: repeat(4,minmax(100px,1fr)); gap: 16px; align-items: end; }
 @media(max-width:700px){.audit-policy-form{grid-template-columns:repeat(2,minmax(0,1fr));}.audit-health-grid{gap:8px;padding:16px;}.audit-health-grid strong{font-size:20px;}}
+
+.subscription-panel { display: grid; gap: 16px; }
+.subscription-panel p { margin: 0; }
+.subscription-panel textarea { width: 100%; overflow-wrap: anywhere; }
+.subscription-actions { display: flex; gap: 10px; margin-top: 12px; }

@@ -1,3 +1,4 @@
+import { SubscriptionPanel, accessLabels } from "./Subscription";
 import { NodeRuntime } from "./NodeRuntime";
 import { Detection } from "./Detection";
 import { Certificates, type Certificate } from "./Certificates";
@@ -377,6 +378,7 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [nodeForm, setNodeForm] = useState<Node | "new" | null>(null);
   const [userForm, setUserForm] = useState<User | "new" | null>(null);
+  const [subscription, setSubscription] = useState<User | null>(null);
   const [connection, setConnection] = useState<{
     title: string;
     value: string;
@@ -469,18 +471,35 @@ export default function App() {
   }
   async function userConnections(user: User) {
     try {
-      const data = await api<{ items: { name: string; config: unknown }[] }>(
-        `/users/${user.id}/connections`,
-      );
-      const choices = data.items.map((item) => ({
-        name: item.name,
-        value: JSON.stringify(item.config, null, 2),
-      }));
+      const data = await api<{
+        access_state: string;
+        items: {
+          name: string;
+          config: unknown;
+          share_link?: string;
+          share_error?: string;
+        }[];
+      }>(`/users/${user.id}/connections`);
+      const choices = data.items.flatMap((item) => [
+        {
+          name: `${item.name} · Xray 配置`,
+          value: JSON.stringify(item.config, null, 2),
+        },
+        ...(item.share_link
+          ? [{ name: `${item.name} · 分享链接`, value: item.share_link }]
+          : []),
+      ]);
+      const warnings = data.items
+        .filter((item) => item.share_error)
+        .map((item) => `${item.name}：${item.share_error}`)
+        .join("；");
       setConnection({
         title: `${user.name} · 客户端配置`,
-        value: choices[0]?.value ?? "该用户尚未分配节点。",
+        value:
+          choices[0]?.value ??
+          `当前没有可用配置。用户准入：${accessLabels[data.access_state] || data.access_state}；请检查节点启用、配额和分配。`,
         choices,
-        note: "选择节点后复制 Xray 客户端出站配置，其中包含用户凭据。使用时需在客户端配置入站。",
+        note: `只展示当前允许使用的节点。Xray 出站配置需自行配合客户端入站；分享链接需使用支持对应协议和传输的客户端。${warnings}`,
       });
     } catch (e) {
       notify(message(e));
@@ -646,6 +665,7 @@ export default function App() {
               nodes={nodeOptions}
               edit={setUserForm}
               connect={userConnections}
+              subscribe={setSubscription}
               status={status}
               create={() => setUserForm("new")}
               action={action}
@@ -654,7 +674,9 @@ export default function App() {
           {route === "online" && (
             <OnlinePage revision={revision} nodes={nodeOptions} />
           )}
-          {route === "detection" && <Detection revision={revision} nodes={nodeOptions} />}
+          {route === "detection" && (
+            <Detection revision={revision} nodes={nodeOptions} />
+          )}
           {route === "audits" && <Audits revision={revision} />}
           {route === "settings" && (
             <SettingsPage
@@ -690,6 +712,15 @@ export default function App() {
             notify("用户已保存，等待后端同步");
           }}
         />
+      )}
+      {subscription && (
+        <Modal
+          title={`${subscription.name} · 订阅管理`}
+          wide
+          onClose={() => setSubscription(null)}
+        >
+          <SubscriptionPanel user={subscription} notify={notify} />
+        </Modal>
       )}
       {connection && (
         <Modal
@@ -1112,6 +1143,11 @@ function Nodes({
                       <i />
                       {node.enabled ? "已启用" : "已停用"}
                     </button>
+                    {node.access_state === "quota_exhausted" && (
+                      <small className="undertext danger-text">
+                        配额已用尽
+                      </small>
+                    )}
                     <NodeRuntime node={node} />
                   </td>
                   <td>
@@ -1191,6 +1227,7 @@ function Nodes({
 }
 
 function Users({
+  subscribe,
   revision,
   nodes,
   edit,
@@ -1203,6 +1240,7 @@ function Users({
   nodes: Node[];
   edit: (u: User) => void;
   connect: (u: User) => void;
+  subscribe: (u: User) => void;
   status: (k: string, id: number, value: boolean) => void;
   create: () => void;
   action: Actions;
@@ -1259,9 +1297,6 @@ function Users({
             <tbody>
               {data.items.map((user) => {
                 const used = user.upload + user.download;
-                const expired =
-                  user.expires_at &&
-                  new Date(user.expires_at).getTime() < Date.now();
                 return (
                   <tr key={user.id}>
                     <td>
@@ -1281,13 +1316,11 @@ function Users({
                         <i />
                         {user.enabled ? "已启用" : "已停用"}
                       </button>
-                      {expired ? (
-                        <small className="undertext danger-text">已到期</small>
-                      ) : user.quota > 0 && used >= user.quota ? (
+                      {user.access_state !== "available" && (
                         <small className="undertext danger-text">
-                          配额已用尽
+                          {accessLabels[user.access_state] || user.access_state}
                         </small>
-                      ) : null}
+                      )}
                     </td>
                     <td>
                       <strong className="table-number">{bytes(used)}</strong>
@@ -1335,6 +1368,9 @@ function Users({
                         <button onClick={() => edit(user)}>编辑</button>
                         <button onClick={() => connect(user)}>
                           客户端配置
+                        </button>
+                        <button onClick={() => subscribe(user)}>
+                          订阅管理
                         </button>
                         <details>
                           <summary aria-label={`${user.name}更多操作`}>
@@ -1930,8 +1966,11 @@ function OnlinePage({ revision, nodes }: { revision: number; nodes: Node[] }) {
   );
 }
 const actionLabels: Record<string, string> = {
+  "user.subscription_create": "创建用户订阅",
+  "user.subscription_rotate": "重置订阅链接",
+  "user.subscription_status": "修改订阅状态",
   "detection.retention": "修改审计清理策略",
- "detection.save": "保存访问规则",
+  "detection.save": "保存访问规则",
   "detection.delete": "删除访问规则",
   "detection.cleanup": "清理命中日志",
   "admin.login": "管理员登录",
