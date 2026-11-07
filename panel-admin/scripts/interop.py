@@ -36,7 +36,7 @@ def free_port():
 def wait_port(port, process):
     for _ in range(100):
         if process.poll() is not None:
-            raise RuntimeError('Xray process exited; inspect temporary test logs')
+            raise RuntimeError('Proxy process exited; inspect temporary test logs')
         try:
             with socket.create_connection(('127.0.0.1', port), 0.2):
                 return
@@ -75,6 +75,10 @@ def main():
     parser.add_argument('--panel-url', required=True)
     parser.add_argument('--xrayr', required=True, type=Path)
     parser.add_argument('--client', required=True, type=Path)
+    parser.add_argument('--mihomo', type=Path, default=os.getenv('PANEL_TEST_MIHOMO'))
+    parser.add_argument('--sing-box', type=Path, default=os.getenv('PANEL_TEST_SINGBOX'))
+    parser.add_argument('--v2ray', type=Path, default=os.getenv('PANEL_TEST_V2RAY'))
+    parser.add_argument('--allow-unavailable-singbox-runtime', action='store_true', default=os.getenv('PANEL_TEST_ALLOW_SINGBOX_UNAVAILABLE') == '1')
     args = parser.parse_args()
     if 'PANEL_TEST_ADMIN_PASSWORD' not in os.environ:
         parser.error('PANEL_TEST_ADMIN_PASSWORD is required; use an isolated test panel')
@@ -245,7 +249,128 @@ def main():
                 managed_client=next(item for item in clients if item['node_id']==managed_id)
                 exchange(managed_client,len(clients)+1)
                 print('PASS managed TLS download, rotation and applied-version acknowledgement',flush=True)
-                # Rotate server and user credentials, then use fresh panel exports.
+                def socks_exchange(socks, vision=False, udp=True):
+                    with socket.create_connection(('127.0.0.1', socks), 5) as tunnel:
+                        tunnel.settimeout(6)
+                        tunnel.sendall(b'\x05\x01\x00')
+                        if receive(tunnel,2) != b'\x05\x00': raise RuntimeError('SOCKS negotiation failed')
+                        port = target_port if vision else echo.server_address[1]
+                        tunnel.sendall(b'\x05\x01\x00\x01'+socket.inet_aton('127.0.0.1')+struct.pack('!H',port))
+                        reply=receive(tunnel,4)
+                        if reply[1]!=0 or reply[3]!=1: raise RuntimeError('SOCKS connect rejected')
+                        receive(tunnel,6)
+                        if vision:
+                            roots=ssl.create_default_context(cafile=str(cert/'fullchain.pem'))
+                            with roots.wrap_socket(tunnel,server_hostname='localhost') as secure:
+                                secure.sendall(b'GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n')
+                                response=http.client.HTTPResponse(secure);response.begin()
+                                if response.read()!=b'panel-admin-https\n'*2048: raise RuntimeError('native Vision payload mismatch')
+                        else:
+                            payload=b'native-subscription-client\n'*128
+                            tunnel.sendall(payload)
+                            if receive(tunnel,len(payload))!=payload: raise RuntimeError('native TCP payload mismatch')
+                    if udp:
+                        with socket.create_connection(('127.0.0.1',socks),5) as association, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as datagram:
+                            association.settimeout(6);datagram.settimeout(6)
+                            association.sendall(b'\x05\x01\x00');receive(association,2)
+                            association.sendall(b'\x05\x03\x00\x01'+socket.inet_aton('127.0.0.1')+b'\x00\x00')
+                            reply=receive(association,10)
+                            relay_host=socket.inet_ntoa(reply[4:8]);relay_port=struct.unpack('!H',reply[8:10])[0]
+                            if relay_host=='0.0.0.0': relay_host='127.0.0.1'
+                            payload=b'native-subscription-udp'
+                            packet=b'\x00\x00\x00\x01'+socket.inet_aton('127.0.0.1')+struct.pack('!H',udp_echo.server_address[1])+payload
+                            datagram.sendto(packet,(relay_host,relay_port))
+                            result,_=datagram.recvfrom(65536)
+                            if result[10:]!=payload:raise RuntimeError('native UDP payload mismatch')
+
+                # Exercise the exact native proxy objects downloaded by an
+                # unauthenticated subscriber, with isolated fixture trust only.
+                for format,binary in [('mihomo',args.mihomo),('singbox',args.sing_box),('v2rayjson',args.v2ray)]:
+                    if binary is None: continue
+                    public=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                    native_url=subscription['urls'][format]+'?info=0'
+                    with public.open(native_url,timeout=10) as response:
+                        content=response.read()
+                        if format=='mihomo':
+                            import yaml
+                            native=yaml.safe_load(content)
+                            entries=native['proxies']
+                        else:
+                            native=json.loads(content);entries=native['outbounds']
+                    entries=[item for item in entries if item.get('type') not in ['selector','urltest']]
+                    for index,entry in enumerate(entries):
+                        cfg=json.loads(json.dumps(native));item=json.loads(json.dumps(entry));socks=free_port()
+                        name=item.get('name',item.get('tag',''))
+                        vision=item.get('flow','').startswith('xtls-rprx-vision')
+                        if format=='mihomo':
+                            item['skip-cert-verify']=True # self-signed local test certificates only
+                            cfg.update({'mixed-port':socks,'proxies':[item],'proxy-groups':[{'name':'test-select','type':'select','proxies':[name]}],'rules':['MATCH,test-select']})
+                            command=[str(binary.resolve()),'-f',str(work/'native.json'),'-d',str(work)]
+                        elif format=='singbox':
+                            if item.get('tls',{}).get('enabled'): item['tls']['insecure']=True
+                            cfg['inbounds'][0]['listen_port']=socks
+                            cfg['outbounds']=[item];cfg['route']={'final':name,'default_domain_resolver':'local'}
+                            command=[str(binary.resolve()),'run','-c',str(work/'native.json')]
+                        else:
+                            if item.get('streamSettings',{}).get('security')=='tls':
+                                import base64, hashlib
+                                fixture_cert=(managed_cert if name=='Interop managed vmess tls' else cert)/'fullchain.pem'
+                                der=ssl.PEM_cert_to_DER_cert(fixture_cert.read_text())
+                                tls=item['streamSettings']['securitySettings']
+                                tls['pinned_peer_certificate_chain_sha256']=[base64.b64encode(hashlib.sha256(der).digest()).decode()]
+                                tls['allow_insecure_if_pinned_peer_certificate']=True
+                            cfg['inbounds'][0]['port']=socks;cfg['outbounds']=[item]
+                            command=[str(binary.resolve()),'run','-format','jsonv5','-c',str(work/'native.json')]
+                        (work/'native.json').write_text(json.dumps(cfg))
+                        log=open(work/f'native-{format}-{index}.log','w+');logs.append(log)
+                        process=subprocess.Popen(command,cwd=work,stdout=log,stderr=subprocess.STDOUT);processes.append(process)
+                        try:
+                            try:
+                                wait_port(socks,process)
+                            except RuntimeError:
+                                log.flush();log.seek(0)
+                                if format=='singbox' and args.allow_unavailable_singbox_runtime and 'create netlink socket: operation not permitted' in log.read():
+                                    print('SKIP sing-box live runtime: executor denies netlink sockets; native config checks run separately',flush=True)
+                                    break
+                                raise
+                            socks_exchange(socks,vision)
+                            print('PASS native subscription TCP/UDP',format,name,flush=True)
+                        finally:
+                            process.terminate();process.wait(timeout=5);processes.remove(process)
+
+                # URL rotation must revoke already-downloaded UUID/passwords,
+                # independently of any server transport-key change.
+                old_clients=json.loads(json.dumps(clients))
+                old_subscription_url=subscription_url
+                subscription=api(f'/users/{user_id}/subscription/rotate','POST')
+                subscription_url=subscription['urls']['xray']
+                time.sleep(3)
+                try:
+                    urllib.request.urlopen(old_subscription_url,timeout=5)
+                except urllib.error.HTTPError as error:
+                    if error.code!=404:raise RuntimeError('old subscription URL returned wrong status')
+                else:raise RuntimeError('old subscription URL remained valid')
+                refreshed=subscription_clients()
+                for kind in ['vmess','trojan','ss2022','vless']:
+                    old=next(item for item in old_clients if item['protocol']==kind)
+                    old_cfg=old['config'];socks=free_port()
+                    old_cfg['inbounds']=[{'listen':'127.0.0.1','port':socks,'protocol':'socks','settings':{'auth':'noauth','udp':True}}]
+                    (work/'old-client.json').write_text(json.dumps(old_cfg))
+                    log=open(work/f'old-{kind}.log','w+');logs.append(log)
+                    process=subprocess.Popen([str(args.client.resolve()),'run','-c',str(work/'old-client.json')],stdout=log,stderr=subprocess.STDOUT);processes.append(process)
+                    try:
+                        wait_port(socks,process)
+                        try:socks_exchange(socks,udp=False)
+                        except (OSError,RuntimeError,ssl.SSLError):pass
+                        else:raise RuntimeError('downloaded old credentials still accepted')
+                    finally:
+                        process.terminate();process.wait(timeout=5);processes.remove(process)
+                    fresh=next(item for item in refreshed if item['node_id']==old['node_id'])
+                    exchange(fresh,len(clients)+10+['vmess','trojan','ss2022','vless'].index(kind))
+                clients=refreshed
+                print('PASS atomic subscription reset: old URL and all protocol credentials rejected; fresh configurations connect',flush=True)
+
+                # Rotate the server REALITY key, then use the refreshed subscription.
                 selected=next(item for item in clients if item['name']=='Interop vless tcp reality')
                 node_id=selected['node_id']
                 detail=api(f'/nodes/{node_id}')['node']
@@ -253,7 +378,6 @@ def main():
                 detail['settings']['reality']['private_key']=''
                 body={key:detail[key] for key in ['name','address','protocol','enabled','speed_limit','traffic_limit','traffic_rate','allowed_ips','settings']}
                 api(f'/nodes/{node_id}','PUT',body)
-                api(f'/users/{user_id}/rotate-credentials','POST')
                 fresh=next(item for item in subscription_clients() if item['node_id']==node_id)
                 if fresh['config']['outbounds'][0]['streamSettings']['realitySettings']['publicKey']==old_public:raise RuntimeError('REALITY key did not rotate')
                 time.sleep(3) # Wait for the one-second node/user polling interval.

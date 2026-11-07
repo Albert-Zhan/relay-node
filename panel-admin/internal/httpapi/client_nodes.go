@@ -41,3 +41,12 @@ func (s *Server) clientNodes(ctx context.Context, user store.User, now time.Time
 	}
 	return result, credentials, nil
 }
+
+func subscriptionData(user store.User, nodes []clientNode, credentials protocol.Credentials, base string) protocol.SubscriptionData {
+	data := protocol.SubscriptionData{Name: user.Name, BaseURL: base, Upload: user.Upload, Download: user.Download, Quota: user.Quota, ExpiresAt: user.ExpiresAt, Credentials: credentials, Nodes: make([]protocol.SubscriptionNode, 0, len(nodes))}
+	for _, entry := range nodes {
+		n := entry.node
+		data.Nodes = append(data.Nodes, protocol.SubscriptionNode{ID: n.ID, Name: n.Name, Kind: n.Protocol, Address: n.Address, Settings: entry.settings})
+	}
+	return data
+}

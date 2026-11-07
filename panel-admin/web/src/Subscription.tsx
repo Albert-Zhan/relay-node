@@ -15,15 +15,23 @@ type Subscription = {
   access_state: string;
   eligible_nodes: number;
   urls: Record<string, string>;
-  unsupported_links: { node_id: number; name: string; reason: string }[];
-  recent_requests: { format: string; ip: string; status: number; at: string }[];
+  info_names: string[];
+  formats: {
+    id: string;
+    name: string;
+    description: string;
+    compatible_nodes: number;
+    excluded_nodes: { node_id: number; name: string; reason: string }[];
+  }[];
+  recent_requests: {
+    format: string;
+    ip: string;
+    status: number;
+    at: string;
+    client?: string;
+  }[];
   logs_unavailable?: boolean;
 };
-const formats = [
-  ["base64", "通用订阅（Base64）"],
-  ["links", "分享链接列表"],
-  ["xray", "Xray JSON 配置集"],
-] as const;
 
 export function SubscriptionPanel({
   user,
@@ -36,7 +44,8 @@ export function SubscriptionPanel({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<"rotate" | "disable" | null>(null);
-  const [format, setFormat] = useState("base64");
+  const [format, setFormat] = useState("auto");
+  const [infoNodes, setInfoNodes] = useState(true);
   const path = `/users/${user.id}/subscription`;
   useEffect(() => {
     let active = true;
@@ -68,7 +77,7 @@ export function SubscriptionPanel({
       setPending(null);
       notify(
         action === "rotate"
-          ? "订阅链接已重置，旧链接已失效"
+          ? "订阅链接与连接凭据已重置，等待节点同步"
           : action === "disable"
             ? "已禁用订阅更新"
             : "订阅已启用",
@@ -79,8 +88,9 @@ export function SubscriptionPanel({
       setBusy(false);
     }
   }
-  const unsupported = format !== "xray" && !!data?.unsupported_links.length;
-  const url = data?.urls[format] || "";
+  const selected = data?.formats.find((item) => item.id === format);
+  const baseURL = data?.urls[format] || "";
+  const url = baseURL && !infoNodes ? `${baseURL}?info=0` : baseURL;
   return (
     <>
       <div className="modal-body subscription-panel">
@@ -113,32 +123,55 @@ export function SubscriptionPanel({
                     value={format}
                     onChange={(e) => setFormat(e.target.value)}
                   >
-                    {formats.map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
+                    <option value="auto">自动识别客户端</option>
+                    {data.formats.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
                       </option>
                     ))}
                   </select>
                 </Field>
-                {unsupported && (
-                  <div className="error-box" role="alert">
-                    {data.unsupported_links
-                      .map((item) => `${item.name}：${item.reason}`)
-                      .join("；")}
-                    。请选择 Xray JSON 配置集。
-                  </div>
+                <p className="subtle">
+                  {selected?.description ||
+                    "识别 Clash、Mihomo / Clash.Meta 和 sing-box；其他客户端使用通用 Base64 分享链接。也可选择固定格式。"}
+                </p>
+                {selected && (
+                  <p>
+                    此格式兼容 {selected.compatible_nodes} 个节点，筛选{" "}
+                    {selected.excluded_nodes.length} 个。
+                  </p>
                 )}
+                {!!selected?.excluded_nodes.length && (
+                  <details>
+                    <summary>查看未包含的节点</summary>
+                    <ul>
+                      {selected.excluded_nodes.map((item) => (
+                        <li key={item.node_id}>
+                          {item.name}：{item.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={infoNodes}
+                    onChange={(event) => setInfoNodes(event.target.checked)}
+                  />
+                  在订阅列表显示流量与到期信息
+                </label>
+                <p className="notice">{data.info_names.join(" · ")}</p>
                 <Field label="订阅链接">
                   <textarea className="code" readOnly rows={3} value={url} />
                 </Field>
                 <p className="subtle">
-                  Xray JSON
-                  返回多个完整配置组成的数组，需要支持该格式的客户端管理器；单项配置使用本机
-                  SOCKS 端口 10808。Mihomo、sing-box 专用格式尚未提供。
+                  客户端摘要通过订阅响应显示上传、下载、总配额和到期时间。列表信息在支持的格式中显示；更新订阅后刷新。V2Ray
+                  V5 JSON 与 Xray JSON 是不同格式，请按客户端选择。
                 </p>
                 <button
                   className="button"
-                  disabled={busy || !data.enabled || unsupported}
+                  disabled={busy || !data.enabled}
                   onClick={async () => {
                     try {
                       await navigator.clipboard.writeText(url);
@@ -153,13 +186,14 @@ export function SubscriptionPanel({
               </>
             )}
             <p className="notice">
-              禁用或重置订阅只影响后续获取配置，不会撤销已经下载的连接凭据。需要撤销旧连接配置时，请另外重置用户凭据；节点按同步周期生效。
+              重置订阅会同时更换链接、UUID
+              和协议密码。所有客户端需要重新导入订阅；旧凭据在节点下一轮同步后不再接受新连接。禁用订阅只停止配置获取；停止用户连接请使用用户开关。
             </p>
             {pending && (
               <div className="notice" role="alert">
                 <p>
                   {pending === "rotate"
-                    ? "确认重置订阅链接？旧链接将失效，需要向用户重新分发。"
+                    ? "确认同时重置订阅链接和连接凭据？旧链接将失效，UUID 和协议密码也会变更，所有客户端需要重新导入；已建立连接不承诺立即断开。"
                     : "确认禁用订阅？该用户将无法更新订阅。"}
                 </p>
                 <div className="subscription-actions">
@@ -177,7 +211,9 @@ export function SubscriptionPanel({
                       void change(pending === "rotate" ? "rotate" : "disable")
                     }
                   >
-                    {pending === "rotate" ? "确认重置链接" : "确认禁用订阅"}
+                    {pending === "rotate"
+                      ? "确认重置订阅和凭据"
+                      : "确认禁用订阅"}
                   </button>
                 </div>
               </div>
@@ -194,7 +230,7 @@ export function SubscriptionPanel({
                         <tr>
                           <th>时间</th>
                           <th>来源 IP</th>
-                          <th>格式</th>
+                          <th>客户端 / 格式</th>
                           <th>响应</th>
                         </tr>
                       </thead>
@@ -207,7 +243,9 @@ export function SubscriptionPanel({
                               })}
                             </td>
                             <td>{row.ip}</td>
-                            <td>{row.format}</td>
+                            <td>
+                              {row.client || "其他"} / {row.format}
+                            </td>
                             <td>{row.status}</td>
                           </tr>
                         ))}
@@ -241,7 +279,7 @@ export function SubscriptionPanel({
                 disabled={busy}
                 onClick={() => setPending("rotate")}
               >
-                重置订阅链接
+                重置订阅与连接凭据
               </button>
               <button
                 className={`button ${data.enabled ? "danger" : "primary"}`}

@@ -1968,6 +1968,7 @@ function OnlinePage({ revision, nodes }: { revision: number; nodes: Node[] }) {
 const actionLabels: Record<string, string> = {
   "user.subscription_create": "创建用户订阅",
   "user.subscription_rotate": "重置订阅链接",
+  "user.subscription_reset": "重置订阅与连接凭据",
   "user.subscription_status": "修改订阅状态",
   "detection.retention": "修改审计清理策略",
   "detection.save": "保存访问规则",

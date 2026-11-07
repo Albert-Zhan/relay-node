@@ -160,7 +160,7 @@ func TestSubscriptionIntegration(t *testing.T) {
 	if again["urls"].(map[string]any)["links"] != urls["links"] {
 		t.Fatal("idempotent create rotated link")
 	}
-	links := f.request("GET", path, nil, nil)
+	links := f.request("GET", path+"?info=0", nil, nil)
 	if links.Code != 200 || !strings.HasPrefix(links.Body.String(), "vless://") {
 		t.Fatal("public links unavailable")
 	}
@@ -174,7 +174,7 @@ func TestSubscriptionIntegration(t *testing.T) {
 	if !strings.Contains(links.Header().Get("Cache-Control"), "private") || !strings.Contains(links.Header().Get("Subscription-Userinfo"), "total=0") {
 		t.Fatal("subscription response headers")
 	}
-	raw := f.request("GET", "/sub/"+token, nil, nil)
+	raw := f.request("GET", "/sub/"+token+"/base64?info=0", nil, nil)
 	decoded, err := base64.StdEncoding.DecodeString(raw.Body.String())
 	if err != nil || !bytes.Equal(decoded, links.Body.Bytes()) {
 		t.Fatal("base64 list mismatch")
@@ -192,7 +192,7 @@ func TestSubscriptionIntegration(t *testing.T) {
 	if head := f.request("HEAD", jsonPath, nil, nil); head.Code != 200 || head.Body.Len() != 0 {
 		t.Fatal("HEAD returned a body")
 	}
-	responseMap(t, f.request("GET", "/sub/"+token+"/clash", nil, nil), 400)
+	responseMap(t, f.request("GET", "/sub/"+token+"/bad-format", nil, nil), 400)
 	responseMap(t, f.request("GET", "/sub/not-a-token/xray", nil, nil), 404)
 	// Equal boundary and overflow cases must agree across SQL, admin display,
 	// admin export and public subscription, even when a cached ETag is supplied.
@@ -328,7 +328,7 @@ func TestSubscriptionFormatsAndLimits(t *testing.T) {
 	}
 	u, _ := url.Parse(result["urls"].(map[string]any)["links"].(string))
 	token := strings.Split(u.Path, "/")[2]
-	responseMap(t, f.request("GET", u.Path, nil, nil), 422)
+	responseMap(t, f.request("GET", u.Path+"?strict=1", nil, nil), 422)
 	if w := f.request("GET", "/sub/"+token+"/xray", nil, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "stream-up") {
 		t.Fatal("lossless JSON unavailable")
 	}

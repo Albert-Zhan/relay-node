@@ -24,8 +24,8 @@ JSON 编解码使用 Go JSON v2。请求字段名区分大小写，重复字段�
 | GET / POST | `/users` | 分页列表 / 新建，支持 q 搜索 |
 | GET / PUT / DELETE | `/users/:id` | 网络凭据 / 完整替换用户配置 / 软删除 |
 | GET | `/users/:id/connections` | 仅导出当前有效用户与节点；返回 Xray outbounds、可表达时的 share_link；含敏感凭据 |
-| GET / POST | `/users/:id/subscription` | 读取状态 / 幂等创建；返回 urls、eligible_nodes、unsupported_links、recent_requests |
-| POST | `/users/:id/subscription/rotate` | 重置令牌，旧链接失效，保留订阅开关 |
+| GET / POST | `/users/:id/subscription` | 读取状态 / 幂等创建；返回 urls、formats、info_names、eligible_nodes、recent_requests |
+| POST | `/users/:id/subscription/rotate` | 同事务轮换令牌、UUID、协议密码，保留订阅开关与配额 |
 | POST | `/users/:id/subscription/status` | `{enabled:true/false}`，只控制订阅获取 |
 | POST | `/users/:id/status` | `{enabled:true/false}` |
 | POST | `/users/:id/rotate-credentials` | 重新生成 UUID 与协议密码 |
@@ -183,10 +183,14 @@ applied 必须匹配该证书的真实历史版本与指纹，实际应用版本
 
 ## 客户端订阅 API
 
-`GET /sub/:token` 默认 Base64 链接列表，`GET /sub/:token/:format` 支持 `base64`、`links`、`xray`，同样支持 HEAD。通过独立令牌授权，不需要管理员 Cookie、CSRF 或节点 ApiKey。成功响应带 `Subscription-Userinfo`、ETag 与私有缓存策略；304 之前仍执行当前授权与节点筛选。
+`GET /sub/:token` 或 `/auto` 按 User-Agent 识别；固定后缀支持 SSPanel 的 json、clash、singbox、v2rayjson、sip008、sip002、ss、v2ray、trojan，以及 mihomo、base64、links、xray。`sing-box` 为 singbox 别名；无固定后缀时可用 format query 指定。支持 HEAD。
 
-未知 / 禁用令牌返回 404，用户停用 / 到期 / 超额 / 删除返回 403，无有效节点返回空列表；未知格式 400，不能无损生成链接的节点组合返回 422，限流 429，Redis 故障 503。节点 / 用户列表与客户端导出增加 `access_state`，取值为 available、disabled、expired、quota_exhausted、deleted；节点没有 expired。
+`info=0` 去除列表中的流量与到期条目，默认 1；`strict=1` 在存在客户端不支持的节点时返回 422，默认筛选并报告计数。格式和协议范围见[客户端订阅](subscriptions.md)。通过独立令牌授权，不使用管理员 Cookie、CSRF 或节点 ApiKey。
 
-订阅读取返回 `initialized`、`enabled`、`access_state`、`eligible_nodes`、`urls`、`unsupported_links`、`recent_requests`，初始化后含 `updated_at`。GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。近期记录不可读时 `logs_unavailable=true`，不影响其他订阅管理信息。
+响应带 Subscription-Userinfo、Profile-Update-Interval、Profile-Title、Profile-Web-Page-Url、ETag 与私有缓存策略。用量为字节，expire 为 Unix 时间戳，0 表示无到期；total=0 不限量。X-Subscription-Node-Count、X-Subscription-Skipped-Nodes、X-Subscription-Info-Nodes 报告节点与筛选结果。自动识别设置 Vary: User-Agent，304 之前仍检查当前授权。
 
-详见[客户端订阅](subscriptions.md)。
+未知 / 禁用令牌返回 404，用户停用 / 到期 / 超额 / 删除返回 403，格式或选项无效 400，严格模式不兼容 422，限流 429，Redis 故障 503。节点 / 用户列表与客户端导出的 access_state 为 available、disabled、expired、quota_exhausted、deleted，节点没有 expired。
+
+管理读取返回 initialized、enabled、access_state、eligible_nodes、urls、formats、info_names、recent_requests，初始化后含 updated_at。formats 为 `{id,name,description,compatible_nodes,excluded_nodes:[{node_id,name,reason}]}`；近期记录增加规范化的 client 类型，历史记录可无此字段。记录不可读时 logs_unavailable=true。兼容字段 unsupported_links 继续返回通用链接的筛选原因。
+
+GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。rotate 同时修改令牌与连接凭据，失败整体回滚；status 不修改连接凭据。旧配置在节点同步后不再接受新连接，不承诺终止已有连接。

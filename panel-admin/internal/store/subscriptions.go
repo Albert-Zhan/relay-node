@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"time"
 
+	"github.com/Albert-Zhan/xrayR/panel-admin/internal/protocol"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/secret"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -53,6 +55,16 @@ func (s *Store) ChangeSubscription(ctx context.Context, id, actor uint64, ip, ac
 			return gorm.ErrRecordNotFound
 		}
 		if action == "create" || action == "rotate" {
+			if action == "rotate" {
+				credentials, err := json.Marshal(protocol.Credentials{UUID: secret.UUID(), Password: secret.Token()})
+				if err != nil {
+					return err
+				}
+				// Revoke downloaded configurations and the URL as one mutation.
+				if err := tx.Model(&User{}).Where("id = ?", id).Update("credentials_cipher", s.Box.Seal(credentials, "user.credentials.v1")).Error; err != nil {
+					return err
+				}
+			}
 			token := secret.Token()
 			sub.TokenHash, sub.TokenCipher = secret.Hash(token), s.Box.Seal([]byte(token), subscriptionPurpose(id))
 			if missing {
@@ -67,6 +79,27 @@ func (s *Store) ChangeSubscription(ctx context.Context, id, actor uint64, ip, ac
 		if err := tx.Save(&sub).Error; err != nil {
 			return err
 		}
-		return AuditTx(tx, actor, "user.subscription_"+action, fmt.Sprint(id), ip)
+		auditAction := "user.subscription_" + action
+		if action == "rotate" {
+			auditAction = "user.subscription_reset"
+		}
+		return AuditTx(tx, actor, auditAction, fmt.Sprint(id), ip)
 	})
+}
+
+type subscriptionPrincipal struct {
+	User
+	SubscriptionEnabled bool `gorm:"column:subscription_enabled"`
+}
+
+// SubscriptionUser reads the token grant and connection credentials from one
+// InnoDB statement snapshot. An in-flight old-token request may get old
+// credentials, but must never observe credentials issued by a concurrent reset.
+func (s *Store) SubscriptionUser(ctx context.Context, hash string) (User, bool, error) {
+	var row subscriptionPrincipal
+	err := s.DB.WithContext(ctx).Table("user_subscriptions").
+		Select("users.*, user_subscriptions.enabled AS subscription_enabled").
+		Joins("JOIN users ON users.id = user_subscriptions.user_id").
+		Where("user_subscriptions.token_hash = ?", hash).Take(&row).Error
+	return row.User, row.SubscriptionEnabled, err
 }

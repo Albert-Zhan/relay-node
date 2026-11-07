@@ -339,7 +339,7 @@ func (s *Server) changePassword(c *gin.Context) {
 var errPassword = errors.New("invalid password")
 
 func (s *Server) static(c *gin.Context) {
-	if c.Request.Method != "GET" && c.Request.Method != "HEAD" || strings.HasPrefix(c.Request.URL.Path, "/api/") || strings.HasPrefix(c.Request.URL.Path, "/mod_mu") {
+	if c.Request.Method != "GET" && c.Request.Method != "HEAD" || strings.HasPrefix(c.Request.URL.Path, "/api/") || strings.HasPrefix(c.Request.URL.Path, "/mod_mu") || strings.HasPrefix(c.Request.URL.Path, "/sub/") || c.Request.URL.Path == "/sub" {
 		writeJSON(c, 404, gin.H{"error": "接口不存在"})
 		return
 	}

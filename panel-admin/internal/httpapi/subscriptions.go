@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
+	"strconv"
 	"time"
 
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/protocol"
@@ -20,6 +20,7 @@ import (
 )
 
 type subscriptionRequest struct {
+	Client string    `json:"client,omitempty"`
 	Format string    `json:"format"`
 	IP     string    `json:"ip"`
 	Status int       `json:"status"`
@@ -51,9 +52,13 @@ func (s *Server) subscriptionInfo(c *gin.Context) {
 		}
 		base := s.Config.PublicURL + "/sub/" + token
 		view["initialized"], view["enabled"], view["updated_at"] = true, sub.Enabled, sub.UpdatedAt
-		view["urls"] = gin.H{"base64": base, "links": base + "/links", "xray": base + "/xray"}
+		urls := gin.H{"auto": base}
+		for _, item := range protocol.SubscriptionCatalog(nil) {
+			urls[item.ID] = base + "/" + item.ID
+		}
+		view["urls"] = urls
 	}
-	nodes, _, err := s.clientNodes(c.Request.Context(), user, time.Now())
+	nodes, credentials, err := s.clientNodes(c.Request.Context(), user, time.Now())
 	if err != nil {
 		fail(c, err)
 		return
@@ -65,6 +70,9 @@ func (s *Server) subscriptionInfo(c *gin.Context) {
 		}
 	}
 	view["eligible_nodes"], view["unsupported_links"] = len(nodes), unsupported
+	data := subscriptionData(user, nodes, credentials, "")
+	view["formats"] = protocol.SubscriptionCatalog(data.Nodes)
+	view["info_names"] = data.InfoNames()
 	// Logs are bounded operational history in Redis, never the source of authorization.
 	if s.Redis != nil {
 		rows, err := s.Redis.LRange(c.Request.Context(), s.key(fmt.Sprintf("subscription-log:%d", id)), 0, 9).Result()
@@ -136,7 +144,7 @@ func validSubscriptionToken(token string) bool {
 	return true
 }
 func (s *Server) logSubscription(c *gin.Context, id uint64, format string) {
-	data, err := json.Marshal(subscriptionRequest{Format: format, IP: c.ClientIP(), Status: c.Writer.Status(), At: time.Now().UTC()})
+	data, err := json.Marshal(subscriptionRequest{Client: protocol.SubscriptionClient(c.GetHeader("User-Agent")), Format: format, IP: c.ClientIP(), Status: c.Writer.Status(), At: time.Now().UTC()})
 	if err != nil {
 		return
 	}
@@ -149,11 +157,7 @@ func (s *Server) logSubscription(c *gin.Context, id uint64, format string) {
 }
 
 func subscriptionUserinfo(user store.User) string {
-	value := fmt.Sprintf("upload=%d; download=%d; total=%d", user.Upload, user.Download, user.Quota)
-	if user.ExpiresAt != nil {
-		value += fmt.Sprintf("; expire=%d", user.ExpiresAt.Unix())
-	}
-	return value
+	return protocol.SubscriptionUserinfo(protocol.SubscriptionData{Upload: user.Upload, Download: user.Download, Quota: user.Quota, ExpiresAt: user.ExpiresAt})
 }
 
 func (s *Server) subscription(c *gin.Context) {
@@ -161,13 +165,30 @@ func (s *Server) subscription(c *gin.Context) {
 		return
 	}
 	format := c.Param("format")
-	if format == "" {
-		format = "base64"
+	if format == "" || format == "auto" {
+		format = c.Query("format")
+		if format == "" || format == "auto" {
+			format = protocol.DetectSubscriptionFormat(c.GetHeader("User-Agent"))
+			c.Header("Vary", "User-Agent")
+		}
 	}
-	if format != "links" && format != "base64" && format != "xray" {
-		bad(c, "订阅格式支持 links、base64、xray")
+	format = protocol.CanonicalFormat(format)
+	if !protocol.KnownFormat(format) {
+		bad(c, "未知订阅格式，请查看面板支持的订阅格式列表")
 		return
 	}
+	infoNodes, strict := true, false
+	for name, target := range map[string]*bool{"info": &infoNodes, "strict": &strict} {
+		if value, exists := c.GetQuery(name); exists {
+			parsed, err := strconv.ParseBool(value)
+			if err != nil {
+				bad(c, "info / strict 参数必须为 0 或 1")
+				return
+			}
+			*target = parsed
+		}
+	}
+
 	token := c.Param("token")
 	if !validSubscriptionToken(token) {
 		writeJSON(c, 404, gin.H{"error": "订阅不存在或已禁用"})
@@ -177,8 +198,7 @@ func (s *Server) subscription(c *gin.Context) {
 	if !s.subscriptionLimit(c, "token:"+hash, 60) {
 		return
 	}
-	var sub store.UserSubscription
-	err := s.Store.DB.WithContext(c.Request.Context()).First(&sub, "token_hash = ?", hash).Error
+	user, enabled, err := s.Store.SubscriptionUser(c.Request.Context(), hash)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		writeJSON(c, 404, gin.H{"error": "订阅不存在或已禁用"})
 		return
@@ -187,16 +207,12 @@ func (s *Server) subscription(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	defer s.logSubscription(c, sub.UserID, format)
-	if !sub.Enabled {
+	defer s.logSubscription(c, user.ID, format)
+	if !enabled {
 		writeJSON(c, 404, gin.H{"error": "订阅不存在或已禁用"})
 		return
 	}
-	var user store.User
-	if err = s.Store.DB.WithContext(c.Request.Context()).First(&user, sub.UserID).Error; err != nil {
-		fail(c, err)
-		return
-	}
+
 	now := time.Now()
 	info := subscriptionUserinfo(user)
 	c.Header("Subscription-Userinfo", info)
@@ -209,52 +225,28 @@ func (s *Server) subscription(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	var body []byte
-	contentType := "text/plain; charset=utf-8"
-	filename := "panel-subscription.txt"
-	if format == "xray" {
-		profiles := make([]map[string]any, 0, len(nodes))
-		for _, entry := range nodes {
-			n := entry.node
-			profiles = append(profiles, protocol.ClientProfile(n.Protocol, n.Address, n.Name, entry.settings, credentials))
-		}
-		body, err = json.Marshal(profiles, json.Deterministic(true))
-		if err != nil {
-			fail(c, err)
-			return
-		}
-		contentType = "application/json; charset=utf-8"
-		filename = "panel-subscription.json"
-	} else {
-		links := make([]string, 0, len(nodes))
-		unsupported := []gin.H{}
-		for _, entry := range nodes {
-			n := entry.node
-			link, err := protocol.ShareLink(n.Protocol, n.Address, n.Name, entry.settings, credentials)
-			if err != nil {
-				unsupported = append(unsupported, gin.H{"node_id": n.ID, "name": n.Name, "reason": err.Error()})
-				continue
-			}
-			links = append(links, link)
-		}
-		if len(unsupported) > 0 {
-			writeJSON(c, 422, gin.H{"error": "部分节点无法完整输出分享链接，请使用 Xray JSON 订阅", "unsupported_nodes": unsupported})
-			return
-		}
-		text := strings.Join(links, "\n")
-		if len(links) > 0 {
-			text += "\n"
-		}
-		if format == "base64" {
-			text = base64.StdEncoding.EncodeToString([]byte(text))
-		}
-		body = []byte(text)
+	data := subscriptionData(user, nodes, credentials, s.Config.PublicURL+"/sub/"+token)
+	output, err := protocol.RenderSubscription(format, data, infoNodes)
+	if err != nil {
+		fail(c, err)
+		return
 	}
+	if strict && len(output.Excluded) > 0 {
+		writeJSON(c, 422, gin.H{"error": "此格式无法完整输出部分节点，请选择兼容格式或关闭 strict 模式", "unsupported_nodes": output.Excluded})
+		return
+	}
+	body := output.Body
+	c.Header("X-Subscription-Node-Count", strconv.Itoa(output.NodeCount))
+	c.Header("X-Subscription-Skipped-Nodes", strconv.Itoa(len(output.Excluded)))
+	c.Header("X-Subscription-Info-Nodes", strconv.Itoa(output.InfoCount))
+	c.Header("Profile-Web-Page-Url", s.Config.PublicURL)
+	c.Header("Profile-Title", "base64:"+base64.StdEncoding.EncodeToString([]byte("Panel Admin · "+user.Name)))
+
 	// Revalidate authorization and current policy on every request, before 304.
 	// Public proxies must not cache a credential-bearing response.
 	c.Header("Cache-Control", "private, no-cache, max-age=0, must-revalidate")
 	c.Header("Profile-Update-Interval", "6")
-	c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
+	c.Header("Content-Disposition", `attachment; filename="`+output.Filename+`"`)
 	sum := sha256.Sum256(append(append([]byte(info), 0), body...))
 	tag := `"` + hex.EncodeToString(sum[:]) + `"`
 	c.Header("ETag", tag)
@@ -263,9 +255,9 @@ func (s *Server) subscription(c *gin.Context) {
 		return
 	}
 	if c.Request.Method == http.MethodHead {
-		c.Header("Content-Type", contentType)
+		c.Header("Content-Type", output.ContentType)
 		c.Status(200)
 		return
 	}
-	c.Data(200, contentType, body)
+	c.Data(200, output.ContentType, body)
 }

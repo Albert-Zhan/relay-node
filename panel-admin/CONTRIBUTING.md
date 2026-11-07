@@ -43,7 +43,7 @@ go build -trimpath -o dist/panel ./cmd/panel
 bash scripts/check.sh
 ```
 
-脚本检查 gofmt、module 整洁、vet、race 测试、后端构建、实际 CLI 的帮助 / 版本 / 配置生成 / 离线校验，以及 TypeScript / Vite 构建。未配置测试数据服务时，数据库集成用例会跳过，不表示完成接口集成验证。订阅集成用例另覆盖准入筛选、令牌加密 / 轮换 / 撤销、条件请求授权、格式边界、限流及 Redis 故障。
+脚本检查 gofmt、module 整洁、vet、race 测试、后端构建、实际 CLI 的帮助 / 版本 / 配置生成 / 离线校验，以及 TypeScript / Vite 构建。未配置测试数据服务时，数据库集成用例会跳过，不表示完成接口集成验证。订阅集成用例另覆盖准入筛选、令牌加密、令牌与 UUID / 密码的原子轮换及失败回滚、条件请求授权、PHP 九类格式、自动识别、用量 / 到期信息、限流及 Redis 故障。
 
 只使用独立的测试实例；Go 集成测试会创建并删除随机命名的数据库，测试账户需要 CREATE / DROP DATABASE 权限。Redis 测试使用独立前缀。
 
@@ -95,3 +95,20 @@ PANEL_TEST_ADMIN_PASSWORD=browser-test-password bash scripts/test-browser.sh \
 - 数据库变更新增迁移文件，保留已执行 SQL 的校验和；记录升级、回退与备份要求。
 - 界面修改使用真实 API 验证，配置和部署命令同步 README 与 `docs/deployment.md`。
 - 不提交 `.env`、数据库备份、会话、接入密钥、协议私钥或未经脱敏的日志。
+
+## 原生客户端格式验证
+
+准备独立客户端二进制，并自行核对官方发行文件的校验值；它们只用于测试，不成为面板运行依赖：
+
+```bash
+export PANEL_TEST_MIHOMO=/absolute/path/mihomo
+export PANEL_TEST_SINGBOX=/absolute/path/sing-box
+export PANEL_TEST_V2RAY=/absolute/path/v2ray
+go test -count=1 ./internal/protocol -run TestNativeSubscriptionClients
+```
+
+该用例对空配置、混合节点和各个单节点运行实际客户端配置检查。已验证版本：Mihomo 1.19.33、sing-box 1.14.4、V2Fly 5.53.0。未提供二进制时这些检查跳过，普通格式和筛选测试仍运行。
+
+使用上述环境变量运行 `scripts/interop.py`，或通过 `test-browser.sh` 的双二进制联调入口，可追加原生客户端 TCP / UDP 与 Vision HTTPS 验证；Mihomo 部分另需 Python PyYAML。脚本从公开订阅下载配置，只对本地自签名测试证书加入信任或测试用验证设置，面板正常输出保持证书验证。
+
+脚本还会重置订阅并验证旧 URL、VMess / VLESS / Trojan / SS2022 旧凭据无法新建连接，新订阅能连接。sing-box 启动需要执行环境允许创建 netlink socket；受限环境可显式设置 `PANEL_TEST_ALLOW_SINGBOX_UNAVAILABLE=1`，只跳过这一已识别的系统权限错误，输出 SKIP。该设置不跳过配置检查，也不掩盖其他协议或连接错误；不能将 SKIP 当作实际连接验证通过。

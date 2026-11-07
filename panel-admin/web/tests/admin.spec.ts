@@ -546,6 +546,33 @@ test("administrator distributes and revokes user subscriptions", async ({
     await expect(
       dialog.getByText("订阅状态：已启用", { exact: true }),
     ).toBeVisible();
+    const options = await dialog
+      .getByLabel("订阅格式")
+      .locator("option")
+      .evaluateAll((items) =>
+        items.map((item) => (item as HTMLOptionElement).value),
+      );
+    expect(options).toEqual(
+      expect.arrayContaining([
+        "json",
+        "clash",
+        "mihomo",
+        "singbox",
+        "v2rayjson",
+        "sip008",
+        "sip002",
+        "ss",
+        "v2ray",
+        "trojan",
+      ]),
+    );
+    await expect(
+      dialog.getByText(/剩余流量：.*已用流量：.*套餐到期：长期有效/),
+    ).toBeVisible();
+    const credentialsBefore = await (
+      await page.request.get(`/api/admin/users/${user.id}`)
+    ).json();
+
     await page.setViewportSize({ width: 390, height: 844 });
     const bounds = await dialog.boundingBox();
     expect(bounds).not.toBeNull();
@@ -559,19 +586,32 @@ test("administrator distributes and revokes user subscriptions", async ({
     await dialog.getByLabel("订阅格式").selectOption("xray");
     const link = dialog.getByLabel("订阅链接", { exact: true });
     await expect(link).toHaveValue(/\/sub\/[a-f0-9]{64}\/xray$/);
+    await dialog.getByLabel("在订阅列表显示流量与到期信息").uncheck();
+    await expect(link).toHaveValue(/\?info=0$/);
+    await dialog.getByLabel("在订阅列表显示流量与到期信息").check();
     const oldURL = await link.inputValue();
     let response = await request.get(oldURL);
     expect(response.status()).toBe(200);
     expect((await response.json()).length).toBe(1);
     expect(response.headers()["subscription-userinfo"]).toContain("total=1000");
     await dialog
-      .getByRole("button", { name: "重置订阅链接", exact: true })
+      .getByRole("button", { name: "重置订阅与连接凭据", exact: true })
       .click();
     await dialog
-      .getByRole("button", { name: "确认重置链接", exact: true })
+      .getByRole("button", { name: "确认重置订阅和凭据", exact: true })
       .click();
     await expect(link).not.toHaveValue(oldURL);
     const newURL = await link.inputValue();
+    const credentialsAfter = await (
+      await page.request.get(`/api/admin/users/${user.id}`)
+    ).json();
+    expect(credentialsAfter.credentials.uuid).not.toBe(
+      credentialsBefore.credentials.uuid,
+    );
+    expect(credentialsAfter.credentials.password).not.toBe(
+      credentialsBefore.credentials.password,
+    );
+
     expect((await request.get(oldURL)).status()).toBe(404);
     await dialog.getByRole("button", { name: "禁用订阅", exact: true }).click();
     await dialog
