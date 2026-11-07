@@ -48,6 +48,7 @@ func TestRedisHandshakeHonorsAdmissionDeadline(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
 		t.Fatalf("short admission deadline ignored: %v", elapsed)
 	}
+	<-ctx.Done() // The socket deadline and context timer can fire in either order.
 	if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		t.Fatal("request did not reach its deadline")
 	}
