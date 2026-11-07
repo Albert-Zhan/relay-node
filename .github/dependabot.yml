@@ -6,6 +6,23 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+  - package-ecosystem: gomod
+    directory: /panel-admin
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /panel-admin/web
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      react:
+        patterns: [react, react-dom, '@types/react', '@types/react-dom']
+      vite:
+        patterns: [vite, '@vitejs/plugin-react']
   - package-ecosystem: github-actions
     directory: /
     target-branch: dev

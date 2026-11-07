@@ -17,6 +17,7 @@
 | `common/mylego/` | 证书签发、存储与 DNS 服务商选择 |
 | `release/` | 示例配置、服务模板、发行资源 |
 | `tools/mockpanel/` | 手动开发用模拟面板 |
+| `panel-admin/` | 独立的 Gin / GORM 管理后台与 React 前端 |
 
 ## 验证命令
 
@@ -41,17 +42,18 @@ GOOS=linux GOARCH=arm64 bash scripts/build.sh dist/XrayR-arm64
 VERSION=dev bash scripts/package.sh
 ```
 
-构建脚本注入版本、提交和构建时间。打包另需 `jq`、`zip`、`sha256sum` 等命令，会携带当前提交的配置资源和操作文档；GeoIP / GeoSite 不在打包过程中远程下载。`SOURCE_DATE_EPOCH` 可指定归档文件时间。
+构建脚本注入版本、提交和构建时间。发行文件名映射位于 `scripts/release-targets.json`。打包另需 `jq`、`zip`、`sha256sum` 等命令，会携带当前提交的配置资源和操作文档；GeoIP / GeoSite 不在打包过程中远程下载。`SOURCE_DATE_EPOCH` 可指定归档文件时间。
 
 `dns_light` 只包含 `alidns`、`cloudflare`、`dnspod`，完整与精简版本应分别验证。核心以 Go 模块嵌入，不能通过替换一个外部 `xray` 文件升级。
 
 ## 工作流与发布
 
 - `ci.yml`：`main` / `dev` 推送与 PR 的测试、漏洞基线检查、精简版本和 Linux amd64/arm64 构建。
-- `release.yml`：发布 GitHub Release 后验证、交叉编译并上传 ZIP 与 `SHA256SUMS`；手动运行只产生工作流产物，不自动发布 Release。
-- `docker.yml`：仅在 Release 发布时验证并推送多架构 GHCR 镜像，镜像名从当前仓库推导。
+- `release.yml`：统一完成发布前验证，再交叉编译并上传 ZIP 与 `SHA256SUMS`，同时调用镜像构建；手动运行只产生工作流产物，不发布 Release 或镜像。
+- `docker.yml`：由 Release 工作流复用其验证结果后调用，构建多架构 GHCR 镜像；镜像名从当前仓库推导。
 - `codeql-analysis.yml`：公开仓库自动运行；私有仓库先启用 GitHub Code Security，再设 `ENABLE_CODEQL=true`，或启用后手动勾选 `run_codeql`。显示跳过不代表完成扫描。
-- Dependabot：GitHub 从默认分支读取配置；`dev` 中调整的目标分支、周期等，要进入默认分支后才按该配置执行。
+- `panel-admin.yml`：独立模块的 MySQL / Redis、浏览器、真实节点对接与 Docker 构建检查。
+- Dependabot：维护后端、面板 Go module、面板 npm 和 Actions 依赖。GitHub 从默认分支读取配置；`dev` 中调整的目标分支、周期等，要进入默认分支后才按该配置执行。
 
 交叉编译目标以工作流矩阵为准，矩阵配置不等于所有平台都完成真实运行验证。发布前核对所有所需目标及镜像任务结果，不只检查某一个绿色 job。
 

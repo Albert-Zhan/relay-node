@@ -1,14 +1,13 @@
 ## Changes
 
-Describe the trigger, previous behavior and resulting behavior.
-
-For configuration changes, include the effective field names, defaults and migration impact. See [the maintenance guide](https://github.com/Albert-Zhan/xrayR/blob/dev/CONTRIBUTING.md).
+Describe the problem and resulting behavior. For configuration or protocol changes,
+include defaults, compatibility and any migration steps.
 
 ## Validation
 
-- [ ] bash scripts/test.sh
-- [ ] Regression coverage for changes to proxy policies, accounting or lifecycle
-- [ ] Relevant operator guide and configuration examples updated
-- [ ] For SSPanel changes, master reference commit and supported sort/transport behavior verified
-- [ ] For lifecycle changes, panel disable/re-enable and network outage behavior covered
-- [ ] For documentation changes, examples and relative links checked
+- [ ] Relevant checks passed: `bash scripts/test.sh` for XrayR; `bash panel-admin/scripts/check.sh` for the panel
+- [ ] Protocol/lifecycle changes cover forwarding, accounting, pause/resume and recovery as applicable
+- [ ] Panel API changes cover validation, authentication and secret handling
+- [ ] User-facing documentation and configuration examples updated
+
+See the [maintenance guide](https://github.com/Albert-Zhan/xrayR/blob/dev/CONTRIBUTING.md).

@@ -20,27 +20,6 @@ concurrency:
   group: codeql-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  configuration:
-    name: CodeQL unavailable or not enabled
-    if: github.event.repository.private && vars.ENABLE_CODEQL != 'true' && inputs.run_codeql != true
-    runs-on: ubuntu-24.04
-    permissions: {}
-    steps:
-      - name: Explain skipped scanning
-        run: |
-          echo '::notice::CodeQL scanning was skipped. Private repositories require GitHub Code Security and ENABLE_CODEQL=true, or an explicit manual run after enabling Code Security.'
-          cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
-          CodeQL scanning was **not performed** for this private repository.
-
-          Enable GitHub Code Security in repository settings, then set the Actions
-          repository variable `ENABLE_CODEQL` to `true`. Alternatively, select
-          `run_codeql` for a one-time manual run after enabling Code Security.
-
-          Public repositories run CodeQL automatically. The CI workflow continues
-          to run vet, unit/integration fixtures, race checks and builds separately.
-
-          [GitHub requirements](https://docs.github.com/en/code-security/reference/code-scanning/troubleshoot-analysis-errors/private-repository-enablement)
-          SUMMARY
   analyze:
     if: github.event.repository.private == false || vars.ENABLE_CODEQL == 'true' || inputs.run_codeql == true
     runs-on: ubuntu-24.04

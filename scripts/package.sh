@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 export GOOS="${GOOS:-$(go env GOOS)}"
 export GOARCH="${GOARCH:-$(go env GOARCH)}"
 key="$GOOS-$GOARCH${GOARM:-}${GOMIPS:-}"
-name="$(jq -er --arg key "$key" '.[$key].friendlyName' .github/build/friendly-filenames.json)"
+name="$(jq -er --arg key "$key" '.[$key].friendlyName' scripts/release-targets.json)"
 stage="$(mktemp -d)"
 archive_work="$(mktemp -d)"
 trap 'rm -rf "$stage" "$archive_work"' EXIT

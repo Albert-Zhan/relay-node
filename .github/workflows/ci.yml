@@ -19,6 +19,16 @@ jobs:
         with:
           go-version-file: go.mod
       - run: bash scripts/test.sh
+      - name: Verify release archive
+        run: |
+          VERSION=ci bash scripts/package.sh
+          python3 - <<'PYTHON'
+          import zipfile
+          with zipfile.ZipFile('dist/XrayR-linux-64.zip') as archive:
+              names = {name.removeprefix('./') for name in archive.namelist()}
+              assert {'README.md', 'README-en.md', 'config.yml', 'geoip.dat', 'geosite.dat', 'docs/configuration.md'} <= names
+              assert {name for name in names if '/' not in name and name.startswith('README')} == {'README.md', 'README-en.md'}
+          PYTHON
       - run: python3 scripts/test_vulnerability_baseline.py
       - run: bash scripts/security.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
