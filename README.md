@@ -61,6 +61,19 @@ NodeID: 1
 
 ## 部署与配置
 
+源码目录也可使用 Docker Compose：
+
+```bash
+mkdir -p node
+docker compose build
+docker compose run --rm xrayr init
+# 编辑 node/config.yml；普通 TLS 节点还需放入证书
+docker compose run --rm xrayr --check
+docker compose up -d --no-build
+```
+
+Compose 使用 Linux host 网络，配置与证书保存在 `node/`；详细权限、镜像更新和面板部署见[部署说明](docs/deployment.md)。
+
 | 文档 | 内容 |
 | --- | --- |
 | [部署说明](docs/deployment.md) | 发行包、源码构建、systemd、Docker、更新与回退 |

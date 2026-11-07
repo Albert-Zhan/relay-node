@@ -21,3 +21,8 @@ cert
 config.yml
 
 /dist/
+
+# Local node deployment data and Compose environment
+/node/
+/.env
+/.env.*

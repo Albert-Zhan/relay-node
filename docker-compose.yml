@@ -1,0 +1,39 @@
+name: xrayr
+services:
+  xrayr:
+    image: ${XRAYR_IMAGE:-xrayr:local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${XRAYR_VERSION:-dev}
+        COMMIT: ${XRAYR_COMMIT:-unknown}
+        BUILD_TIME: ${XRAYR_BUILD_TIME:-unknown}
+    restart: unless-stopped
+    network_mode: host
+    stop_grace_period: 90s
+    user: "${XRAYR_UID:-0}:${XRAYR_GID:-0}"
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      - type: bind
+        source: ${XRAYR_CONFIG_DIR:-./node}
+        target: /etc/XrayR
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE, DAC_OVERRIDE]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 512
+    ulimits:
+      nofile:
+        soft: 1048576
+        hard: 1048576
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

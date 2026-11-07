@@ -48,12 +48,23 @@ VERSION=dev bash scripts/package.sh
 
 ## 工作流与发布
 
-- `ci.yml`：`main` / `dev` 推送与 PR 的测试、漏洞基线检查、精简版本和 Linux amd64/arm64 构建。
+- `ci.yml`：`main` / `dev` 推送与 PR 的测试、漏洞基线检查、精简版本和 Linux amd64/arm64 构建；另构建两个架构的 Docker 镜像，并在 amd64 运行 Compose 初始化、配置保护、只读文件系统、模拟面板监听和正常停止检查。
 - `release.yml`：统一完成发布前验证，再交叉编译并上传 ZIP 与 `SHA256SUMS`，同时调用镜像构建；手动运行只产生工作流产物，不发布 Release 或镜像。
 - `docker.yml`：由 Release 工作流复用其验证结果后调用，构建多架构 GHCR 镜像；镜像名从当前仓库推导。
-- `codeql-analysis.yml`：公开仓库自动运行；私有仓库先启用 GitHub Code Security，再设 `ENABLE_CODEQL=true`，或启用后手动勾选 `run_codeql`。显示跳过不代表完成扫描。
+- `codeql-analysis.yml`：公开仓库自动运行；私有仓库需要符合 GitHub Code Security 的授权条件并启用代码扫描，再设 `ENABLE_CODEQL=true`，或启用后手动勾选 `run_codeql`。显示跳过不代表完成扫描。
 - `panel-admin.yml`：独立模块的 MySQL / Redis、浏览器、真实节点对接与 Docker 构建检查。
-- Dependabot：维护后端、面板 Go module、面板 npm 和 Actions 依赖。GitHub 从默认分支读取配置；`dev` 中调整的目标分支、周期等，要进入默认分支后才按该配置执行。
+- Dependabot：每周检查后端、面板 Go module、面板 npm 和 Actions，每月检查两个 Dockerfile。Go / Actions 的 minor、patch 分组减少 PR 数；Xray-core 与 Lego 保持单独评估，major 更新单独提交。没有自动合并。GitHub 从默认分支读取配置；`dev` 中调整的目标分支、周期等，要进入默认分支后才按该配置执行。
+
+CodeQL 检查项目代码中的安全问题，Dependabot 提议依赖更新，`govulncheck` / npm audit 检查已知依赖漏洞，职责不同。保留 CodeQL 作为可选入口，不要求没有相应授权的私有仓库开启；Dependabot 建议保持启用，并逐项审阅升级与 CI 结果。参见 [CodeQL 可用范围](https://docs.github.com/en/code-security/concepts/code-scanning/codeql/codeql-code-scanning)和 [Dependabot 配置](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)。
+
+在 Linux Docker 主机验证节点镜像：
+
+```bash
+docker build -t xrayr:ci .
+bash scripts/test-docker.sh xrayr:ci
+```
+
+测试需 Go、Python 3、curl 和 Compose v2，模拟面板与代理仅监听本机回环地址。多架构镜像构建不需要模拟器；CI 的 arm64 检查确认构建产物架构，容器运行回归在 amd64 执行。
 
 交叉编译目标以工作流矩阵为准，矩阵配置不等于所有平台都完成真实运行验证。发布前核对所有所需目标及镜像任务结果，不只检查某一个绿色 job。
 

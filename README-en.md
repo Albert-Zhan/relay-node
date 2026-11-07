@@ -61,6 +61,19 @@ Multiple nodes use a `Nodes` list. Run `XrayR init --full --output backend.yml` 
 
 ## Deployment and configuration
 
+Docker Compose is also available from the source directory:
+
+```bash
+mkdir -p node
+docker compose build
+docker compose run --rm xrayr init
+# Edit node/config.yml and add certificates for ordinary TLS listeners
+docker compose run --rm xrayr --check
+docker compose up -d --no-build
+```
+
+Compose uses Linux host networking and persists configuration and certificates in `node/`. See [deployment](docs/deployment.md) for permissions, image updates and panel deployment.
+
 | Guide | Contents |
 | --- | --- |
 | [Deployment](docs/deployment.md) | Release archives, source builds, systemd, Docker, upgrades and rollback |

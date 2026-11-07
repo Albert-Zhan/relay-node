@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Run on a Linux Docker host against a locally built image; no public panel needed.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+image="${1:-xrayr:ci}"
+work="$(mktemp -d)"
+export XRAYR_CONFIG_DIR="$work/node" XRAYR_IMAGE="$image"
+export XRAYR_UID=0 XRAYR_GID=0
+project="xrayr-test-$$"
+mock_pid=''
+compose=(docker compose -f docker-compose.yml -p "$project")
+cleanup() {
+  status=$?
+  if [[ "$status" != 0 ]]; then
+    "${compose[@]}" ps -a >&2 || true
+    "${compose[@]}" logs --no-color --tail 100 >&2 || true
+    if [[ -f "$work/mockpanel.log" ]]; then cat "$work/mockpanel.log" >&2; fi
+  fi
+  "${compose[@]}" down --timeout 15 >/dev/null 2>&1 || true
+  if [[ -n "$mock_pid" ]]; then kill "$mock_pid" 2>/dev/null || true; wait "$mock_pid" 2>/dev/null || true; fi
+  rm -rf "$work"
+  exit "$status"
+}
+trap cleanup EXIT
+mkdir -p "$XRAYR_CONFIG_DIR"
+"${compose[@]}" config --quiet
+docker compose -f release/compose.yml config --quiet
+docker run --rm "$image" version
+"${compose[@]}" run --rm --no-deps xrayr init
+if "${compose[@]}" run --rm --no-deps xrayr init; then
+  echo 'init overwrote an existing configuration' >&2
+  exit 1
+fi
+"${compose[@]}" run --rm --no-deps xrayr --check
+if "${compose[@]}" run --rm --no-deps --entrypoint sh xrayr -c 'touch /usr/local/must-not-write'; then
+  echo 'container root filesystem was writable' >&2
+  exit 1
+fi
+# The test panel exposes loopback-only SSPanel endpoints. Host networking lets the
+# container reach that panel and bind the dynamically configured proxy port.
+go build -o "$work/mockpanel" ./tools/mockpanel
+"$work/mockpanel" -listen 127.0.0.1:19897 -port 18086 >"$work/mockpanel.log" 2>&1 &
+mock_pid=$!
+ready=0
+for attempt in $(seq 1 60); do
+  if curl --fail --silent http://127.0.0.1:19897/healthz >/dev/null; then ready=1; break; fi
+  sleep 1
+done
+if [[ "$ready" != 1 ]]; then cat "$work/mockpanel.log"; exit 1; fi
+"${compose[@]}" run --rm -T --no-deps --entrypoint sh xrayr -c 'cat > /etc/XrayR/config.yml' <<'YAML'
+ApiHost: http://127.0.0.1:19897
+ApiKey: dev-token
+NodeID: 1
+Backend:
+  ListenIP: 127.0.0.1
+  UpdatePeriodic: 1
+YAML
+"${compose[@]}" up -d --no-build --pull never
+python3 - <<'PY'
+import socket,time
+for _ in range(60):
+    try:
+        with socket.create_connection(('127.0.0.1',18086),timeout=.5):
+            break
+    except OSError:
+        time.sleep(.5)
+else:
+    raise SystemExit('container failed to open the panel-specified listener')
+PY
+container="$("${compose[@]}" ps -q xrayr)"
+docker inspect "$container" > "$work/container.json"
+python3 - "$work/container.json" <<'PY'
+import json,sys
+with open(sys.argv[1]) as f: container=json.load(f)[0]
+assert container['State']['Running']
+assert container['HostConfig']['ReadonlyRootfs']
+assert 'ALL' in container['HostConfig']['CapDrop']
+assert container['HostConfig']['NetworkMode']=='host'
+PY
+"${compose[@]}" stop --timeout 90
+[[ "$(docker inspect -f '{{.State.ExitCode}}' "$container")" == 0 ]]
+echo 'Docker: initialization, overwrite protection, local validation, volume permissions, read-only root, panel discovery and graceful shutdown passed.'

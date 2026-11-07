@@ -69,44 +69,60 @@ sudo journalctl -u XrayR -n 100 --no-pager
 
 ## Docker
 
-### 本地构建
+### 源码目录使用 Compose
 
-在源码仓库根目录运行：
+仓库根目录提供 [docker-compose.yml](https://github.com/Albert-Zhan/xrayR/blob/dev/docker-compose.yml)，只部署节点后端。安装 Docker Engine 与 Compose v2，在源码根目录执行：
+
+```bash
+mkdir -p node
+docker compose build
+docker compose run --rm xrayr init
+sudoedit node/config.yml
+```
+
+填写 `ApiHost`、`ApiKey`、`NodeID`，在面板中设置节点协议与端口。普通 TLS 节点还需把证书放到 `node/certs/<NodeID>/`。然后校验并启动：
+
+```bash
+docker compose run --rm xrayr --check
+docker compose up -d --no-build
+docker compose logs --tail 100 -f xrayr
+```
+
+`init` 只生成本地模板，已有配置不会被覆盖；`--check` 不连接面板。镜像入口已包含 `XrayR --config /etc/XrayR/config.yml`，无需重复写程序名。
+
+默认挂载源码旁的 `node/` 到容器 `/etc/XrayR`，必须提前创建该目录；缺失时直接报错，避免误用 Docker 自动创建的空目录。配置中的证书、DNS、路由和文件日志路径需位于该挂载目录下；临时文件可写入 `/tmp`。
+
+使用 Linux `host` 网络，不需要列出或映射面板动态下发的 TCP / UDP 端口。容器直接占用宿主机端口，需要检查防火墙和端口冲突。面板若在同一主机的 `panel-admin/compose.yml` 中运行，可使用其已发布的 `http://127.0.0.1:8080`；其他主机填写节点实际可达的面板地址。
+
+| 环境变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `XRAYR_IMAGE` | `xrayr:local` | 本地构建标签或已有发布镜像 |
+| `XRAYR_CONFIG_DIR` | `./node` | 宿主机配置与证书目录 |
+| `XRAYR_VERSION` / `XRAYR_COMMIT` / `XRAYR_BUILD_TIME` | `dev` / `unknown` / `unknown` | 本地构建时注入版本信息 |
+| `XRAYR_UID` / `XRAYR_GID` | `0` / `0` | 容器运行用户与组 |
+| `TZ` | `UTC` | 容器时区 |
+
+变量可在 shell 或根目录 `.env` 设置，`.env` 和 `node/` 已加入 Git 忽略。不要把节点密钥写进 Dockerfile 或构建参数。
+
+容器默认使用 root，保留低端口绑定与配置目录读写所需的 `NET_BIND_SERVICE`、`DAC_OVERRIDE`，其余 capability 全部移除。根文件系统只读，配置卷可写以支持证书续期；同时启用禁止提权、进程数量限制和日志轮转，停止等待 90 秒。切换到非 root UID/GID 前，应调整整个配置目录的所有者，使用高于 1023 的监听端口；证书优先使用 DNS 验证或外部签发，并检查实际运行权限。
+
+`panel-admin/compose.yml` 独立部署管理后台、MySQL 和 Redis；节点无需安装这两个数据服务，也无需与面板放在同一台机器。
+
+### 镜像构建与发行包
+
+Dockerfile 使用 BuildKit 的模块和编译缓存，先下载依赖再复制源码；构建上下文排除面板前端、开发工具、测试、GeoIP / GeoSite 和本地密钥。编译在构建主机执行 Go 交叉编译，CA 与时区数据也在本机阶段准备，多架构构建不需要 QEMU。
+
+单独构建镜像或构建其他目标：
 
 ```bash
 docker build --build-arg VERSION=dev -t xrayr:local .
+docker buildx build --platform linux/amd64,linux/arm64 \
+  --tag YOUR_REGISTRY/xrayr:YOUR_TAG --push .
 ```
 
-提前准备宿主机 `/etc/XrayR/config.yml` 和证书。配置中的 `/etc/XrayR/...` 是容器内路径，通过同名目录挂载访问。
+第二条命令需要先替换仓库与标签并配置推送权限。镜像不内置路由数据；使用 `geoip:` / `geosite:` 规则时，自行将与规则匹配的 `geoip.dat`、`geosite.dat` 放到挂载目录，程序会以主配置所在目录作为核心资源目录。
 
-首次部署且目录中没有配置时，也可直接通过容器生成模板，再编辑生成的文件：
-
-```bash
-docker run --rm -v /etc/XrayR:/etc/XrayR xrayr:local init
-```
-
-命令沿用镜像的 `--config /etc/XrayR/config.yml` 输出位置，不访问面板。协议由面板下发。已有配置时直接编辑，或用 `--output /etc/XrayR/node.yml` 另存；正常运行默认仍读取 `config.yml`。
-
-校验并启动：
-
-```bash
-docker run --rm --network host \
-  -v /etc/XrayR:/etc/XrayR xrayr:local --check
-docker run -d --name xrayr --restart unless-stopped --stop-timeout 90 \
-  --network host -v /etc/XrayR:/etc/XrayR xrayr:local
-docker logs --tail 100 -f xrayr
-```
-
-镜像入口已经包含 `XrayR --config /etc/XrayR/config.yml`，因此附加校验时只需要 `--check`。使用 Linux host 网络无需再配置 `-p`；容器与宿主机共享端口，监听冲突也会共享。
-
-也可在构建镜像后使用 [Compose 示例](../release/compose.yml)：
-
-```bash
-docker compose -f release/compose.yml config
-docker compose -f release/compose.yml up -d
-```
-
-该示例引用 `xrayr:local`，不自动构建。使用发布镜像时，将镜像名替换为实际存在的 `ghcr.io/albert-zhan/xrayr:<tag>`；私有镜像需要相应 GHCR 权限。容器默认以 root 运行，切换回 systemd 专用用户部署时要核对卷内文件所有者。
+发行包中的 [compose.yml](https://github.com/Albert-Zhan/xrayR/blob/dev/release/compose.yml) 是仅运行镜像的示例，默认挂载 `/etc/XrayR`，没有源码构建步骤。从源码查看该模板时位于 `release/compose.yml`。准备配置目录后，将 `XRAYR_IMAGE` 设为实际存在的 `ghcr.io/albert-zhan/xrayr:<tag>`，先 `docker compose -f compose.yml pull`，再校验和启动；私有镜像需先配置 GHCR 读取权限。当前源码的本地构建不会自动发布镜像。
 
 ### 数据与端口
 

@@ -1,8 +1,32 @@
+# Runtime-only example for release archives. Build or pull the image first.
 services:
   xrayr:
-    image: xrayr:local
+    image: ${XRAYR_IMAGE:-xrayr:local}
     restart: unless-stopped
     network_mode: host
     stop_grace_period: 90s
+    user: "${XRAYR_UID:-0}:${XRAYR_GID:-0}"
+    environment:
+      TZ: ${TZ:-UTC}
     volumes:
-      - /etc/XrayR:/etc/XrayR
+      - type: bind
+        source: ${XRAYR_CONFIG_DIR:-/etc/XrayR}
+        target: /etc/XrayR
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE, DAC_OVERRIDE]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 512
+    ulimits:
+      nofile:
+        soft: 1048576
+        hard: 1048576
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
