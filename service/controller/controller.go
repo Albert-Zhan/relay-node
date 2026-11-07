@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	log "github.com/sirupsen/logrus"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/inbound"
@@ -345,9 +347,33 @@ func (c *Controller) certMonitor() error {
 			return err
 		}
 		_, _, _, err = lego.RenewCert()
+		if err != nil {
+			return err
+		}
+	case "file":
+	default:
+		return nil
+	}
+	plans, err := c.prepareNode(c.nodeInfo, c.Tag)
+	if err != nil {
 		return err
 	}
+	if listenerSettingsChanged(c.plans, plans) {
+		return c.replaceNode(c.nodeInfo, c.userList)
+	}
 	return nil
+}
+
+func listenerSettingsChanged(old, next []handlerPlan) bool {
+	if len(old) != len(next) {
+		return true
+	}
+	for i := range next {
+		if !proto.Equal(old[i].in.ReceiverSettings, next[i].in.ReceiverSettings) {
+			return true
+		}
+	}
+	return false
 }
 
 func validateNode(node *api.NodeInfo, users *[]api.UserInfo) error {

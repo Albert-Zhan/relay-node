@@ -50,6 +50,9 @@ func (c *Config) Validate() error {
 			}
 		}
 		node.ControllerConfig = defaults
+		if (cfg.NodeType == "Shadowsocks" || cfg.NodeType == "Shadowsocks-Plugin") && defaults.DisableIVCheck {
+			return fmt.Errorf("node %d: DisableIVCheck is no longer supported by Xray-core", i)
+		}
 		if defaults.UpdatePeriodic <= 0 {
 			return fmt.Errorf("node %d: UpdatePeriodic must be positive", i)
 		}

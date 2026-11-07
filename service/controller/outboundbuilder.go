@@ -17,7 +17,9 @@ func OutboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.
 	outboundDetourConfig.Tag = tag
 
 	// SendThrough setting
-	outboundDetourConfig.SendThrough = &config.SendIP
+	if config.SendIP != "" {
+		outboundDetourConfig.SendThrough = &config.SendIP
+	}
 
 	// Freedom Protocol setting
 	var domainStrategy = "Asis"
@@ -31,9 +33,14 @@ func OutboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.
 	proxySetting := &conf.FreedomConfig{
 		DomainStrategy: domainStrategy,
 	}
+	if config.AllowPrivateIP {
+		proxySetting.FinalRules = []*conf.FreedomFinalRuleConfig{{Action: "allow"}}
+	}
 	// Used for Shadowsocks-Plugin
 	if nodeInfo.NodeType == "dokodemo-door" {
 		proxySetting.Redirect = fmt.Sprintf("127.0.0.1:%d", nodeInfo.Port-1)
+		loopback := conf.StringList{"127.0.0.1/32"}
+		proxySetting.FinalRules = []*conf.FreedomFinalRuleConfig{{Action: "allow", IP: &loopback}}
 	}
 	var setting json.RawMessage
 	setting, err := json.Marshal(proxySetting)

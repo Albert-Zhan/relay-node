@@ -3,10 +3,12 @@ package controller
 
 import (
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/sagernet/sing-shadowsocks/shadowaead_2022"
@@ -21,6 +23,19 @@ import (
 
 // InboundBuilder build Inbound config for different protocol
 func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.InboundHandlerConfig, error) {
+	if len(nodeInfo.Header) > 0 {
+		var header struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(nodeInfo.Header, &header); err != nil {
+			return nil, fmt.Errorf("invalid transport header: %w", err)
+		}
+		switch strings.ToLower(header.Type) {
+		case "", "none", "http":
+		default:
+			return nil, fmt.Errorf("legacy transport header removed by Xray-core; use none or http")
+		}
+	}
 	inboundDetourConfig := &conf.InboundDetourConfig{}
 	// Build Listen IP address
 	if nodeInfo.NodeType == "Shadowsocks-Plugin" {
@@ -41,7 +56,7 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 	// SniffingConfig
 	sniffingConfig := &conf.SniffingConfig{
 		Enabled:      true,
-		DestOverride: &conf.StringList{"http", "tls", "quic", "fakedns"},
+		DestOverride: conf.StringList{"http", "tls", "quic", "fakedns"},
 	}
 	if config.DisableSniffing {
 		sniffingConfig.Enabled = false
@@ -98,6 +113,15 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 	case "Shadowsocks", "Shadowsocks-Plugin":
 		protocol = "shadowsocks"
 		cipher := strings.ToLower(nodeInfo.CypherMethod)
+		if cipher == "2022-blake3-chacha20-poly1305" {
+			return nil, fmt.Errorf("Shadowsocks 2022 multi-user mode requires blake3-aes-128-gcm or blake3-aes-256-gcm")
+		}
+		if cipher == "none" || cipher == "plain" {
+			return nil, fmt.Errorf("unencrypted Shadowsocks cipher is no longer supported")
+		}
+		if config.DisableIVCheck {
+			return nil, fmt.Errorf("DisableIVCheck is no longer supported by Xray-core; remove this option")
+		}
 
 		proxySetting = &conf.ShadowsocksServerConfig{
 			Cipher:   cipher,
@@ -107,7 +131,11 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 		proxySetting, _ := proxySetting.(*conf.ShadowsocksServerConfig)
 		// shadowsocks must have a random password
 		// shadowsocks2022's password == user PSK, thus should a length of string >= 32 and base64 encoder
-		b := make([]byte, 32)
+		keyBytes := 32
+		if cipher == "2022-blake3-aes-128-gcm" {
+			keyBytes = 16
+		}
+		b := make([]byte, keyBytes)
 		rand.Read(b)
 		randPasswd := hex.EncodeToString(b)
 		if C.Contains(shadowaead_2022.List, cipher) {
@@ -119,10 +147,6 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 		}
 
 		proxySetting.NetworkList = &conf.NetworkList{"tcp", "udp"}
-		proxySetting.IVCheck = true
-		if config.DisableIVCheck {
-			proxySetting.IVCheck = false
-		}
 
 	case "dokodemo-door":
 		protocol = "dokodemo-door"
@@ -241,7 +265,22 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 		tlsSettings := &conf.TLSConfig{
 			RejectUnknownSNI: config.CertConfig.RejectUnknownSni,
 		}
-		tlsSettings.Certs = append(tlsSettings.Certs, &conf.TLSCertConfig{CertFile: certFile, KeyFile: keyFile, OcspStapling: 3600})
+		certificate, err := os.ReadFile(certFile)
+		if err != nil {
+			return nil, fmt.Errorf("read TLS certificate: %w", err)
+		}
+		key, err := os.ReadFile(keyFile)
+		if err != nil {
+			return nil, fmt.Errorf("read TLS key: %w", err)
+		}
+		if _, err := tls.X509KeyPair(certificate, key); err != nil {
+			return nil, fmt.Errorf("invalid TLS certificate/key pair: %w", err)
+		}
+		// The pinned core's background certificate/OCSP updater races with TLS
+		// handshakes. Keep each listener immutable; certMonitor owns rotation.
+		tlsSettings.Certs = append(tlsSettings.Certs, &conf.TLSCertConfig{
+			CertStr: strings.Split(string(certificate), "\n"), KeyStr: strings.Split(string(key), "\n"), OneTimeLoading: true,
+		})
 		streamSetting.TLSSettings = tlsSettings
 	}
 

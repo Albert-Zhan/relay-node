@@ -30,6 +30,7 @@ type mockState struct {
 	breakAfterPrepare atomic.Bool
 	broken            atomic.Bool
 	vision            atomic.Bool
+	overrides         atomic.Value
 	mu                sync.Mutex
 	reports           []api.UserTraffic
 }
@@ -38,6 +39,7 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 	t.Helper()
 	state := new(mockState)
 	state.port.Store(int32(port))
+	state.overrides.Store(map[string]any{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if state.broken.Load() {
@@ -47,6 +49,9 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 		switch r.URL.Path {
 		case "/api/v1/server/UniProxy/config":
 			payload := map[string]any{"server_port": state.port.Load(), "network": "tcp", "tls": 0, "routes": []any{}}
+			for key, value := range state.overrides.Load().(map[string]any) {
+				payload[key] = value
+			}
 			if state.vision.Load() {
 				payload["flow"] = "xtls-rprx-vision"
 			}
@@ -90,7 +95,7 @@ func availablePort(t *testing.T) int {
 func runtimeConfig(host string) *Config {
 	return &Config{NodesConfig: []*NodesConfig{{
 		PanelType: "NewV2board", ApiConfig: &api.Config{APIHost: host, NodeID: 1, NodeType: "Vless", Key: "test", DeviceLimit: 1},
-		ControllerConfig: &controller.Config{ListenIP: "127.0.0.1", SendIP: "0.0.0.0", UpdatePeriodic: 3600, DisableSniffing: true},
+		ControllerConfig: &controller.Config{AllowPrivateIP: true, ListenIP: "127.0.0.1", SendIP: "0.0.0.0", UpdatePeriodic: 3600, DisableSniffing: true},
 	}}}
 }
 
@@ -165,7 +170,7 @@ func TestRealVLESSCustomRoutePoliciesAndStats(t *testing.T) {
 	dir := t.TempDir()
 	cfg.OutboundConfigPath = filepath.Join(dir, "outbound.json")
 	cfg.RouteConfigPath = filepath.Join(dir, "route.json")
-	if err := os.WriteFile(cfg.OutboundConfigPath, []byte(`[{"tag":"custom","protocol":"freedom","settings":{}}]`), 0600); err != nil {
+	if err := os.WriteFile(cfg.OutboundConfigPath, []byte(`[{"tag":"custom","protocol":"freedom","settings":{"finalRules":[{"action":"allow","ip":["127.0.0.1/32"]}]}}]`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(cfg.RouteConfigPath, []byte(`{"rules":[{"type":"field","network":"tcp","outboundTag":"custom"}]}`), 0600); err != nil {
