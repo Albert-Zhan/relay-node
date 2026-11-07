@@ -132,7 +132,7 @@ def main():
             for transport in ['tcp','ws','grpc','httpupgrade','xhttp']:
                 cases.append((f'vless {transport} encryption vision','vless',{'transport':transport,'security':'none','flow':'xtls-rprx-vision','vless_encryption':True}))
             cases.append(('managed vmess tls','vmess',{'transport':'tcp','security':'tls'}))
-            config = ['Nodes:']
+            config = ['Log:', '  Level: debug', 'Nodes:']
             for name, kind, options in cases:
                 port = free_port()
                 managed = name == 'managed vmess tls'
@@ -300,16 +300,23 @@ def main():
                     entries=[item for item in entries if item.get('type') not in ['selector','urltest']]
                     expected_count={'mihomo':31,'singbox':17,'v2rayjson':8}[format]
                     if len(entries)!=expected_count:raise RuntimeError(f'{format} compatibility coverage changed: {len(entries)} != {expected_count}')
-                    for index,entry in enumerate(entries):
+                    # XHTTP uses several concurrent HTTP streams. Require repeated
+                    # fresh client processes so timing failures cannot hide behind
+                    # a single successful connection or a retry-on-failure.
+                    probes=[]
+                    for entry in entries:
+                        probes.extend([entry] * (5 if format=='mihomo' and entry.get('network')=='xhttp' else 1))
+                    for index,entry in enumerate(probes):
                         cfg=json.loads(json.dumps(native));item=json.loads(json.dumps(entry));socks=free_port()
                         name=item.get('name',item.get('tag',''))
                         vision=item.get('flow','').startswith('xtls-rprx-vision')
                         if format=='mihomo':
                             item['skip-cert-verify']=True # self-signed local test certificates only
-                            cfg.update({'mixed-port':socks,'proxies':[item],'proxy-groups':[{'name':'test-select','type':'select','proxies':[name]}],'rules':['MATCH,test-select']})
+                            cfg.update({'log-level':'debug','mixed-port':socks,'proxies':[item],'proxy-groups':[{'name':'test-select','type':'select','proxies':[name]}],'rules':['MATCH,test-select']})
                             command=[str(binary.resolve()),'-f',str(work/'native.json'),'-d',str(work)]
                         elif format=='singbox':
                             if item.get('tls',{}).get('enabled'): item['tls']['insecure']=True
+                            cfg['log']={'level':'debug'}
                             cfg['inbounds'][0]['listen_port']=socks
                             cfg['outbounds']=[item];cfg['route']={'final':name,'default_domain_resolver':'local'}
                             command=[str(binary.resolve()),'run','-c',str(work/'native.json')]
@@ -335,7 +342,10 @@ def main():
                                     print('SKIP sing-box live runtime: executor denies netlink sockets; native config checks run separately',flush=True)
                                     break
                                 raise
-                            socks_exchange(socks,vision)
+                            try:
+                                socks_exchange(socks,vision)
+                            except Exception as error:
+                                raise RuntimeError(f'native {format} {name} probe {index} failed') from error
                             print('PASS native subscription TCP/UDP',format,name,flush=True)
                         finally:
                             process.terminate();process.wait(timeout=5);processes.remove(process)
@@ -437,10 +447,11 @@ def main():
             print('PASS node pause and resume', flush=True)
         except Exception:
             # Never print configuration files or URL query strings with keys.
-            for log in logs:
+            diagnostic_logs=(([logs[0]] if logs else [])+logs[-3:])
+            for log in dict.fromkeys(diagnostic_logs):
                 log.flush(); log.seek(0)
                 text = log.read()
-                print(Path(log.name).name + ': ' + text[-5000:])
+                print(Path(log.name).name + ': ' + text[-12000:])
             print('Interop failed; process logs shown above; configuration files are not printed.')
             raise
         finally:
