@@ -18,7 +18,7 @@ VERSION=dev bash scripts/build.sh
 
 编辑 `config.yml` 后按[使用说明](usage.md)先校验再前台启动。私有仓库需要先配置自己的 GitHub 读取权限。
 
-SS2022 或 REALITY 使用相应 `--profile`，已有文件时指定新的 `--output`。没有 Go 源码目录也能使用初始化命令，模板已包含在二进制中。
+协议由面板自动识别，不需要选择模板。已有配置时指定新的 `--output`，可选后端参考使用 `--full`。没有 Go 源码目录也能初始化，模板已包含在二进制中。
 
 默认二进制包含全部 Lego DNS 服务商。只需要 `alidns`、`cloudflare`、`dnspod` 时可以构建较小的版本：
 
@@ -47,7 +47,7 @@ unzip XrayR-linux-64.zip -d xrayr-release
 
 ```bash
 sudo useradd --system --user-group --home-dir /etc/XrayR --shell /usr/sbin/nologin xrayr
-sudo install -d -m 0750 -o xrayr -g xrayr /etc/XrayR /etc/XrayR/cert
+sudo install -d -m 0750 -o xrayr -g xrayr /etc/XrayR /etc/XrayR/certs/1
 sudo install -m 0755 ./dist/XrayR /usr/local/bin/XrayR
 sudo install -m 0640 -o xrayr -g xrayr ./config.yml /etc/XrayR/config.yml
 ```
@@ -82,10 +82,10 @@ docker build --build-arg VERSION=dev -t xrayr:local .
 首次部署且目录中没有配置时，也可直接通过容器生成模板，再编辑生成的文件：
 
 ```bash
-docker run --rm -v /etc/XrayR:/etc/XrayR xrayr:local init --profile sspanel-tls
+docker run --rm -v /etc/XrayR:/etc/XrayR xrayr:local init
 ```
 
-命令沿用镜像的 `--config /etc/XrayR/config.yml` 输出位置，不访问面板。SS2022 / REALITY 可替换 profile。已有配置时直接编辑，或用 `--output /etc/XrayR/node.yml` 另存；正常运行默认仍读取 `config.yml`。
+命令沿用镜像的 `--config /etc/XrayR/config.yml` 输出位置，不访问面板。协议由面板下发。已有配置时直接编辑，或用 `--output /etc/XrayR/node.yml` 另存；正常运行默认仍读取 `config.yml`。
 
 校验并启动：
 
@@ -110,7 +110,7 @@ docker compose -f release/compose.yml up -d
 
 ### 数据与端口
 
-持久保存整个 `/etc/XrayR`，包括 `config.yml`、路由 / DNS 文件、证书及 `cert/accounts/`。文件型日志若配置在该目录也会保留。镜像不内置生产面板配置或生产证书。
+持久保存整个 `/etc/XrayR`，包括 `config.yml`、路由 / DNS 文件、`certs/<NodeID>/` 中的文件证书及 `cert/` 下的 ACME 账户和产物。文件型日志若配置在该目录也会保留。镜像不内置生产面板配置或生产证书。
 
 | 功能 | 需要的连通性 |
 | --- | --- |
@@ -126,7 +126,7 @@ docker compose -f release/compose.yml up -d
 ## 升级、回退与备份
 
 1. 记录当前 `XrayR version`，备份 `/etc/XrayR`、服务文件和旧二进制；容器记录当前镜像 tag / digest。
-2. 阅读新版本配置说明，用新二进制执行 `--check`。该检查不能代替真实面板和代理验证。
+2. 阅读[迁移说明](migration.md)，转换旧配置后用新二进制执行 `--check`。该检查不能代替真实面板和代理验证。
 3. 正常停止服务，等待连接收尾及最终流量上报后再替换二进制或镜像。
 4. 启动后核对日志、监听端口、代理转发和面板计量；失败时恢复旧二进制及其匹配配置。
 

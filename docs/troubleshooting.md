@@ -10,7 +10,7 @@
 XrayR -c /etc/XrayR/config.yml --check
 ```
 
-- `decode configuration`：核对 YAML 缩进、字段拼写，主配置不接受任意未知字段。
+- `decode configuration`：核对 YAML 缩进、字段拼写，主配置不接受任意未知字段。旧版包装字段需按[迁移说明](migration.md)转换。
 - 文件读取失败：用绝对路径，确认运行用户权限；Docker 中检查容器内路径。
 - 未知出站 / 路由构建失败：检查 JSON 格式和 tag，演示 WARP 配置需要配套出站。
 
@@ -21,7 +21,7 @@ XrayR -c /etc/XrayR/config.yml --check
 | 现象 | 检查项 |
 | --- | --- |
 | HTTP 401 / 403 | `ApiHost`、API 密钥、面板 WebAPI 开关、实际出口 IP 白名单、前置代理 Host 配置 |
-| HTTP 404 | `PanelType` 是否匹配面板；不要把订阅或后台页面地址填到 `ApiHost` |
+| HTTP 404 | 是否启用了 SSPanel master WebAPI；`ApiHost` 只填根地址 |
 | `invalid panel data` | 面板版本与返回 JSON 格式、用户资格和错误日志；原始响应正文不会写入普通诊断日志 |
 | `invalid JSON field type` | 数字、字符串、布尔字段类型是否与所用后端版本匹配 |
 | 面板显示离线但代理仍可用 | 查看节点同步请求、面板心跳机制；现代 SSPanel 不通过旧状态上传接口接收 CPU / 内存 |
@@ -35,16 +35,16 @@ sudo journalctl -u XrayR -n 100 --no-pager
 ss -lntup
 ```
 
-检查端口是否被旧进程、Docker、Nginx 或其他节点占用；`ListenIP` / `SendIP` 是否存在于机器上；绑定低端口时运行用户是否有权限。
+检查端口是否被旧进程、Docker、Nginx 或其他节点占用；`Backend.ListenIP` / `SendIP` 是否存在于机器上；绑定低端口时运行用户是否有权限。
 
-`Shadowsocks-Plugin` 兼容节点占用两个连续端口。面板更新失败会尝试恢复旧节点，底层端口冲突或删除操作持续失败时仍需解除原因。不要仅凭进程存活判断所有节点正在正常监听。
+传统 SS 多端口和 TUIC 本版暂缓，看到相应提示时不会建立该监听。旧 `h2/http` 需要同时迁移面板订阅和客户端。面板更新失败会尝试恢复旧节点，底层端口冲突或删除操作持续失败时仍需解除原因。不要仅凭进程存活判断所有节点正在正常监听。
 
 ## 客户端连接失败
 
 - 核对客户端连接域名 / 端口与 `offset_port_node`，有端口偏移时确认转发服务。
 - 核对 UUID / 密码、SS2022 服务器和用户密钥、WS 路径 / Host、gRPC 服务名、TLS 域名。
 - REALITY 核对公私钥是否成对、Short ID、serverName、flow 和目标可达性。
-- 访问私网失败时同时检查 `AllowPrivateIP`、自定义 routing 与出站 `finalRules`。
+- 访问私网失败时同时检查 `Backend.AllowPrivateIP`、自定义 routing 与出站 `finalRules`。
 - 开启 PROXY protocol 后，前置服务必须按对应协议发送信息；直接客户端流量可能无法握手。
 - 面板支持某协议不表示本后端已支持，旧 H2 / HTTP 等设置需核对固定核心。
 
@@ -52,11 +52,11 @@ ss -lntup
 
 检查证书和私钥路径、读取权限、PEM 格式、配对及有效期。自动签发核对域名解析、DNS 凭据和 ACME 验证端口；TLS-ALPN 续期要考虑已有 443 监听冲突。
 
-文件证书更新按 `UpdatePeriodic` 分钟检测。受控节点换证会重建监听并中断连接；自定义 TLS 入站应设置 `oneTimeLoading: true`，更新后重载主配置。服务目录中的 `cert/accounts` 是续期账户资料，迁移时要一起保留。
+默认文件证书位于配置旁 `certs/<NodeID>/`。文件证书更新按 `Backend.UpdatePeriodic` 分钟检测。受控节点换证会重建监听并中断连接；自定义 TLS 入站应设置 `oneTimeLoading: true`，更新后重载主配置。服务目录中的 `cert/accounts` 是续期账户资料，迁移时要一起保留。
 
 ## 限速或设备数不符合预期
 
-`SpeedLimit: 0` 表示不覆盖面板，不是清除面板限速。SSPanel 的本地速率还会用于节点共享速率。自动限速按实际采样时长计算，`WarnTimes: 0` 在首次超限时触发。
+本地不再提供 SpeedLimit / DeviceLimit 覆盖；检查面板实际返回的节点和用户限制。master 可能在面板侧筛选用户并省略字段，后端不会推测未返回的限制。自动限速按实际采样时长计算，`WarnTimes: 0` 在首次超限时触发。
 
 设备数实际按来源 IP 计算；NAT、IPv4/IPv6 和移动网络会影响结果。在线快照包含最近两分钟记录，连接断开后 Redis 租约也可能保留到过期。面板自身的 IP 限制与本地 / Redis 限制可能同时生效。
 
@@ -64,6 +64,6 @@ Redis 失败时，`FailClosed` 控制新连接准入；`LeaseLossPolicy` 控制�
 
 ## 流量上报与重载
 
-先确认 `DisableUploadTraffic` 未开启、面板接口支持该协议和节点，等待至少一个实际轮询周期。SSPanel 接收原始字节并自行应用倍率，不能在节点再乘一次。
+先确认 `Backend.DisableUploadTraffic` 未开启、面板接口支持该协议和节点，等待至少一个实际轮询周期。SSPanel 接收原始字节并自行应用倍率，不能在节点再乘一次。
 
 请求失败的内存队列会重试，模糊的投递结果可能重复入账。进程崩溃、强制结束或退出时面板持续不可用，未确认记录可能丢失。配置成功重载会中断连接；主配置中字段错误则拒绝切换。单独修改 DNS / 路由文件不会自动触发主配置重载。

@@ -1,27 +1,24 @@
-# XrayR
+# XrayR for SSPanel
 
-[![CI](https://github.com/Albert-Zhan/xrayR/actions/workflows/ci.yml/badge.svg)](https://github.com/Albert-Zhan/xrayR/actions/workflows/ci.yml)
 [English](README-en.md) · [文档目录](docs/README.md)
 
-基于 [XrayR-project/XrayR](https://github.com/XrayR-project/XrayR) 的独立维护版本，通过 Xray-core 对接面板和代理节点。一个进程可以管理多个节点，提供用户同步、流量上报、节点与用户限速、在线 IP 限制、规则拦截和证书管理。
+基于 Xray-core 的 SSPanel 节点后端。填写面板地址、WebAPI 密钥和节点 ID，程序从面板读取协议、监听端口、传输、用户与限速，并回报流量和在线 IP。
 
-本仓库的维护改动在 `dev` 分支验证。部署时应使用与所读文档相同的分支或发行版本；上游的一键脚本安装的是上游版本。
+本分支仅支持 SSPanel，按官方 `master` WebAPI 实现。这次重构使用新的配置格式，旧配置请按[迁移说明](docs/migration.md)调整。
 
-## 从哪里开始
-
-| 任务 | 文档 |
+| SSPanel 节点类型 | 本版支持情况 |
 | --- | --- |
-| 第一次运行、查看命令、更新配置 | [使用说明](docs/usage.md) |
-| 源码构建、发行包、systemd、Docker、升级与备份 | [部署说明](docs/deployment.md) |
-| 主配置、面板连接、节点、证书、限速、Redis | [配置参考](docs/configuration.md) |
-| SSPanel 后台与节点配置、WS / gRPC / REALITY / SS2022 | [SSPanel 对接](docs/sspanel.md) |
-| 节点离线、用户无法连接、证书和上报错误 | [故障排查](docs/troubleshooting.md) |
-| 开发环境、测试和发布流程 | [维护指南（源码仓库）](https://github.com/Albert-Zhan/xrayR/blob/dev/CONTRIBUTING.md) |
-| 漏洞扫描与已有匹配 | [安全检查说明](security/README.md) |
+| SS2022，`sort=1` | AES-128 / AES-256，多用户 TCP / UDP |
+| VMess，`sort=11` | TCP、WebSocket、gRPC、HTTPUpgrade；按面板选择 TLS |
+| Trojan，`sort=14` | TCP、WebSocket、gRPC，TLS |
+| 传统 SS，`sort=0` | 多端口支持暂缓，启动时明确报错 |
+| TUIC，`sort=2` | 暂缓，启动时明确报错 |
+
+旧 `h2/http` 传输会给出迁移提示并拒绝启动。VLESS / REALITY、XHTTP 是额外兼容能力，需要面板订阅端也支持，见[SSPanel 对接](docs/sspanel.md)。
 
 ## 快速运行
 
-安装 [go.mod 声明的 Go 工具链](https://github.com/Albert-Zhan/xrayR/blob/dev/go.mod)，从仓库根目录运行：
+使用 [go.mod](https://github.com/Albert-Zhan/xrayR/blob/dev/go.mod) 声明的工具链构建：
 
 ```bash
 git clone --branch dev https://github.com/Albert-Zhan/xrayR.git
@@ -30,41 +27,36 @@ bash scripts/build.sh
 ./dist/XrayR init
 ```
 
-编辑 `config.yml`，填写实际面板地址、API 密钥、节点 ID 和协议。TLS 节点还需准备证书配置；SSPanel 的监听端口和传输参数在面板的 `custom_config` 中填写。
+编辑生成的 `config.yml`，只需填写：
 
-默认只生成 SSPanel + TLS 的必要字段，监听 IP、超时、限速和 Redis 等高级项可省略。也可以按场景生成：
-
-```bash
-./dist/XrayR init --profile sspanel-ss2022 --output ss.yml
-./dist/XrayR init --profile sspanel-reality --output reality.yml
+```yaml
+ApiHost: https://panel.example.com
+ApiKey: CHANGE_ME
+NodeID: 1
 ```
 
-REALITY 配置会自动生成私钥和 Short ID，并显示供面板订阅使用的公钥。命令不会覆盖已有配置。完整参数保留在 [config.full.yml.example](release/config/config.full.yml.example)，初始化步骤见[使用说明](docs/usage.md#生成配置)。
+SSPanel 中配置节点协议、实际监听端口和传输。TLS 节点默认从配置文件旁的 `certs/<NodeID>/fullchain.pem` 与 `privkey.pem` 读取证书；SS2022 和普通非 TLS VMess 不需要这些文件。
 
 ```bash
-./dist/XrayR -c ./config.yml --check
-./dist/XrayR -c ./config.yml
+./dist/XrayR -c config.yml --check
+./dist/XrayR -c config.yml
 ```
 
-`--check` 只校验本地配置及已引用的核心配置文件，不访问面板、不申请受控节点证书、不打开节点监听端口。面板数据、受控节点的证书配对和端口可用性仍在启动时验证。
+`--check` 仅检查本地配置和基础核心设置，不访问面板。正常启动才校验面板下发的节点、用户、协议和证书。
 
-无需真实面板的本地调试见 [开发环境（源码仓库）](https://github.com/Albert-Zhan/xrayR/blob/dev/dev/README.md)。
+## 使用与维护
 
-## 支持范围
+| 文档 | 内容 |
+| --- | --- |
+| [部署说明](docs/deployment.md) | 源码、发行包、systemd、Docker、更新与回退 |
+| [配置参考](docs/configuration.md) | 三字段配置、多节点、可选 Backend、证书与相对路径 |
+| [SSPanel 对接](docs/sspanel.md) | WebAPI 开启方式、协议 JSON、支持边界 |
+| [使用说明](docs/usage.md) | 命令、重载、上报、连接与节点停用 |
+| [旧版迁移](docs/migration.md) | 新旧配置对应关系和升级顺序 |
+| [故障排查](docs/troubleshooting.md) | 接口、证书、监听和计量诊断 |
 
-- 面板适配器：`SSpanel`、`NewV2board` / `V2board`、`PMpanel`、`Proxypanel`、`V2RaySocks`、`GoV2Panel`、`BunPanel`。
-- 代理协议：VMess、VLESS、Trojan、Shadowsocks，包括 SS2022 AES-128/256 多用户模式；保留 `Shadowsocks-Plugin` 兼容路径。
-- 传输入口：TCP、WebSocket、gRPC、HTTPUpgrade、XHTTP / SplitHTTP；具体参数取决于适配器和固定核心。
-- 部署与持续构建重点：Linux amd64、arm64。发行工作流还列有其他交叉编译目标，详见实际发行产物。
+开发测试见[维护指南](https://github.com/Albert-Zhan/xrayR/blob/dev/CONTRIBUTING.md)和[本地模拟面板](https://github.com/Albert-Zhan/xrayR/blob/dev/dev/README.md)。[安全基线](security/README.md)记录已知依赖风险。
 
-面板提供某种协议或统计接口，并不表示本后端实现了全部对应功能。各适配器的上报差异见[配置参考](docs/configuration.md#面板适配器)。
+首次启动需要面板可访问；流量重试队列在内存中。配置重载和节点重建会中断连接。上线前应完成真实客户端转发与面板计量验证。
 
-## 运行前需要了解
-
-本地 `SpeedLimit: 0` / `DeviceLimit: 0` 表示不覆盖面板限制；最终有效限制为零时才表示不限。默认 Freedom 出站阻断私网、回环目标，确需访问内网时按[配置说明](docs/configuration.md#节点控制器)显式放行。
-
-配置重载和节点重建会中断已有连接。未确认流量保存在内存，崩溃可能丢失，模糊的 HTTP 投递结果也可能造成重复计费。证书更新、Redis 故障策略和计量边界详见[使用说明](docs/usage.md)。
-
-## 来源与许可证
-
-感谢 XrayR-project、Project X、V2Fly 及相关面板项目。项目采用 [Mozilla Public License 2.0](LICENSE)，保留原始来源和贡献记录。
+本项目使用 [MPL-2.0](LICENSE)。感谢 XrayR、Xray-core、SSPanel-UIM 及相关依赖的维护者。
