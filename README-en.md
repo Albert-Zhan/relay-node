@@ -22,6 +22,8 @@ The official Xray Dispatcher handles routing and statistics. An outbound manager
 
 Node bandwidth is shared across its users; user bandwidth is shared across that user's upload and download connections. Rates in configuration are Mbps, with zero meaning unlimited. Active token buckets receive user limit updates.
 
+Automatic speed limits use the actual elapsed time between counter samples, including early collections during updates and delayed polls. A per-sample user index avoids repeated full-list scans and excludes obsolete account records.
+
 Valid empty user arrays revoke all users. Invalid JSON, missing or null arrays remain errors. Failed responses do not commit ETags. Invalid rules return errors instead of terminating the process.
 
 Reload prepares the new configuration before closing the old instance. Activation failures restore cached node state without fetching panel data. A successful reload rebuilds the instance and interrupts existing connections.

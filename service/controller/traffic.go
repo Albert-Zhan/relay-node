@@ -12,9 +12,18 @@ import (
 // collectTraffic drains counters atomically into an in-memory pending queue.
 // New bytes go to the next interval while an HTTP report is in flight.
 func (c *Controller) collectTraffic() {
-	current := make(map[string]bool)
+	c.collectTrafficAt(time.Now())
+}
+
+func (c *Controller) collectTrafficAt(now time.Time) {
+	elapsed := time.Duration(0)
+	if !c.trafficSample.IsZero() {
+		elapsed = now.Sub(c.trafficSample)
+	}
+	c.trafficSample = now
+	current := make(map[string]api.UserInfo, len(*c.userList))
 	for _, user := range *c.userList {
-		current[c.buildUserTag(&user)] = true
+		current[c.buildUserTag(&user)] = user
 	}
 	for tag, user := range c.trafficUsers {
 		var up, down int64
@@ -24,8 +33,11 @@ func (c *Controller) collectTraffic() {
 		if counter := c.stm.GetCounter("user>>>" + tag + ">>>traffic>>>downlink"); counter != nil {
 			down = counter.Set(0)
 		}
-		c.updateAutoLimit(user, up, down)
-		if !current[tag] && c.dispatcher != nil {
+		actual, exists := current[tag]
+		if exists && actual == user {
+			c.updateAutoLimit(user, up, down, elapsed, now)
+		}
+		if !exists && c.dispatcher != nil {
 			inbound, _, _ := strings.Cut(tag, "|")
 			if !c.dispatcher.Limiter.HasActiveUser(inbound, tag) {
 				c.stm.UnregisterCounter("user>>>" + tag + ">>>traffic>>>uplink")
@@ -91,25 +103,13 @@ func (c *Controller) Identity() string {
 	return c.clientInfo.APIHost + "|" + c.clientInfo.NodeType + "|" + fmt.Sprint(c.clientInfo.NodeID)
 }
 
-func (c *Controller) updateAutoLimit(user api.UserInfo, up, down int64) {
+func (c *Controller) updateAutoLimit(user api.UserInfo, up, down int64, elapsed time.Duration, now time.Time) {
 	cfg := c.config.AutoSpeedLimitConfig
 	if cfg == nil || cfg.Limit <= 0 {
 		return
 	}
-	// Removed users may still have bytes to report, but must not be restored by
-	// the automatic speed limiter.
-	current := false
-	for _, u := range *c.userList {
-		if u == user {
-			current = true
-			break
-		}
-	}
-	if !current {
-		return
-	}
 	if limit, ok := c.limitedUsers[user]; ok {
-		if time.Now().Unix() >= limit.end {
+		if now.Unix() >= limit.end {
 			one := []api.UserInfo{user}
 			if c.UpdateInboundLimiter(c.Tag, &one) == nil {
 				delete(c.limitedUsers, user)
@@ -117,8 +117,14 @@ func (c *Controller) updateAutoLimit(user api.UserInfo, up, down int64) {
 		}
 		return
 	}
-	threshold := int64(cfg.Limit) * 1000000 * int64(c.config.UpdatePeriodic) / 8
-	if up <= threshold && down <= threshold {
+	if elapsed <= 0 {
+		return
+	}
+	// Counter drains can happen early during updates or late after slow I/O.
+	// Use the actual sampling window; float arithmetic also avoids overflow of
+	// the old limit * configured-period integer multiplication.
+	threshold := float64(cfg.Limit) * 1000000 * elapsed.Seconds() / 8
+	if float64(up) <= threshold && float64(down) <= threshold {
 		delete(c.warnedUsers, user)
 		return
 	}
@@ -130,7 +136,7 @@ func (c *Controller) updateAutoLimit(user api.UserInfo, up, down int64) {
 	limited.SpeedLimit = uint64(cfg.LimitSpeed) * 1000000 / 8
 	one := []api.UserInfo{limited}
 	if c.UpdateInboundLimiter(c.Tag, &one) == nil {
-		c.limitedUsers[user] = LimitInfo{end: time.Now().Unix() + int64(cfg.LimitDuration)*60,
+		c.limitedUsers[user] = LimitInfo{end: now.Unix() + int64(cfg.LimitDuration)*60,
 			currentSpeedLimit: cfg.LimitSpeed, originSpeedLimit: user.SpeedLimit}
 		delete(c.warnedUsers, user)
 	}

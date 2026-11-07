@@ -46,6 +46,7 @@ type Controller struct {
 	limitedUsers  map[api.UserInfo]LimitInfo
 	warnedUsers   map[api.UserInfo]int
 	trafficUsers  map[string]api.UserInfo
+	trafficSample time.Time
 	pending       map[int]api.UserTraffic
 	pendingDetect map[api.DetectResult]bool
 	panelType     string
@@ -171,6 +172,7 @@ func (c *Controller) Start() error {
 		return err
 	}
 	c.running = true
+	c.trafficSample = time.Now()
 	c.wg.Add(1)
 	go c.run()
 	return nil
