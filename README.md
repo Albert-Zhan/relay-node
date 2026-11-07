@@ -9,7 +9,7 @@
 
 ## 构建与运行
 
-Go 版本及工具链以 [go.mod](go.mod) 为准。开发验证优先覆盖 Linux amd64、arm64。
+Go 版本及工具链以 [go.mod](go.mod) 为准，目前使用 Go 1.27.3 与 Xray-core v26.10.31。核心通过该发行版的提交 `a4a3dff5b20c` 固定到 Go 伪版本，避免 `@latest` 选到旧的 v1 标签。Docker 和 CI 使用相同工具链；开发验证优先覆盖 Linux amd64、arm64。
 
 ```bash
 git clone https://github.com/Albert-Zhan/xrayR.git
@@ -82,7 +82,7 @@ XRAYR_RACE=0 bash scripts/test.sh
 go test -timeout 3m ./...
 ```
 
-race 检查保留数据竞争检测；固定的 Xray-core VLESS/Vision 处理器使用 TLS 内部结构的 `unsafe` 访问，测试脚本仅对这两个上游处理器关闭 `checkptr` 插桩，本仓库代码保持正常指针检查。
+race 检查使用正常的指针检查；新版核心已不需要旧 VLESS/Vision 处理器的 `checkptr` 豁免。
 
 默认测试使用本地 HTTP、TCP 和内存 Redis，包括用户空列表、ETag、无效规则、请求取消、流量重试、并发设备准入、真实代理链路及重载回退。无需真实面板、DNS 云凭据或 ACME 证书服务。
 
@@ -114,3 +114,23 @@ docker run -d --name xrayr --restart unless-stopped \
 ## 上游与许可
 
 保留上游来源及贡献记录。感谢 XrayR-project、Project X、V2Fly 及相关面板项目。许可证见 [LICENSE](LICENSE)，协议为 Mozilla Public License 2.0。
+
+## 核心与依赖升级说明
+
+- Xray-core v26.10.31 默认关闭 MPTCP；本模块还通过 `godebug multipathtcp=0` 关闭标准库监听的默认 MPTCP，覆盖 ACME 临时监听等路径；宿主机内核仍需由部署方维护更新。直接运行 `go get ...@latest` 不能代替核对上游发行提交。
+- Freedom 出站默认阻断私网/回环目标。确有内网代理需求时，在节点 `ControllerConfig` 中显式设置 `AllowPrivateIP: true`。自定义出站遵循其自身的 `finalRules`；Shadowsocks-Plugin 内部转发仅放行所需回环地址。
+- Shadowsocks 不再支持 `none` / `plain`。Shadowsocks 2022 多用户模式只支持 AES-128/256；`DisableIVCheck: true` 和已移除的 SRTP、TLS、UTP、微信、WireGuard 传输伪装头会返回错误，需修改旧配置后再启动。
+- Lego 更新到 v4.35.2，继续使用 v4 API 和本仓库证书存储。Lego v5 的接口、账户和私钥格式迁移作为独立工作处理。
+- 受控节点的 TLS 证书采用经过配对校验的不可变快照，避开固定核心的后台证书/OCSP 刷新竞态。控制器按原证书检查周期（`UpdatePeriodic` 分钟）续期并检测文件变更；变化时重建节点应用新证书，会中断原连接。目前不启用该核心的后台 OCSP 更新。自定义 TLS 入站需自行设置 `oneTimeLoading: true` 并在换证后重载配置。
+- Go、核心、加密/传输和面板依赖的更新应分别评估。运行默认测试、race 和真实本地代理回归后，再执行目标平台构建；普通测试通过不代表已验证所有面板与云 DNS 服务商。
+
+默认构建包含全部 Lego DNS 服务商。需要减小体积和依赖范围时，可构建精简版本：
+
+```bash
+GOFLAGS=-tags=dns_light bash scripts/build.sh dist/XrayR-light
+go test -tags=dns_light -timeout 3m ./...
+```
+
+`dns_light` 仅支持 `alidns`、`cloudflare`、`dnspod`；HTTP / TLS 证书验证方式仍可使用。其他 DNS 服务商需要默认完整构建。证书路径、凭据配置方式不变。
+
+CI 对实际构建的二进制执行固定版本的 `govulncheck`，新增公告、模块或版本匹配会失败；已有匹配通过显式基线跟踪，扫描记录保存在工作流产物中。基线不表示所有匹配均可利用或已经修复，详见 [漏洞检查与基线](security/README.md)。

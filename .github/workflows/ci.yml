@@ -19,8 +19,27 @@ jobs:
         with:
           go-version-file: go.mod
       - run: bash scripts/test.sh
+      - run: python3 scripts/test_vulnerability_baseline.py
+      - run: bash scripts/security.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: vulnerability-report
+          path: dist/security/govulncheck.json
+          if-no-files-found: ignore
+  light:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: go test -tags=dns_light -timeout 3m ./...
+      - run: bash scripts/build.sh dist/XrayR-light
+        env:
+          GOFLAGS: -tags=dns_light
   build:
-    needs: verify
+    needs: [verify, light]
     runs-on: ubuntu-24.04
     strategy:
       matrix:
