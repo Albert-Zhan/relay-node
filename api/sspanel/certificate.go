@@ -2,7 +2,6 @@ package sspanel
 
 import (
 	"bytes"
-	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -33,10 +32,7 @@ func (c *APIClient) certificateRequest(method, path string, body any, out any) e
 			return errors.New("invalid managed node request")
 		}
 	}
-	ctx := c.certificateContext
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	ctx := c.requestContext()
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(data))
 	if err != nil {
 		return errors.New("invalid managed node request")

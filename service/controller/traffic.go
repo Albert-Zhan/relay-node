@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -57,9 +58,13 @@ func (c *Controller) collectTrafficAt(now time.Time) {
 	}
 }
 
-func (c *Controller) flushTraffic() error {
+func (c *Controller) flushTraffic() error { return c.flushTrafficContext(context.Background()) }
+func (c *Controller) flushTrafficContext(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	client := c.requestClient(ctx)
 	if c.trafficQueue != nil {
-		return c.flushDurableTraffic()
+		return c.flushDurableTraffic(ctx, client)
 	}
 	if len(c.pending) == 0 {
 		return nil
@@ -71,6 +76,9 @@ func (c *Controller) flushTraffic() error {
 	const maxRows = 500
 	const maxBytes int64 = 1 << 40
 	for len(c.pending) > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		rows := c.pendingTraffic()
 		batch := make([]api.UserTraffic, 0, maxRows)
 		var up, down int64
@@ -87,7 +95,7 @@ func (c *Controller) flushTraffic() error {
 				break
 			}
 		}
-		if err := c.apiClient.ReportUserTraffic(&batch); err != nil {
+		if err := sendWithoutStateLock(c, func() error { return client.ReportUserTraffic(&batch) }); err != nil {
 			return err
 		}
 		for _, row := range batch {

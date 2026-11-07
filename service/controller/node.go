@@ -16,13 +16,26 @@ type handlerPlan struct {
 }
 
 func (c *Controller) prepareNode(node *api.NodeInfo, tag string) ([]handlerPlan, error) {
-	config, certificate, err := c.certificateConfig(node)
+	return c.prepareNodeMode(node, tag, false)
+}
+func (c *Controller) prepareNodeLocked(node *api.NodeInfo, tag string) ([]handlerPlan, error) {
+	return c.prepareNodeMode(node, tag, true)
+}
+func (c *Controller) prepareNodeMode(node *api.NodeInfo, tag string, locked bool) ([]handlerPlan, error) {
+	config, certificate, err := c.certificateConfig(node, locked)
 	if err != nil {
 		return nil, err
 	}
 	var plans []handlerPlan
 	build := func(info *api.NodeInfo, name string) error {
-		in, err := InboundBuilder(config, info, name)
+		buildInbound := func() (*core.InboundHandlerConfig, error) { return InboundBuilder(config, info, name) }
+		var in *core.InboundHandlerConfig
+		var err error
+		if locked {
+			in, err = withoutStateLock(c, buildInbound)
+		} else {
+			in, err = buildInbound()
+		}
 		if err != nil {
 			return err
 		}
@@ -104,7 +117,6 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 			break
 		}
 	}
-	c.flushCertificateStatus()
 	return nil
 }
 
@@ -145,7 +157,7 @@ func (c *Controller) restoreNode() error {
 }
 
 func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) error {
-	plans, err := c.prepareNode(node, fmt.Sprintf("%s_%s_%d", node.NodeType, c.config.ListenIP, node.Port))
+	plans, err := c.prepareNodeLocked(node, fmt.Sprintf("%s_%s_%d", node.NodeType, c.config.ListenIP, node.Port))
 	if err != nil {
 		return err
 	}
@@ -347,7 +359,7 @@ func (c *Controller) suspendNode() error {
 }
 
 func (c *Controller) resumeNode(node *api.NodeInfo, users *[]api.UserInfo) error {
-	plans, err := c.prepareNode(node, fmt.Sprintf("%s_%s_%d", node.NodeType, c.config.ListenIP, node.Port))
+	plans, err := c.prepareNodeLocked(node, fmt.Sprintf("%s_%s_%d", node.NodeType, c.config.ListenIP, node.Port))
 	if err != nil {
 		return err
 	}

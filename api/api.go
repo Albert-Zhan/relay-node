@@ -7,6 +7,9 @@ import "context"
 // ContextClient lets controllers cancel in-flight requests on shutdown.
 type ContextClient interface{ SetContext(context.Context) }
 
+// ContextView creates a request-scoped view without changing other workers.
+type ContextView interface{ WithContext(context.Context) API }
+
 // CacheInvalidator retries fetched state when applying it to the core failed.
 type CacheInvalidator interface{ InvalidateCache() }
 

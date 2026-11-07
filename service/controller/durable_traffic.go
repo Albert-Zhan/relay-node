@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -53,7 +54,7 @@ func (c *Controller) stagePendingTraffic() error {
 	}
 	return nil
 }
-func (c *Controller) flushDurableTraffic() error {
+func (c *Controller) flushDurableTraffic(ctx context.Context, transport api.API) error {
 	if c.config.DisableUploadTraffic {
 		if err := c.trafficQueue.Purge(c.Identity()); err != nil {
 			c.storageError = "traffic_queue_write_failed"
@@ -70,6 +71,9 @@ func (c *Controller) flushDurableTraffic() error {
 	}
 	sent := 0
 	for range 20 {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(stageErr, err)
+		}
 		batch, err := c.trafficQueue.Peek(c.Identity())
 		if err != nil {
 			c.storageError = "traffic_queue_read_failed"
@@ -79,13 +83,13 @@ func (c *Controller) flushDurableTraffic() error {
 			break
 		}
 		if batch.Mode == "v1" {
-			client, ok := c.apiClient.(api.ManagedTrafficClient)
+			client, ok := transport.(api.ManagedTrafficClient)
 			if !ok {
 				return errors.New("managed traffic transport unavailable")
 			}
-			err = client.ReportTrafficBatch(batch.ID, batch.Rows)
+			err = sendWithoutStateLock(c, func() error { return client.ReportTrafficBatch(batch.ID, batch.Rows) })
 		} else {
-			err = c.apiClient.ReportUserTraffic(&batch.Rows)
+			err = sendWithoutStateLock(c, func() error { return transport.ReportUserTraffic(&batch.Rows) })
 		}
 		if err != nil {
 			return errors.Join(stageErr, err)

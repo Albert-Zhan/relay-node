@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/XrayR-project/XrayR/api"
@@ -19,6 +20,7 @@ import (
 // APIClient create a api client to the panel.
 type APIClient struct {
 	certificateContext context.Context
+	state              *clientState
 	initErr            error
 	client             *resty.Client
 	APIHost            string
@@ -26,6 +28,11 @@ type APIClient struct {
 	Key                string
 	LocalRuleList      []api.DetectRule
 	eTags              map[string]string
+}
+
+type clientState struct {
+	mu  sync.RWMutex
+	ctx context.Context
 }
 
 // New create api instance
@@ -49,6 +56,7 @@ func New(apiConfig *api.Config) *APIClient {
 
 	return &APIClient{
 		initErr:       localRuleErr,
+		state:         &clientState{},
 		client:        client,
 		NodeID:        apiConfig.NodeID,
 		Key:           apiConfig.Key,
@@ -96,9 +104,9 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 		return nil, c.initErr
 	}
 	path := fmt.Sprintf("/mod_mu/nodes/%d/info", c.NodeID)
-	res, err := c.client.R().
+	res, err := c.request().
 		SetResult(&Response{}).
-		SetHeader("If-None-Match", c.eTags["node"]).
+		SetHeader("If-None-Match", c.etag("node")).
 		ForceContentType("application/json").
 		Get(path)
 	// Etag identifier for a specific version of a resource. StatusCode = 304 means no changed
@@ -111,7 +119,7 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 
 	defer func() {
 		if err == nil {
-			c.eTags["node"] = res.Header().Get("ETag")
+			c.setETag("node", res.Header().Get("ETag"))
 		}
 	}()
 
@@ -141,9 +149,9 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 		return nil, c.initErr
 	}
 	path := "/mod_mu/users"
-	res, err := c.client.R().
+	res, err := c.request().
 		SetQueryParam("node_id", strconv.Itoa(c.NodeID)).
-		SetHeader("If-None-Match", c.eTags["users"]).
+		SetHeader("If-None-Match", c.etag("users")).
 		SetResult(&Response{}).
 		ForceContentType("application/json").
 		Get(path)
@@ -157,7 +165,7 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 
 	defer func() {
 		if err == nil {
-			c.eTags["users"] = res.Header().Get("ETag")
+			c.setETag("users", res.Header().Get("ETag"))
 		}
 	}()
 
@@ -189,7 +197,7 @@ func (c *APIClient) ReportNodeOnlineUsers(onlineUserList *[]api.OnlineUser) (err
 
 	postData := &PostData{Data: data}
 	path := "/mod_mu/users/aliveip"
-	res, err := c.client.R().
+	res, err := c.request().
 		SetQueryParam("node_id", strconv.Itoa(c.NodeID)).
 		SetBody(postData).
 		SetResult(&Response{}).
@@ -217,7 +225,7 @@ func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) (err error
 	}
 	postData := &PostData{Data: data}
 	path := "/mod_mu/users/traffic"
-	res, err := c.client.R().
+	res, err := c.request().
 		SetQueryParam("node_id", strconv.Itoa(c.NodeID)).
 		SetBody(postData).
 		SetResult(&Response{}).
@@ -239,9 +247,9 @@ func (c *APIClient) GetNodeRule() (result *[]api.DetectRule, err error) {
 	}
 	ruleList := append([]api.DetectRule{}, c.LocalRuleList...)
 	path := "/mod_mu/func/detect_rules"
-	res, err := c.client.R().
+	res, err := c.request().
 		SetResult(&Response{}).
-		SetHeader("If-None-Match", c.eTags["rules"]).
+		SetHeader("If-None-Match", c.etag("rules")).
 		SetQueryParam("node_id", strconv.Itoa(c.NodeID)).
 		SetQueryParam("audit_version", "1").
 		ForceContentType("application/json").
@@ -257,7 +265,7 @@ func (c *APIClient) GetNodeRule() (result *[]api.DetectRule, err error) {
 
 	defer func() {
 		if err == nil {
-			c.eTags["rules"] = res.Header().Get("ETag")
+			c.setETag("rules", res.Header().Get("ETag"))
 		}
 	}()
 
@@ -319,7 +327,7 @@ func (c *APIClient) ReportIllegal(detectResultList *[]api.DetectResult) (err err
 	}
 	postData := &PostData{Data: data}
 	path := "/mod_mu/users/detectlog"
-	res, err := c.client.R().
+	res, err := c.request().
 		SetQueryParam("node_id", strconv.Itoa(c.NodeID)).
 		SetBody(postData).
 		SetResult(&Response{}).
@@ -346,8 +354,40 @@ func (c *APIClient) ParseUserListResponse(response *[]UserResponse) (*[]api.User
 }
 
 func (c *APIClient) SetContext(ctx context.Context) {
-	c.certificateContext = ctx
-	c.client.OnBeforeRequest(func(_ *resty.Client, req *resty.Request) error { req.SetContext(ctx); return nil })
+	c.state.mu.Lock()
+	defer c.state.mu.Unlock()
+	c.state.ctx = ctx
+}
+func (c *APIClient) requestContext() context.Context {
+	if c.certificateContext != nil {
+		return c.certificateContext
+	}
+	c.state.mu.RLock()
+	defer c.state.mu.RUnlock()
+	if c.state.ctx != nil {
+		return c.state.ctx
+	}
+	return context.Background()
+}
+func (c *APIClient) request() *resty.Request { return c.client.R().SetContext(c.requestContext()) }
+func (c *APIClient) WithContext(ctx context.Context) api.API {
+	copy := *c
+	copy.certificateContext = ctx
+	return &copy
 }
 
-func (c *APIClient) InvalidateCache() { c.eTags = make(map[string]string) }
+func (c *APIClient) InvalidateCache() {
+	c.state.mu.Lock()
+	defer c.state.mu.Unlock()
+	clear(c.eTags)
+}
+func (c *APIClient) etag(key string) string {
+	c.state.mu.RLock()
+	defer c.state.mu.RUnlock()
+	return c.eTags[key]
+}
+func (c *APIClient) setETag(key, value string) {
+	c.state.mu.Lock()
+	defer c.state.mu.Unlock()
+	c.eTags[key] = value
+}

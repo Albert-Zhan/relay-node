@@ -1,0 +1,108 @@
+package controller
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/XrayR-project/XrayR/api"
+	"github.com/XrayR-project/XrayR/common/trafficqueue"
+	log "github.com/sirupsen/logrus"
+)
+
+type syncingAPI struct {
+	*fakeAPI
+	node  *api.NodeInfo
+	users *[]api.UserInfo
+}
+
+func (f *syncingAPI) GetNodeInfo() (*api.NodeInfo, error)   { return f.node, nil }
+func (f *syncingAPI) GetUserList() (*[]api.UserInfo, error) { return f.users, nil }
+func (*syncingAPI) FetchedUsersRevision() string            { return "desired-users" }
+
+func TestSlowReportDoesNotBlockUserSyncOrAuditPersistence(t *testing.T) {
+	c, _ := recoveryController(t)
+	c.logger = log.NewEntry(log.New())
+	c.config.DisableGetRule = true
+	c.prepared = true
+	q, err := trafficqueue.Open(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	c.SetTrafficQueue(q)
+	c.nodeInfo.TrafficVersion = 1
+	users := []api.UserInfo{}
+	syncAPI := &syncingAPI{fakeAPI: &fakeAPI{}, node: c.nodeInfo, users: &users}
+	entered, release := make(chan struct{}), make(chan struct{})
+	c.apiClient = &managedSyncAPI{syncingAPI: syncAPI, batch: func(string, []api.UserTraffic) error {
+		close(entered)
+		<-release
+		return errors.New("ambiguous response")
+	}}
+	c.pending[1] = api.UserTraffic{UID: 1, Upload: 100}
+	done := make(chan error, 1)
+	go func() { done <- c.flushTraffic() }()
+	<-entered
+	synced := make(chan error, 1)
+	go func() {
+		if err := c.nodeInfoMonitor(); err != nil {
+			synced <- err
+			return
+		}
+		c.mu.Lock()
+		c.pendingDetect = map[api.DetectResult]bool{{EventID: "12345678-1234-4321-8123-123456789abc", UID: 1, RuleID: 1, Count: 1, Action: "block", Destination: "tcp:example.com:443", FirstSeen: time.Now().Unix(), LastSeen: time.Now().Unix()}: true}
+		err := c.persistAudit()
+		c.mu.Unlock()
+		synced <- err
+	}()
+	select {
+	case err := <-synced:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(time.Second):
+		t.Error("slow report blocked configuration or persistence")
+	}
+	close(release)
+	if err := <-done; err == nil {
+		t.Fatal("ambiguous report must remain queued")
+	}
+	if len(*c.userList) != 0 {
+		t.Fatal("user removal not applied while reporting")
+	}
+	stats, err := q.Stats(c.Identity())
+	if err != nil || stats.Batches != 1 {
+		t.Fatal("unacknowledged traffic lost", stats, err)
+	}
+}
+
+type managedSyncAPI struct {
+	*syncingAPI
+	batch func(string, []api.UserTraffic) error
+}
+
+func (f *managedSyncAPI) ReportTrafficBatch(id string, rows []api.UserTraffic) error {
+	return f.batch(id, rows)
+}
+
+func TestExpiredReportBudgetKeepsDurableBatch(t *testing.T) {
+	c, _, _ := trafficController(t)
+	q, err := trafficqueue.Open(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	c.SetTrafficQueue(q)
+	c.pending[1] = api.UserTraffic{UID: 1, Upload: 123}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err = c.flushTrafficContext(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	stats, err := q.Stats(c.Identity())
+	if err != nil || stats.Bytes != 123 {
+		t.Fatal("expired request lost staged traffic", stats, err)
+	}
+}

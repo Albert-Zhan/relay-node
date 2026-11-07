@@ -27,8 +27,8 @@ type LimitInfo struct {
 	originSpeedLimit  uint64
 }
 
-// Controller serializes node updates, reports and certificate renewal in one
-// cancellable worker. mu also protects snapshots taken by reload and shutdown.
+// Controller owns independent configuration, reporting and audit persistence
+// workers. mu protects state; panel requests release it while in flight.
 type Controller struct {
 	auditError               string
 	auditStorageError        string
@@ -149,9 +149,6 @@ func (c *Controller) Prepare() error {
 	if err := c.validateUsers(users, node); err != nil {
 		return err
 	}
-	if c.prepared && !c.suspended {
-		c.appliedConfigRevision = c.nodeInfo.ConfigRevision
-	}
 	if !c.config.DisableGetRule {
 		rules, err := c.apiClient.GetNodeRule()
 		if err != nil {
@@ -205,8 +202,10 @@ func (c *Controller) Start() error {
 		c.appliedRulesRevision = revision
 	}
 	c.trafficSample = time.Now()
-	c.wg.Add(1)
+	c.wg.Add(3)
 	go c.run()
+	go c.runReports()
+	go c.runAudit()
 	return nil
 }
 
@@ -214,49 +213,23 @@ func (c *Controller) run() {
 	defer c.wg.Done()
 	ticker := time.NewTicker(time.Duration(c.config.UpdatePeriodic) * time.Second)
 	defer ticker.Stop()
-	auditTicker := time.NewTicker(min(5*time.Second, time.Duration(c.config.UpdatePeriodic)*time.Second))
-	defer auditTicker.Stop()
 	lastCert := time.Now()
-	c.reportRuntime()
 	for {
 		select {
 		case <-c.ctx.Done():
 			return
-		case <-auditTicker.C:
+		case <-ticker.C:
+			err := c.nodeInfoMonitor()
 			c.mu.Lock()
-			err := c.persistAuditMode(false)
+			c.syncError = ""
+			if err != nil {
+				c.syncError = "configuration_sync_failed"
+			}
 			c.mu.Unlock()
 			if err != nil {
-				c.logger.Warn("Audit persistence failed; buffered events retained")
+				c.logger.WithError(err).Warn("Configuration sync failed; will retry")
 			}
-		case <-ticker.C:
-			for i, execute := range []func() error{c.nodeInfoMonitor, c.userInfoMonitor} {
-				if c.ctx.Err() != nil {
-					return
-				}
-				err := execute()
-				c.mu.Lock()
-				if i == 0 {
-					c.syncError = ""
-					if err != nil {
-						c.syncError = "configuration_sync_failed"
-					}
-				} else {
-					c.trafficError = ""
-					if err != nil {
-						c.trafficError = "report_failed"
-					}
-				}
-				c.mu.Unlock()
-				if err != nil {
-					c.logger.WithError(err).Warn("Periodic update failed; will retry")
-				}
-			}
-			c.reportRuntime()
-			if time.Since(lastCert) >= time.Duration(c.config.UpdatePeriodic)*time.Minute {
-				if c.ctx.Err() != nil {
-					return
-				}
+			if c.ctx.Err() == nil && time.Since(lastCert) >= time.Duration(c.config.UpdatePeriodic)*time.Minute {
 				if err := c.certMonitor(); err != nil {
 					c.logger.WithError(err).Warn("Certificate renewal failed")
 				}
@@ -265,7 +238,37 @@ func (c *Controller) run() {
 		}
 	}
 }
-
+func (c *Controller) runReports() {
+	defer c.wg.Done()
+	ticker := time.NewTicker(time.Duration(c.config.UpdatePeriodic) * time.Second)
+	defer ticker.Stop()
+	for {
+		c.reportCycle()
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+func (c *Controller) runAudit() {
+	defer c.wg.Done()
+	ticker := time.NewTicker(min(5*time.Second, time.Duration(c.config.UpdatePeriodic)*time.Second))
+	defer ticker.Stop()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-ticker.C:
+			c.mu.Lock()
+			err := c.persistAuditMode(false)
+			c.mu.Unlock()
+			if err != nil {
+				c.logger.Warn("Audit persistence failed; buffered events retained")
+			}
+		}
+	}
+}
 func (c *Controller) Close() error {
 	c.lifecycle.Lock()
 	defer c.lifecycle.Unlock()
@@ -274,8 +277,8 @@ func (c *Controller) Close() error {
 	}
 	c.wg.Wait()
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if !c.running {
+		c.mu.Unlock()
 		return nil
 	}
 	c.running = false
@@ -286,9 +289,12 @@ func (c *Controller) Close() error {
 	defer cancel()
 	c.bindContext(ctx)
 	c.collectTraffic()
-	errs = append(errs, c.flushTraffic(), c.flushAuditFinal())
+	c.mu.Unlock()
+	errs = append(errs, c.flushTrafficContext(ctx), c.flushAuditFinalContext(ctx))
+	c.mu.Lock()
 	errs = append(errs, c.DeleteInboundLimiter(c.Tag))
-	c.reportRuntimeLocked()
+	c.mu.Unlock()
+	c.reportRuntimeContext(ctx)
 	return errors.Join(errs...)
 }
 
@@ -311,7 +317,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 			return err
 		}
 	}
-	node, err := c.apiClient.GetNodeInfo()
+	node, err := withoutStateLock(c, c.apiClient.GetNodeInfo)
 	if err != nil {
 		var unavailable *api.NodeUnavailableError
 		if errors.As(err, &unavailable) {
@@ -322,7 +328,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		}
 		node = c.nodeInfo
 	}
-	users, err := c.apiClient.GetUserList()
+	users, err := withoutStateLock(c, c.apiClient.GetUserList)
 	if err != nil {
 		var unavailable *api.NodeUnavailableError
 		if errors.As(err, &unavailable) {
@@ -341,7 +347,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 			return err
 		}
 	} else if certificateOnlyChange(c.nodeInfo, node) {
-		plans, e := c.prepareNode(node, c.Tag)
+		plans, e := c.prepareNodeLocked(node, c.Tag)
 		if e != nil {
 			return e
 		}
@@ -362,7 +368,6 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 			if e = c.syncUsers(users); e != nil {
 				return e
 			}
-			c.flushCertificateStatus()
 		}
 	} else if !reflect.DeepEqual(c.nodeInfo, node) {
 		if err := c.replaceNode(node, users); err != nil {
@@ -375,7 +380,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		c.appliedConfigRevision = c.nodeInfo.ConfigRevision
 	}
 	if !c.config.DisableGetRule {
-		rules, err := c.apiClient.GetNodeRule()
+		rules, err := withoutStateLock(c, c.apiClient.GetNodeRule)
 		if err != nil {
 			if err.Error() == api.RuleNotModified {
 				return nil
@@ -394,24 +399,64 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 	return nil
 }
 
-func (c *Controller) userInfoMonitor() error {
+// withoutStateLock runs I/O against an immutable request snapshot. Callers hold mu.
+func withoutStateLock[T any](c *Controller, request func() (T, error)) (T, error) {
+	c.mu.Unlock()
+	defer c.mu.Lock()
+	return request()
+}
+func sendWithoutStateLock(c *Controller, request func() error) error {
+	_, err := withoutStateLock(c, func() (struct{}, error) { return struct{}{}, request() })
+	return err
+}
+func (c *Controller) requestClient(ctx context.Context) api.API {
+	if client, ok := c.apiClient.(api.ContextView); ok {
+		return client.WithContext(ctx)
+	}
+	return c.apiClient
+}
+func (c *Controller) reportCycle() {
+	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
+	defer cancel()
+	runtimeCtx, finishRuntime := context.WithTimeout(ctx, time.Second)
+	c.reportRuntimeContext(runtimeCtx)
+	finishRuntime()
+	err := c.userInfoMonitorContext(ctx)
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.trafficError = ""
+	if err != nil {
+		c.trafficError = "report_failed"
+	}
+	c.mu.Unlock()
+	if err != nil && c.ctx.Err() == nil {
+		c.logger.WithError(err).Warn("Report cycle failed; will retry")
+	}
+}
+func (c *Controller) userInfoMonitorContext(ctx context.Context) error {
+	c.mu.Lock()
 	c.collectTraffic()
-	c.flushCertificateStatus()
-	if c.suspended {
-		return errors.Join(c.flushTraffic(), c.flushAudit())
+	c.mu.Unlock()
+	certificateCtx, finishCertificate := context.WithTimeout(ctx, time.Second)
+	c.flushCertificateStatus(certificateCtx)
+	finishCertificate()
+	// Independent sub-budgets prevent a traffic backlog from starving audit reports.
+	trafficCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	trafficErr := c.flushTrafficContext(trafficCtx)
+	cancel()
+	auditCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	auditErr := c.flushAuditContext(auditCtx)
+	cancel()
+	c.mu.Lock()
+	suspended := c.suspended
+	online, onlineErr := c.GetOnlineDevice(c.Tag)
+	c.mu.Unlock()
+	if !suspended && onlineErr == nil {
+		onlineErr = c.requestClient(ctx).ReportNodeOnlineUsers(online)
 	}
-	var errs []error
-	errs = append(errs, c.flushTraffic())
-	online, err := c.GetOnlineDevice(c.Tag)
-	if err == nil {
-		err = c.apiClient.ReportNodeOnlineUsers(online)
+	if suspended {
+		onlineErr = nil
 	}
-	errs = append(errs, err)
-	err = c.flushAudit()
-	errs = append(errs, err)
-	return errors.Join(errs...)
+	return errors.Join(trafficErr, auditErr, onlineErr)
 }
 
 func (c *Controller) buildNodeTag() string {
@@ -428,7 +473,7 @@ func (c *Controller) certMonitor() error {
 		return nil
 	}
 	if c.nodeInfo.Certificate != nil {
-		plans, err := c.prepareNode(c.nodeInfo, c.Tag)
+		plans, err := c.prepareNodeLocked(c.nodeInfo, c.Tag)
 		if err != nil {
 			return err
 		}
@@ -446,7 +491,7 @@ func (c *Controller) certMonitor() error {
 		if err != nil {
 			return err
 		}
-		_, _, _, err = lego.RenewCert()
+		err = sendWithoutStateLock(c, func() error { _, _, _, err := lego.RenewCert(); return err })
 		if err != nil {
 			return err
 		}
@@ -454,7 +499,7 @@ func (c *Controller) certMonitor() error {
 	default:
 		return nil
 	}
-	plans, err := c.prepareNode(c.nodeInfo, c.Tag)
+	plans, err := c.prepareNodeLocked(c.nodeInfo, c.Tag)
 	if err != nil {
 		return err
 	}

@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"time"
 
 	"github.com/XrayR-project/XrayR/api"
@@ -13,9 +14,10 @@ func (c *Controller) fetchedRulesRevision() string {
 	}
 	return ""
 }
-func (c *Controller) reportRuntime() { c.mu.Lock(); defer c.mu.Unlock(); c.reportRuntimeLocked() }
-func (c *Controller) reportRuntimeLocked() {
-	client, ok := c.apiClient.(api.RuntimeClient)
+func (c *Controller) reportRuntimeContext(ctx context.Context) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	client, ok := c.requestClient(ctx).(api.RuntimeClient)
 	if !ok || c.nodeInfo == nil || c.nodeInfo.StatusVersion != 1 {
 		return
 	}
@@ -48,7 +50,7 @@ func (c *Controller) reportRuntimeLocked() {
 	if c.nodeInfo.AuditStatusVersion == 1 {
 		c.fillAuditRuntime(&status)
 	}
-	if err := client.ReportRuntime(status); err != nil {
+	if err := sendWithoutStateLock(c, func() error { return client.ReportRuntime(status) }); err != nil {
 		c.logger.Warn("Runtime status report failed; will retry")
 	}
 }

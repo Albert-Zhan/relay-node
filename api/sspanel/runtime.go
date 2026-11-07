@@ -35,4 +35,4 @@ func (c *APIClient) ReportRuntime(status api.RuntimeStatus) error {
 	}
 	return nil
 }
-func (c *APIClient) FetchedRulesRevision() string { return strings.Trim(c.eTags["rules"], "\"") }
+func (c *APIClient) FetchedRulesRevision() string { return strings.Trim(c.etag("rules"), "\"") }

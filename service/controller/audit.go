@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"errors"
 
 	"github.com/XrayR-project/XrayR/api"
@@ -79,12 +80,19 @@ func (c *Controller) persistAuditMode(includeLegacy bool) error {
 	}
 	return errors.Join(dropErr, stageErr)
 }
-func (c *Controller) flushAudit() error {
+func (c *Controller) flushAudit() error { return c.flushAuditContext(context.Background()) }
+func (c *Controller) flushAuditContext(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	client := c.requestClient(ctx)
 	if c.trafficQueue == nil {
 		c.captureAudit(c.Tag, false)
 		for len(c.pendingDetect) > 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			rows := c.auditChunk()
-			if err := c.apiClient.ReportIllegal(&rows); err != nil {
+			if err := sendWithoutStateLock(c, func() error { return client.ReportIllegal(&rows) }); err != nil {
 				c.auditError = "audit_report_failed"
 				return err
 			}
@@ -99,6 +107,9 @@ func (c *Controller) flushAudit() error {
 
 	sent := 0
 	for range 20 {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(stageErr, err)
+		}
 		rows, err := c.trafficQueue.PeekAudit(c.Identity())
 		if err != nil {
 			c.auditStorageError = "audit_queue_read_failed"
@@ -107,7 +118,7 @@ func (c *Controller) flushAudit() error {
 		if len(rows) == 0 {
 			break
 		}
-		if err = c.apiClient.ReportIllegal(&rows); err != nil {
+		if err = sendWithoutStateLock(c, func() error { return client.ReportIllegal(&rows) }); err != nil {
 			c.auditError = "audit_report_failed"
 			if e := c.trafficQueue.SetAuditError(c.Identity(), c.auditError); e != nil {
 				c.auditStorageError = "audit_queue_write_failed"
@@ -138,10 +149,12 @@ func (c *Controller) auditChunk() []api.DetectResult {
 	return rows
 }
 
-func (c *Controller) flushAuditFinal() error {
-	first := c.flushAudit()
+func (c *Controller) flushAuditFinalContext(ctx context.Context) error {
+	first := c.flushAuditContext(ctx)
+	c.mu.Lock()
 	c.captureAudit(c.Tag, true)
-	return errors.Join(first, c.flushAudit())
+	c.mu.Unlock()
+	return errors.Join(first, c.flushAuditContext(ctx))
 }
 func (c *Controller) PendingAudit() ([]api.DetectResult, int64) {
 	c.mu.Lock()

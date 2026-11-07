@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -43,6 +44,10 @@ func TestPendingManagedCertificatePreparesWithoutListener(t *testing.T) {
 	if !c.prepared || !c.suspended || !c.waitingCertificate || len(c.plans) != 0 {
 		t.Fatal("pending node opened or failed preparation")
 	}
+	if c.pendingCertificateStatus == nil || len(client.states) != 0 {
+		t.Fatal("prepare must stage status without network reporting")
+	}
+	c.flushCertificateStatus(context.Background())
 	if len(client.states) != 1 || client.states[0].Status != "waiting" {
 		t.Fatal("pending not reported")
 	}

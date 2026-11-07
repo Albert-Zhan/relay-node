@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -14,7 +15,7 @@ import (
 	"github.com/XrayR-project/XrayR/common/mylego"
 )
 
-func (c *Controller) certificateConfig(node *api.NodeInfo) (*Config, *api.CertificateStatus, error) {
+func (c *Controller) certificateConfig(node *api.NodeInfo, locked bool) (*Config, *api.CertificateStatus, error) {
 	if node.Certificate == nil {
 		return c.config, nil, nil
 	}
@@ -32,14 +33,20 @@ func (c *Controller) certificateConfig(node *api.NodeInfo) (*Config, *api.Certif
 	}
 	host := sha256.Sum256([]byte(c.clientInfo.APIHost))
 	directory := filepath.Join(root, "cert", "managed", hex.EncodeToString(host[:8]), strconv.Itoa(c.clientInfo.NodeID))
-	material, err := managedcert.Resolve(directory, node.Certificate, client)
+	resolve := func() (managedcert.Material, error) { return managedcert.Resolve(directory, node.Certificate, client) }
+	var material managedcert.Material
+	var err error
+	if locked {
+		material, err = withoutStateLock(c, resolve)
+	} else {
+		material, err = resolve()
+	}
 	if err != nil {
 		state := "failed"
 		if node.Certificate.Revision == 0 {
 			state = "waiting"
 		}
 		c.pendingCertificateStatus = &api.CertificateStatus{ID: node.Certificate.ID, Status: state}
-		c.flushCertificateStatus()
 		var pending *api.CertificatePendingError
 		if errors.As(err, &pending) {
 			return nil, nil, err
@@ -65,12 +72,16 @@ func certificateOnlyChange(old, next *api.NodeInfo) bool {
 	b.Certificate = nil
 	return reflect.DeepEqual(a, b)
 }
-func (c *Controller) flushCertificateStatus() {
-	if c.pendingCertificateStatus == nil {
+func (c *Controller) flushCertificateStatus(ctx context.Context) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	pending := c.pendingCertificateStatus
+	if pending == nil {
 		return
 	}
-	if client, ok := c.apiClient.(api.CertificateClient); ok {
-		if client.ReportCertificateStatus(*c.pendingCertificateStatus) == nil {
+	status := *pending
+	if client, ok := c.requestClient(ctx).(api.CertificateClient); ok {
+		if sendWithoutStateLock(c, func() error { return client.ReportCertificateStatus(status) }) == nil && c.pendingCertificateStatus == pending {
 			c.pendingCertificateStatus = nil
 		}
 	}
