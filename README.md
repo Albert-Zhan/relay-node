@@ -90,6 +90,8 @@ race 检查保留数据竞争检测；固定的 Xray-core VLESS/Vision 处理器
 
 `main` / `dev` 推送及 PR 执行静态检查、普通测试、race 和 Linux 双架构构建。普通依赖、Go 工具链及 Xray-core 升级应分别提交，并保留代理链路回归。
 
+CodeQL 工作流具有 `contents: read`、`actions: read` 和 `security-events: write` 权限。公开仓库自动扫描；私有仓库需要先[具备并启用 GitHub Code Security](https://docs.github.com/en/code-security/reference/code-scanning/troubleshoot-analysis-errors/private-repository-enablement)，再在 Settings → Secrets and variables → Actions → Variables 设置 `ENABLE_CODEQL=true`。也可以启用 Code Security 后手动运行工作流并勾选 `run_codeql`，执行单次扫描。未启用时会明确显示未执行扫描的说明，不影响独立 CI 验证；启用后的扫描失败仍会使工作流失败。
+
 ## 发布与 Docker
 
 带版本、提交和构建时间信息的本地构建：

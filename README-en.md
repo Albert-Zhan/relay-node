@@ -54,4 +54,6 @@ Default tests use local HTTP/TCP fixtures and in-memory Redis. Legacy external-p
 
 CI verifies pushes and PRs targeting `main` / `dev`, including race and Linux amd64/arm64 builds. Published releases produce archives, SHA256SUMS and `ghcr.io/albert-zhan/xrayr` images after verification. GeoIP/GeoSite assets come from the release's source commit. Private images require GHCR authentication.
 
+CodeQL has `contents: read`, `actions: read` and `security-events: write` permissions. Public repositories scan automatically. Private repositories must [enable GitHub Code Security](https://docs.github.com/en/code-security/reference/code-scanning/troubleshoot-analysis-errors/private-repository-enablement), then set the Actions repository variable `ENABLE_CODEQL=true`, or select `run_codeql` for a one-time manual run. Otherwise the workflow explicitly reports that scanning was not performed. Enabled scan failures remain failures; the separate CI workflow always verifies the code.
+
 See [README.md](README.md) for configuration and deployment details. Original attribution is retained. Licensed under [MPL 2.0](LICENSE).
