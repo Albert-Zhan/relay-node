@@ -10,6 +10,8 @@ Panel Admin can distribute destination rules for exact/suffix domains, IPs, CIDR
 
 Audit events use a separate bounded SQLite quota with stable IDs, retry receipts and visible backlog/omission/error statistics. Panel Admin supports batched ingestion and configurable automatic log retention, disabled by default. See the [audit guide](panel-admin/docs/detection.md).
 
+Configuration sync, reporting and audit persistence run independently. Panel Admin shows applied user revisions; successful synchronization revokes active links for disabled, expired, exhausted or rotated credentials. See the [reliability guide (Chinese)](docs/reliability.md) for timing and upgrade requirements.
+
 ## Protocols
 
 | Protocol | Transport and security |

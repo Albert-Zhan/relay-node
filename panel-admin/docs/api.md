@@ -171,7 +171,7 @@ applied 必须匹配该证书的真实历史版本与指纹，实际应用版本
 
 状态字段为 `observed_at/state/listener_ready/applied_config_revision/applied_rules_revision/rules_disabled/xrayr_version/core_version/report_interval/pending_batches/pending_bytes/unsaved_bytes/oldest_pending_at/storage_bytes/last_error/traffic_error/storage_error`。`observed_at` 为 Unix 秒，`oldest_pending_at` 为可空 RFC3339 时间。错误字段使用受控分类，不接收任意错误正文；`report_interval` 为 1–86400 秒。状态记录的节点 ID 与接收时间由服务器设置，节点传入的身份字段不能改变归属。
 
-管理员节点响应新增 `runtime/runtime_fresh/desired_config_revision/desired_rules_revision`。在线状态依据新鲜的监听上报，接口拉取时间单独保留。计量、备份、容量与故障语义见[可靠性说明](reliability.md)。
+管理员节点响应新增 `runtime/runtime_fresh/desired_config_revision/desired_users_revision/desired_rules_revision/listening`。在线状态依据新鲜的监听上报，接口拉取时间单独保留。计量、备份、容量与故障语义见[可靠性说明](reliability.md)。
 
 ## 审计持久化与保留扩展
 
@@ -193,4 +193,10 @@ applied 必须匹配该证书的真实历史版本与指纹，实际应用版本
 
 管理读取返回 initialized、enabled、access_state、eligible_nodes、urls、formats、info_names、recent_requests，初始化后含 updated_at。formats 为 `{id,name,description,compatible_nodes,excluded_nodes:[{node_id,name,reason}]}`；近期记录增加规范化的 client 类型，历史记录可无此字段。记录不可读时 logs_unavailable=true。兼容字段 unsupported_links 继续返回通用链接的筛选原因。
 
-GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。rotate 同时修改令牌与连接凭据，失败整体回滚；status 不修改连接凭据。旧配置在节点同步后不再接受新连接，不承诺终止已有连接。
+GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。rotate 同时修改令牌与连接凭据，失败整体回滚；status 不修改连接凭据。新版节点在成功同步后拒绝旧凭据并取消其活动策略连接；旧后端不保证断开已有连接。
+
+## 用户状态与在线统计扩展
+
+`extensions.xrayr.users_status_version=1` 协商用户权限回执。状态正文增加 `users_status_version`、`applied_users_revision`（64 位十六进制用户 ETag，去除双引号）和 `users_error`（空、`users_fetch_failed` 或 `users_apply_failed`）。未声明能力的旧面板不会收到这些字段。节点成功更新用户认证、限流和撤权栅栏后才更新已应用摘要；返回 304 会保留已应用状态。
+
+节点的 `listening` 仅表示新鲜状态中的监听已启动；`online` 还要求节点业务准入可用。概览 `listening_nodes` / `online_nodes` 分别采用这两个定义，后者检查节点启用与流量配额；`enabled_users` 采用与准入相同的到期、配额和启用规则。

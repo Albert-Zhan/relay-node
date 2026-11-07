@@ -54,6 +54,10 @@ jobs:
         run: |
           GOBIN="$RUNNER_TEMP/panel-tools" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           ACTIONLINT="$RUNNER_TEMP/panel-tools/actionlint" bash scripts/check-workflows.sh
+      - name: Install pinned subscription clients
+        run: |
+          python3 scripts/install-test-clients.py "$RUNNER_TEMP/subscription-clients"
+          python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
       - run: bash scripts/check.sh
       - name: Scan backend binary
         run: |

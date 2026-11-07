@@ -98,7 +98,9 @@ PANEL_TEST_ADMIN_PASSWORD=browser-test-password bash scripts/test-browser.sh \
 
 ## 原生客户端格式验证
 
-准备独立客户端二进制，并自行核对官方发行文件的校验值；它们只用于测试，不成为面板运行依赖：
+CI 使用 `python3 scripts/install-test-clients.py DIRECTORY` 下载固定版本的官方 Linux amd64 二进制，核对仓库固定的 SHA256 后设置 `GITHUB_ENV`。普通运行不会下载客户端。独立仓库 CI 同样启用原生解析；父仓库 CI 还执行真实握手，sing-box 的系统权限错误在 CI 中不能跳过。
+
+本地可准备独立客户端二进制；它们只用于测试，不成为面板运行依赖：
 
 ```bash
 export PANEL_TEST_MIHOMO=/absolute/path/mihomo
@@ -111,4 +113,4 @@ go test -count=1 ./internal/protocol -run TestNativeSubscriptionClients
 
 使用上述环境变量运行 `scripts/interop.py`，或通过 `test-browser.sh` 的双二进制联调入口，可追加原生客户端 TCP / UDP 与 Vision HTTPS 验证；Mihomo 部分另需 Python PyYAML。脚本从公开订阅下载配置，只对本地自签名测试证书加入信任或测试用验证设置，面板正常输出保持证书验证。
 
-脚本还会重置订阅并验证旧 URL、VMess / VLESS / Trojan / SS2022 旧凭据无法新建连接，新订阅能连接。sing-box 启动需要执行环境允许创建 netlink socket；受限环境可显式设置 `PANEL_TEST_ALLOW_SINGBOX_UNAVAILABLE=1`，只跳过这一已识别的系统权限错误，输出 SKIP。该设置不跳过配置检查，也不掩盖其他协议或连接错误；不能将 SKIP 当作实际连接验证通过。
+脚本还会重置订阅并验证旧 URL、VMess / VLESS / Trojan / SS2022 旧凭据无法新建连接，四种协议已建立的 TCP 连接被取消，新订阅能连接，并等待节点确认用户版本后断言。sing-box 启动需要执行环境允许创建 netlink socket；受限环境可显式设置 `PANEL_TEST_ALLOW_SINGBOX_UNAVAILABLE=1`，只跳过这一已识别的系统权限错误，输出 SKIP。该设置不跳过配置检查，也不掩盖其他协议或连接错误；不能将 SKIP 当作实际连接验证通过。
