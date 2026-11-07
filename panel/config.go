@@ -7,6 +7,7 @@ import (
 
 // CoreConfig holds machine-level settings shared by all nodes in a process.
 type CoreConfig struct {
+	AuditQueueLimitMiB   int               `mapstructure:"AuditQueueLimitMiB"`
 	StateDir             string            `mapstructure:"StateDir"`
 	TrafficQueueLimitMiB int               `mapstructure:"TrafficQueueLimitMiB"`
 	LogConfig            *LogConfig        `mapstructure:"Log"`

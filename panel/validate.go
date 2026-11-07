@@ -12,6 +12,12 @@ func (c *Config) Validate() error {
 	if c == nil {
 		return fmt.Errorf("configuration is nil")
 	}
+	if c.AuditQueueLimitMiB == 0 {
+		c.AuditQueueLimitMiB = 64
+	}
+	if c.AuditQueueLimitMiB < 16 || c.AuditQueueLimitMiB > 1024 {
+		return fmt.Errorf("AuditQueueLimitMiB must be 16–1024")
+	}
 	if c.TrafficQueueLimitMiB == 0 {
 		c.TrafficQueueLimitMiB = 256
 	}

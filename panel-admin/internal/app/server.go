@@ -8,11 +8,13 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/certificates"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/config"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/httpapi"
+	"github.com/Albert-Zhan/xrayR/panel-admin/internal/maintenance"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/store"
 	"github.com/redis/go-redis/v9"
 )
@@ -57,7 +59,14 @@ func Run(ctx context.Context, cfg config.Config) error {
 	server := &http.Server{Handler: api.Router, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	workerDone := make(chan struct{})
-	go func() { defer close(workerDone); (&certificates.Manager{Store: s}).Run(workerCtx) }()
+	go func() {
+		defer close(workerDone)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); (&certificates.Manager{Store: s}).Run(workerCtx) }()
+		go func() { defer wg.Done(); (&maintenance.Detection{Store: s}).Run(workerCtx) }()
+		wg.Wait()
+	}()
 	defer func() { stopWorker(); <-workerDone }()
 	defer server.Close()
 	result := make(chan error, 1)

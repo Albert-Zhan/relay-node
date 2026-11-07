@@ -82,7 +82,7 @@ func (p *Panel) start() error {
 		return err
 	}
 	if p.panelConfig.StateDir != "" {
-		q, err := trafficqueue.Open(p.panelConfig.StateDir, int64(p.panelConfig.TrafficQueueLimitMiB)<<20)
+		q, err := trafficqueue.Open(p.panelConfig.StateDir, int64(p.panelConfig.TrafficQueueLimitMiB)<<20, int64(p.panelConfig.AuditQueueLimitMiB)<<20)
 		if err != nil {
 			p.close()
 			return fmt.Errorf("open traffic queue: %w", err)
@@ -100,6 +100,9 @@ func (p *Panel) start() error {
 	for _, s := range p.Service {
 		c := s.(*controller.Controller)
 		c.AdoptTraffic(p.pending[c.Identity()])
+		c.AdoptAudit(p.pendingAudits[c.Identity()], p.pendingAuditDrops[c.Identity()])
+		delete(p.pendingAudits, c.Identity())
+		delete(p.pendingAuditDrops, c.Identity())
 		delete(p.pending, c.Identity())
 		if err := c.Start(); err != nil {
 			p.close()
@@ -120,11 +123,25 @@ func (p *Panel) close() error {
 	if p.pending == nil {
 		p.pending = make(map[string][]api.UserTraffic)
 	}
+	if p.pendingAudits == nil {
+		p.pendingAudits = map[string][]api.DetectResult{}
+	}
+	if p.pendingAuditDrops == nil {
+		p.pendingAuditDrops = map[string]int64{}
+	}
 	var errs []error
 	for _, s := range p.Service {
 		errs = append(errs, s.Close())
 		c := s.(*controller.Controller)
 		p.pending[c.Identity()] = append(p.pending[c.Identity()], c.PendingTraffic()...)
+		rows, dropped := c.PendingAudit()
+		p.pendingAudits[c.Identity()] = append(p.pendingAudits[c.Identity()], rows...)
+		const max = int64(1<<63 - 1)
+		if dropped > max-p.pendingAuditDrops[c.Identity()] {
+			p.pendingAuditDrops[c.Identity()] = max
+		} else {
+			p.pendingAuditDrops[c.Identity()] += dropped
+		}
 	}
 	p.Service = nil
 	if p.trafficQueue != nil {
@@ -163,9 +180,13 @@ func (p *Panel) Reload(config *Config) error {
 		log.WithError(err).Warn("Closing old instance during reload")
 	}
 	candidate.pending = p.pending
+	candidate.pendingAudits = p.pendingAudits
+	candidate.pendingAuditDrops = p.pendingAuditDrops
 	if err := candidate.Start(); err != nil {
 		rollback := New(oldConfig)
 		rollback.pending = candidate.pending
+		rollback.pendingAudits = candidate.pendingAudits
+		rollback.pendingAuditDrops = candidate.pendingAuditDrops
 		if restoreErr := rollback.prepare(snapshots); restoreErr != nil {
 			return errors.Join(fmt.Errorf("activate reload: %w", err), fmt.Errorf("prepare rollback: %w", restoreErr))
 		}
@@ -188,5 +209,7 @@ func (p *Panel) activateDialer() {
 func (p *Panel) adopt(other *Panel) {
 	p.panelConfig, p.Server, p.Service = other.panelConfig, other.Server, other.Service
 	p.trafficQueue = other.trafficQueue
+	p.pendingAudits = other.pendingAudits
+	p.pendingAuditDrops = other.pendingAuditDrops
 	p.Running, p.prepared, p.pending = other.Running, other.prepared, other.pending
 }

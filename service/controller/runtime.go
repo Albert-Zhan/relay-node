@@ -45,7 +45,48 @@ func (c *Controller) reportRuntimeLocked() {
 			status.OldestPendingAt = stats.Oldest
 		}
 	}
+	if c.nodeInfo.AuditStatusVersion == 1 {
+		c.fillAuditRuntime(&status)
+	}
 	if err := client.ReportRuntime(status); err != nil {
 		c.logger.Warn("Runtime status report failed; will retry")
+	}
+}
+
+func (c *Controller) fillAuditRuntime(status *api.RuntimeStatus) {
+	status.AuditStatusVersion = 1
+	status.AuditLastError = c.auditError
+	status.AuditStorageError = c.auditStorageError
+	var delta int64
+	if c.dispatcher != nil && c.dispatcher.RuleManager != nil {
+		n, h := c.dispatcher.RuleManager.Buffered(c.Tag)
+		status.AuditBufferedEvents = n
+		status.AuditBufferedHits = h
+		n = c.dispatcher.RuleManager.Dropped(c.Tag)
+		delta = n - c.auditDropSeen[c.Tag]
+		if delta < 0 {
+			delta = n
+		}
+	}
+	status.AuditBufferedEvents += int64(len(c.pendingDetect))
+	for r := range c.pendingDetect {
+		status.AuditBufferedHits = addCount(status.AuditBufferedHits, max(1, r.Count))
+	}
+	status.AuditDroppedTotal = addCount(c.auditDropPending, delta)
+	if c.trafficQueue != nil {
+		s, err := c.trafficQueue.AuditStats(c.Identity())
+		if err != nil {
+			status.AuditStorageError = "audit_queue_read_failed"
+			return
+		}
+		status.AuditPendingEvents = s.Events
+		status.AuditPendingHits = s.Hits
+		status.AuditStorageBytes = s.StorageBytes
+		status.AuditOldestPendingAt = s.Oldest
+		status.AuditLastSuccessAt = s.LastSuccess
+		status.AuditDroppedTotal = addCount(s.Dropped, status.AuditDroppedTotal)
+		if status.AuditLastError == "" {
+			status.AuditLastError = s.LastError
+		}
 	}
 }

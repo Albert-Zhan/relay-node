@@ -161,11 +161,12 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	if len(response.Extensions) > 0 && string(response.Extensions) != "null" {
 		var extensions struct {
 			XrayR *struct {
-				Version        int                       `json:"version"`
-				Certificate    *api.CertificateReference `json:"certificate"`
-				TrafficVersion int                       `json:"traffic_version"`
-				StatusVersion  int                       `json:"status_version"`
-				ConfigRevision string                    `json:"config_revision"`
+				Version            int                       `json:"version"`
+				Certificate        *api.CertificateReference `json:"certificate"`
+				TrafficVersion     int                       `json:"traffic_version"`
+				StatusVersion      int                       `json:"status_version"`
+				ConfigRevision     string                    `json:"config_revision"`
+				AuditStatusVersion int                       `json:"audit_status_version"`
 			} `json:"xrayr"`
 		}
 		if json.Unmarshal(response.Extensions, &extensions) != nil {
@@ -175,6 +176,10 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 			if ext.Version != 1 || ext.TrafficVersion < 0 || ext.TrafficVersion > 1 || ext.StatusVersion < 0 || ext.StatusVersion > 1 {
 				return nil, configurationError("unsupported runtime extension")
 			}
+			if ext.AuditStatusVersion < 0 || ext.AuditStatusVersion > 1 {
+				return nil, configurationError("unsupported audit status extension")
+			}
+			node.AuditStatusVersion = ext.AuditStatusVersion
 			node.TrafficVersion, node.StatusVersion, node.ConfigRevision = ext.TrafficVersion, ext.StatusVersion, ext.ConfigRevision
 		}
 		if ext := extensions.XrayR; ext != nil && ext.Certificate != nil {

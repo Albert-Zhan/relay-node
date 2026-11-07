@@ -15,15 +15,17 @@ import (
 type resultKey struct {
 	uid, rule           int
 	destination, action string
+	legacy              bool
 }
 type Manager struct {
 	mu      sync.Mutex
 	rules   map[string][]api.DetectRule
 	results map[string]map[resultKey]api.DetectResult
+	dropped map[string]int64
 }
 
 func New() *Manager {
-	return &Manager{rules: map[string][]api.DetectRule{}, results: map[string]map[resultKey]api.DetectResult{}}
+	return &Manager{dropped: map[string]int64{}, rules: map[string][]api.DetectRule{}, results: map[string]map[resultKey]api.DetectResult{}}
 }
 func (m *Manager) UpdateRule(tag string, rules []api.DetectRule) error {
 	if len(rules) > audit.MaxRules {
@@ -47,17 +49,30 @@ func (m *Manager) Delete(tag string) {
 	defer m.mu.Unlock()
 	delete(m.rules, tag)
 	delete(m.results, tag)
+	delete(m.dropped, tag)
 }
 func (m *Manager) GetDetectResult(tag string) (*[]api.DetectResult, error) {
+	return m.GetDetectResultMode(tag, true)
+}
+
+// Fast persistence leaves legacy per-interval groups intact until report time.
+func (m *Manager) GetDetectResultMode(tag string, includeLegacy bool) (*[]api.DetectResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rows := make([]api.DetectResult, 0, len(m.results[tag]))
-	for _, r := range m.results[tag] {
+	for key, r := range m.results[tag] {
+		if key.legacy && !includeLegacy {
+			continue
+		}
 		rows = append(rows, r)
+		delete(m.results[tag], key)
 	}
-	delete(m.results, tag)
+	if len(m.results[tag]) == 0 {
+		delete(m.results, tag)
+	}
 	return &rows, nil
 }
+
 func (m *Manager) Detect(tag, destination, email string) bool {
 	m.mu.Lock()
 	rules := m.rules[tag]
@@ -93,6 +108,9 @@ func (m *Manager) Detect(tag, destination, email string) bool {
 			continue
 		}
 		if len(destination) > 512 {
+			m.mu.Lock()
+			m.drop(tag, 1)
+			m.mu.Unlock()
 			continue
 		}
 		keyDestination := destination
@@ -101,7 +119,7 @@ func (m *Manager) Detect(tag, destination, email string) bool {
 		if r.Matcher == nil && r.Action == "" {
 			keyDestination = ""
 		}
-		key := resultKey{uid, r.ID, keyDestination, action}
+		key := resultKey{uid, r.ID, keyDestination, action, r.Matcher == nil && r.Action == ""}
 		now := time.Now().Unix()
 		m.mu.Lock()
 		if m.results[tag] == nil {
@@ -114,11 +132,35 @@ func (m *Manager) Detect(tag, destination, email string) bool {
 			}
 			if value.Count < 1_000_000_000 {
 				value.Count++
+			} else {
+				m.drop(tag, 1)
 			}
 			value.LastSeen = now
 			m.results[tag][key] = value
+		} else {
+			m.drop(tag, 1)
 		}
 		m.mu.Unlock()
 	}
 	return blocked
+}
+
+// drop is called with mu held. Counters describe omitted match records/hits.
+func (m *Manager) drop(tag string, n int64) {
+	const max = int64(1<<63 - 1)
+	if n > max-m.dropped[tag] {
+		m.dropped[tag] = max
+	} else {
+		m.dropped[tag] += n
+	}
+}
+func (m *Manager) Dropped(tag string) int64 { m.mu.Lock(); defer m.mu.Unlock(); return m.dropped[tag] }
+func (m *Manager) Buffered(tag string) (int64, int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var hits int64
+	for _, r := range m.results[tag] {
+		hits += r.Count
+	}
+	return int64(len(m.results[tag])), hits
 }

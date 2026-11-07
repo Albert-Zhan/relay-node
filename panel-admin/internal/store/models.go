@@ -122,6 +122,18 @@ type TrafficReceipt struct {
 	CreatedAt   time.Time
 }
 type NodeRuntime struct {
+	AuditStatusVersion   int        `gorm:"-" json:"audit_status_version,omitempty"`
+	AuditPendingEvents   int64      `gorm:"-" json:"audit_pending_events,omitempty"`
+	AuditPendingHits     int64      `gorm:"-" json:"audit_pending_hits,omitempty"`
+	AuditStorageBytes    int64      `gorm:"-" json:"audit_storage_bytes,omitempty"`
+	AuditBufferedEvents  int64      `gorm:"-" json:"audit_buffered_events,omitempty"`
+	AuditBufferedHits    int64      `gorm:"-" json:"audit_buffered_hits,omitempty"`
+	AuditDroppedTotal    int64      `gorm:"-" json:"audit_dropped_total,omitempty"`
+	AuditOldestPendingAt *time.Time `gorm:"-" json:"audit_oldest_pending_at,omitempty"`
+	AuditLastSuccessAt   *time.Time `gorm:"-" json:"audit_last_success_at,omitempty"`
+	AuditLastError       string     `gorm:"-" json:"audit_last_error,omitempty"`
+	AuditStorageError    string     `gorm:"-" json:"audit_storage_error,omitempty"`
+
 	NodeID                uint64     `gorm:"primaryKey" json:"node_id"`
 	ObservedAt            int64      `json:"observed_at"`
 	LastSeenAt            time.Time  `json:"last_seen_at"`

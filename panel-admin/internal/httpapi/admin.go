@@ -30,10 +30,12 @@ type nodeInput struct {
 	Settings      protocol.Settings `json:"settings"`
 }
 type nodeView struct {
-	Runtime               *store.NodeRuntime `json:"runtime"`
-	DesiredConfigRevision string             `json:"desired_config_revision"`
-	DesiredRulesRevision  string             `json:"desired_rules_revision"`
-	RuntimeFresh          bool               `json:"runtime_fresh"`
+	AuditRuntime          *store.NodeAuditRuntime `json:"audit_runtime"`
+	AuditRuntimeFresh     bool                    `json:"audit_runtime_fresh"`
+	Runtime               *store.NodeRuntime      `json:"runtime"`
+	DesiredConfigRevision string                  `json:"desired_config_revision"`
+	DesiredRulesRevision  string                  `json:"desired_rules_revision"`
+	RuntimeFresh          bool                    `json:"runtime_fresh"`
 	store.Node
 	Settings    protocol.Settings `json:"settings"`
 	TrafficRate float64           `json:"traffic_rate"`
@@ -82,6 +84,13 @@ func (s *Server) nodeView(node store.Node) (nodeView, error) {
 	view.DesiredRulesRevision, err = s.currentRulesRevision(node.ID)
 	if err != nil {
 		return view, err
+	}
+	var auditRuntime store.NodeAuditRuntime
+	if e := s.Store.DB.First(&auditRuntime, "node_id = ?", node.ID).Error; e == nil {
+		view.AuditRuntime = &auditRuntime
+		view.AuditRuntimeFresh = time.Since(auditRuntime.LastSeenAt) < time.Duration(max(180, runtime.ReportInterval*3))*time.Second
+	} else if !errors.Is(e, gorm.ErrRecordNotFound) {
+		return view, e
 	}
 	view.RuntimeFresh = runtimeFresh(view.Runtime)
 	view.Online = node.Enabled && view.RuntimeFresh && runtime.ListenerReady && (runtime.State == "running" || runtime.State == "degraded")

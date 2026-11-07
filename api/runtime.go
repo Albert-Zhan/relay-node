@@ -11,6 +11,18 @@ type RuntimeClient interface {
 	FetchedRulesRevision() string
 }
 type RuntimeStatus struct {
+	AuditStatusVersion   int        `json:"audit_status_version,omitempty"`
+	AuditPendingEvents   int64      `json:"audit_pending_events,omitempty"`
+	AuditPendingHits     int64      `json:"audit_pending_hits,omitempty"`
+	AuditStorageBytes    int64      `json:"audit_storage_bytes,omitempty"`
+	AuditBufferedEvents  int64      `json:"audit_buffered_events,omitempty"`
+	AuditBufferedHits    int64      `json:"audit_buffered_hits,omitempty"`
+	AuditDroppedTotal    int64      `json:"audit_dropped_total,omitempty"`
+	AuditOldestPendingAt *time.Time `json:"audit_oldest_pending_at,omitempty"`
+	AuditLastSuccessAt   *time.Time `json:"audit_last_success_at,omitempty"`
+	AuditLastError       string     `json:"audit_last_error,omitempty"`
+	AuditStorageError    string     `json:"audit_storage_error,omitempty"`
+
 	ObservedAt            int64      `json:"observed_at"`
 	State                 string     `json:"state"`
 	ListenerReady         bool       `json:"listener_ready"`

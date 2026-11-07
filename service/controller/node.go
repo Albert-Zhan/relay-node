@@ -173,11 +173,8 @@ func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) erro
 	}
 	c.nodeDirty = false
 	if oldTag != c.Tag {
-		if results, err := c.GetDetectResult(oldTag); err == nil {
-			for _, result := range *results {
-				c.pendingDetect[result] = true
-			}
-		}
+		c.captureAudit(oldTag, true)
+		delete(c.auditDropSeen, oldTag)
 		c.dispatcher.RuleManager.Delete(oldTag)
 	}
 	clear(c.limitedUsers)
@@ -373,11 +370,8 @@ func (c *Controller) resumeNode(node *api.NodeInfo, users *[]api.UserInfo) error
 		return errors.Join(err, cleanupErr)
 	}
 	if oldTag != c.Tag {
-		if results, err := c.GetDetectResult(oldTag); err == nil {
-			for _, result := range *results {
-				c.pendingDetect[result] = true
-			}
-		}
+		c.captureAudit(oldTag, true)
+		delete(c.auditDropSeen, oldTag)
 		c.dispatcher.RuleManager.Delete(oldTag)
 	}
 	c.suspended, c.nodeDirty = false, false

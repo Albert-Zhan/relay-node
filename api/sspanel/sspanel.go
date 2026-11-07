@@ -276,7 +276,7 @@ func (c *APIClient) GetNodeRule() (result *[]api.DetectRule, err error) {
 		return nil, fmt.Errorf("too many audit rules")
 	}
 	for _, r := range *ruleListResponse {
-		if r.ID < 0 {
+		if r.ID <= 0 {
 			return nil, fmt.Errorf("invalid panel rule ID")
 		}
 		if r.MatchType != "" {

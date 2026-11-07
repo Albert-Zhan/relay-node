@@ -22,14 +22,16 @@ import (
 
 // Panel Structure
 type Panel struct {
-	trafficQueue *trafficqueue.Queue
-	access       sync.Mutex
-	panelConfig  *Config
-	Server       *core.Instance
-	Service      []service.Service
-	Running      bool
-	prepared     bool
-	pending      map[string][]api.UserTraffic
+	pendingAudits     map[string][]api.DetectResult
+	pendingAuditDrops map[string]int64
+	trafficQueue      *trafficqueue.Queue
+	access            sync.Mutex
+	panelConfig       *Config
+	Server            *core.Instance
+	Service           []service.Service
+	Running           bool
+	prepared          bool
+	pending           map[string][]api.UserTraffic
 }
 
 func New(panelConfig *Config) *Panel {

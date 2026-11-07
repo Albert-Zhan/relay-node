@@ -1,7 +1,9 @@
 package rule
 
 import (
+	"fmt"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/XrayR-project/XrayR/api"
@@ -65,5 +67,52 @@ func TestLegacyRuleDeduplicatesDifferentDestinations(t *testing.T) {
 	rows, _ := m.GetDetectResult("node")
 	if len(*rows) != 1 {
 		t.Fatal("legacy per-interval deduplication changed")
+	}
+}
+
+func TestOmittedHitsCountedAndBlockingUnaffected(t *testing.T) {
+	m := New()
+	m.UpdateRule("node", []api.DetectRule{{ID: 1, Pattern: regexp.MustCompile(".*"), Action: "block"}})
+	for i := 0; i < 4096; i++ {
+		if !m.Detect("node", fmt.Sprintf("tcp:h%d.example:443", i), "node|42") {
+			t.Fatal("block ignored")
+		}
+	}
+	if !m.Detect("node", "tcp:overflow.example:443", "node|42") {
+		t.Fatal("capacity disabled enforcement")
+	}
+	if !m.Detect("node", "tcp:"+strings.Repeat("a", 600)+":443", "node|42") {
+		t.Fatal("oversized target disabled enforcement")
+	}
+	if m.Dropped("node") != 2 {
+		t.Fatal(m.Dropped("node"))
+	}
+	count, hits := m.Buffered("node")
+	if count != 4096 || hits != 4096 {
+		t.Fatal(count, hits)
+	}
+	m.GetDetectResult("node")
+	if m.Dropped("node") != 2 {
+		t.Fatal("drain reset drop counter")
+	}
+	m.Delete("node")
+	if m.Dropped("node") != 0 {
+		t.Fatal("deleted tag retained metrics")
+	}
+}
+
+func TestFastPersistencePreservesLegacyInterval(t *testing.T) {
+	m := New()
+	m.UpdateRule("node", []api.DetectRule{{ID: 1, Pattern: regexp.MustCompile("example")}, {ID: 2, Pattern: regexp.MustCompile("example"), Action: "log"}})
+	for range 3 {
+		m.Detect("node", "tcp:example.com:443", "node|42")
+		rows, _ := m.GetDetectResultMode("node", false)
+		if len(*rows) != 1 || (*rows)[0].RuleID != 2 {
+			t.Fatal("fast persistence drained legacy interval", rows)
+		}
+	}
+	rows, _ := m.GetDetectResult("node")
+	if len(*rows) != 1 || (*rows)[0].RuleID != 1 || (*rows)[0].Count != 3 {
+		t.Fatal(rows)
 	}
 }

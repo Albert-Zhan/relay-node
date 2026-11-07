@@ -20,9 +20,10 @@ import (
 var ErrFull = errors.New("traffic queue capacity reached")
 
 type Queue struct {
-	db    *sql.DB
-	lock  *os.File
-	limit int64
+	db         *sql.DB
+	lock       *os.File
+	limit      int64
+	auditLimit int64
 }
 type Batch struct {
 	ID, Mode string
@@ -33,8 +34,12 @@ type Stats struct {
 	Oldest                       *time.Time
 }
 
-func Open(directory string, limit int64) (*Queue, error) {
-	if limit <= 0 {
+func Open(directory string, limit int64, auditLimits ...int64) (*Queue, error) {
+	auditLimit := int64(64 << 20)
+	if len(auditLimits) > 0 {
+		auditLimit = auditLimits[0]
+	}
+	if limit <= 0 || auditLimit <= 0 {
 		return nil, errors.New("invalid queue limit")
 	}
 	if err := os.MkdirAll(directory, 0700); err != nil {
@@ -69,21 +74,42 @@ func Open(directory string, limit int64) (*Queue, error) {
 		return fail(err)
 	}
 	db.SetMaxOpenConns(1)
-	q := &Queue{db: db, lock: lock, limit: limit}
+	q := &Queue{db: db, lock: lock, limit: limit, auditLimit: auditLimit}
 	var format int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&format); err != nil || format < 0 || format > 1 {
+	if err = db.QueryRow("PRAGMA user_version").Scan(&format); err != nil || format < 0 || format > 2 {
 		q.Close()
 		return nil, errors.New("unsupported traffic database format")
 	}
 
-	for _, statement := range []string{"PRAGMA busy_timeout=5000", "PRAGMA journal_mode=WAL", "PRAGMA synchronous=FULL", "PRAGMA wal_autocheckpoint=256", "PRAGMA journal_size_limit=8388608", "PRAGMA user_version=1", fmt.Sprintf("PRAGMA max_page_count=%d", (2*limit+(16<<20))/4096),
-		"CREATE TABLE IF NOT EXISTS batches (seq INTEGER PRIMARY KEY AUTOINCREMENT, identity TEXT NOT NULL, batch_id TEXT NOT NULL UNIQUE, mode TEXT NOT NULL, payload BLOB NOT NULL, bytes INTEGER NOT NULL, traffic_bytes INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-		"CREATE INDEX IF NOT EXISTS idx_batches_identity ON batches(identity,seq)"} {
+	for _, statement := range []string{"PRAGMA busy_timeout=5000", "PRAGMA journal_mode=WAL", "PRAGMA synchronous=FULL", "PRAGMA wal_autocheckpoint=256", "PRAGMA journal_size_limit=8388608", fmt.Sprintf("PRAGMA max_page_count=%d", (2*(limit+auditLimit)+(16<<20))/4096)} {
 		if _, err = db.Exec(statement); err != nil {
 			q.Close()
 			return nil, err
 		}
 	}
+	tx, err := db.Begin()
+	if err != nil {
+		q.Close()
+		return nil, err
+	}
+	for _, statement := range []string{
+		"CREATE TABLE IF NOT EXISTS batches (seq INTEGER PRIMARY KEY AUTOINCREMENT, identity TEXT NOT NULL, batch_id TEXT NOT NULL UNIQUE, mode TEXT NOT NULL, payload BLOB NOT NULL, bytes INTEGER NOT NULL, traffic_bytes INTEGER NOT NULL, created_at INTEGER NOT NULL)",
+		"CREATE INDEX IF NOT EXISTS idx_batches_identity ON batches(identity,seq)",
+		"CREATE TABLE IF NOT EXISTS audit_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,identity TEXT NOT NULL,event_id TEXT NOT NULL,payload BLOB NOT NULL,bytes INTEGER NOT NULL,hits INTEGER NOT NULL,created_at INTEGER NOT NULL,UNIQUE(identity,event_id))",
+		"CREATE INDEX IF NOT EXISTS idx_audit_events_identity ON audit_events(identity,seq)",
+		"CREATE TABLE IF NOT EXISTS audit_metrics(identity TEXT PRIMARY KEY,dropped INTEGER NOT NULL DEFAULT 0,last_success INTEGER NOT NULL DEFAULT 0,last_error TEXT NOT NULL DEFAULT '')",
+		"PRAGMA user_version=2"} {
+		if _, err = tx.Exec(statement); err != nil {
+			tx.Rollback()
+			q.Close()
+			return nil, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		q.Close()
+		return nil, err
+	}
+
 	var result string
 	if err = db.QueryRow("PRAGMA quick_check").Scan(&result); err != nil || result != "ok" {
 		q.Close()

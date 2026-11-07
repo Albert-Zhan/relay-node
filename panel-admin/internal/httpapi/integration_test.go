@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/store"
 	mysql "github.com/go-sql-driver/mysql"
 	"github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
 )
 
 // Uses an isolated temporary database and Redis prefix; never flushes shared data.
@@ -205,6 +207,129 @@ func TestIntegration(t *testing.T) {
 		t.Fatal("cleanup did not remove old rows", cleaned)
 	}
 
+	// Retention must not resurrect events when an ACK is lost before cleanup.
+	check(request("POST", nodePath("users/detectlog"), report, nil), 200)
+	replayView := check(request("GET", logsPath, nil, nil), 200)
+	if replayView["total"] != float64(0) {
+		t.Fatal("cleaned event resurrected")
+	}
+	hit["count"] = 4
+	check(request("POST", nodePath("users/detectlog"), report, nil), 409)
+	hit["count"] = 3
+	// Query cost stays bounded for a full 200-event request.
+	type queryKey struct{}
+	var queryCount atomic.Int32
+	callbackName := "test-audit-batch-queries"
+	if err := db.DB.Callback().Query().After("gorm:query").Register(callbackName, func(tx *gorm.DB) {
+		if tx.Statement.Context.Value(queryKey{}) == true {
+			queryCount.Add(1)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Callback().Query().Remove(callbackName)
+	events := make([]store.DetectionEvent, 200)
+	eventNow := time.Now().UTC()
+	for i := range events {
+		events[i] = store.DetectionEvent{RuleID: rid, UserID: uid, EventID: newDetectionID(), Destination: "tcp:batch.example.org:443", Action: "block", Count: 1, FirstSeen: eventNow.Unix(), LastSeen: eventNow.Unix()}
+	}
+	if err := db.ApplyDetection(context.WithValue(context.Background(), queryKey{}, true), nid, events, eventNow); err != nil {
+		t.Fatal(err)
+	}
+	if queryCount.Load() > 8 {
+		t.Fatalf("audit lookup count scales per event: %d", queryCount.Load())
+	}
+	// Concurrent replays use the receipt ledger and cannot duplicate logs.
+	var auditWG sync.WaitGroup
+	auditErrors := make(chan error, 4)
+	for range 4 {
+		auditWG.Add(1)
+		go func() {
+			defer auditWG.Done()
+			auditErrors <- db.ApplyDetection(context.Background(), nid, events, eventNow)
+		}()
+	}
+	auditWG.Wait()
+	close(auditErrors)
+	for err := range auditErrors {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var auditCount int64
+	db.DB.Model(&store.DetectionLog{}).Where("node_id = ?", nid).Count(&auditCount)
+	if auditCount != 200 {
+		t.Fatal("replayed audit duplicated", auditCount)
+	}
+	// An old pre-migration row has no receipt; cleanup must seed one first.
+	legacyID := newDetectionID()
+	legacyRow := store.DetectionLog{NodeID: nid, UserID: uid, RuleID: rid, EventID: legacyID, RuleName: "Old rule", Destination: "tcp:old.example.org:443", Action: "block", Count: 1, FirstSeen: eventNow, LastSeen: eventNow, CreatedAt: eventNow.AddDate(0, 0, -40)}
+	if err := db.DB.Create(&legacyRow).Error; err != nil {
+		t.Fatal(err)
+	}
+	db.DB.Model(&store.DetectionLog{}).Where("node_id = ?", nid).Update("created_at", eventNow.AddDate(0, 0, -40))
+	recent := events[0]
+	recent.EventID = newDetectionID()
+	if err := db.ApplyDetection(context.Background(), nid, []store.DetectionEvent{recent}, eventNow); err != nil {
+		t.Fatal(err)
+	}
+	policyPath := "/api/admin/detection/retention"
+	policyView := check(request("GET", policyPath, nil, nil), 200)
+	if policyView["enabled"] != false {
+		t.Fatal("retention enabled by default")
+	}
+	check(request("PUT", policyPath, map[string]any{"enabled": true, "keep_days": 0, "batch_size": 100, "interval_minutes": 60}, nil), 400)
+	check(request("PUT", policyPath, map[string]any{"enabled": true, "keep_days": 30, "batch_size": 100, "interval_minutes": 60}, nil), 200)
+	ranCount := atomic.Int32{}
+	cleanupErrors := make(chan error, 2)
+	var cleanupWG sync.WaitGroup
+	for range 2 {
+		cleanupWG.Add(1)
+		go func() {
+			defer cleanupWG.Done()
+			ran, e := db.RunDetectionRetention(context.Background(), eventNow.Add(time.Second))
+			if ran {
+				ranCount.Add(1)
+			}
+			cleanupErrors <- e
+		}()
+	}
+	cleanupWG.Wait()
+	close(cleanupErrors)
+	for err := range cleanupErrors {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ranCount.Load() != 1 {
+		t.Fatal("retention replicas repeated a due run", ranCount.Load())
+	}
+	policyView = check(request("GET", policyPath, nil, nil), 200)
+	if policyView["last_deleted"] != float64(100) {
+		t.Fatal("cleanup batch limit ignored", policyView)
+	}
+	if _, err := db.RunDetectionRetention(context.Background(), eventNow.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RunDetectionRetention(context.Background(), eventNow.Add(4*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	policyView = check(request("GET", policyPath, nil, nil), 200)
+	if policyView["total_deleted"] != float64(201) {
+		t.Fatal(policyView)
+	}
+	replayOld := store.DetectionEvent{RuleID: rid, UserID: uid, EventID: legacyID, Destination: legacyRow.Destination, Action: "block", Count: 1, FirstSeen: eventNow.Unix(), LastSeen: eventNow.Unix()}
+	if err := db.ApplyDetection(context.Background(), nid, []store.DetectionEvent{replayOld}, eventNow); err != nil {
+		t.Fatal(err)
+	}
+	db.DB.Model(&store.DetectionLog{}).Where("node_id = ?", nid).Count(&auditCount)
+	if auditCount != 1 {
+		t.Fatal("cleanup removed recent row or replay resurrected old row", auditCount)
+	}
+	check(request("PUT", policyPath, map[string]any{"enabled": false, "keep_days": 30, "batch_size": 100, "interval_minutes": 60}, nil), 200)
+	if ran, err := db.RunDetectionRetention(context.Background(), eventNow.Add(24*time.Hour)); err != nil || ran {
+		t.Fatal("disabled retention ran", ran, err)
+	}
 	// New traffic transport: atomic receipt + accounting, hash conflict and concurrent replay.
 	batchID := "32345678-1234-4321-8123-123456789abc"
 	batch := map[string]any{"batch_id": batchID, "data": []store.Traffic{{UserID: uid, Upload: 2}}}
@@ -261,11 +386,17 @@ func TestIntegration(t *testing.T) {
 	db.DB.Where("node_id = ?", nid).Delete(&store.DailyUsage{})
 	// Runtime ACKs are separate from fetching a node configuration.
 	desired := check(request("GET", np, nil, nil), 200)["node"].(map[string]any)
-	runtimeBody := map[string]any{"observed_at": time.Now().Unix(), "state": "running", "listener_ready": true, "applied_config_revision": desired["desired_config_revision"], "applied_rules_revision": desired["desired_rules_revision"], "xrayr_version": "test", "core_version": "test", "report_interval": 1, "pending_batches": 2, "pending_bytes": 123}
+	runtimeBody := map[string]any{"observed_at": time.Now().Unix(), "state": "running", "listener_ready": true, "applied_config_revision": desired["desired_config_revision"], "applied_rules_revision": desired["desired_rules_revision"], "xrayr_version": "test", "core_version": "test", "report_interval": 1, "pending_batches": 2, "pending_bytes": 123, "audit_status_version": 1, "audit_pending_events": 2, "audit_pending_hits": 9, "audit_dropped_total": 7, "audit_last_error": "audit_report_failed"}
 	check(request("POST", "/api/node/v1/status", runtimeBody, auth), 200)
 	verified := check(request("GET", np, nil, nil), 200)["node"].(map[string]any)
 	if verified["online"] != true || verified["runtime"].(map[string]any)["pending_bytes"] != float64(123) {
 		t.Fatal("runtime not exposed", verified)
+	}
+
+	auditStatus := check(request("GET", fmt.Sprintf("/api/admin/detection/status?node_id=%d", nid), nil, nil), 200)
+	auditItems := auditStatus["items"].([]any)
+	if len(auditItems) != 1 || auditItems[0].(map[string]any)["dropped_total"] != float64(7) {
+		t.Fatal("audit health not visible", auditStatus)
 	}
 	oldTime := runtimeBody["observed_at"].(int64)
 	runtimeBody["observed_at"] = oldTime - 1

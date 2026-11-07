@@ -23,6 +23,7 @@ type Config struct {
 }
 
 type NodeInfo struct {
+	AuditStatusVersion  int
 	TrafficVersion      int
 	StatusVersion       int
 	ConfigRevision      string

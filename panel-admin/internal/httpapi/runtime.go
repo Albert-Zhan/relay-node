@@ -26,7 +26,7 @@ func digest(value any) (string, error) {
 }
 func (s *Server) nodeRuntimeData(node store.Node, view nodeView) (gin.H, string, error) {
 	sort, custom := protocol.Runtime(node.Protocol, view.Settings)
-	ext := gin.H{"version": 1, "traffic_version": 1, "status_version": 1}
+	ext := gin.H{"version": 1, "traffic_version": 1, "status_version": 1, "audit_status_version": 1}
 	data := gin.H{"sort": sort, "server": node.Address, "node_speedlimit": node.SpeedLimit, "custom_config": custom, "type": "Panel Admin", "version": "2026.11", "api_version": "sspanel-master-v1", "extensions": gin.H{"xrayr": ext}}
 	if view.CertificateID != 0 {
 		var profile store.Certificate
@@ -104,6 +104,19 @@ func (s *Server) managedRuntime(c *gin.Context) {
 	if input.OldestPendingAt != nil && input.OldestPendingAt.Unix() > now.Unix()+300 {
 		valid = false
 	}
+
+	if input.AuditStatusVersion < 0 || input.AuditStatusVersion > 1 {
+		valid = false
+	}
+	if input.AuditStatusVersion == 1 {
+		auditErrors := map[string]bool{"": true, "audit_queue_write_failed": true, "audit_queue_read_failed": true, "audit_queue_ack_failed": true}
+		valid = valid && input.AuditPendingEvents >= 0 && input.AuditPendingEvents <= 100000 && input.AuditPendingHits >= 0 && input.AuditStorageBytes >= 0 && input.AuditBufferedEvents >= 0 && input.AuditBufferedEvents <= 12288 && input.AuditBufferedHits >= 0 && input.AuditDroppedTotal >= 0 && (input.AuditLastError == "" || input.AuditLastError == "audit_report_failed") && auditErrors[input.AuditStorageError]
+		for _, v := range []*time.Time{input.AuditOldestPendingAt, input.AuditLastSuccessAt} {
+			if v != nil && (v.Unix() <= 0 || v.Unix() > now.Unix()+300) {
+				valid = false
+			}
+		}
+	}
 	if !valid {
 		nodeError(c, 400, "Invalid runtime status.")
 		return
@@ -124,7 +137,14 @@ func (s *Server) managedRuntime(c *gin.Context) {
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		return tx.Save(&input).Error
+		if err := tx.Save(&input).Error; err != nil {
+			return err
+		}
+		if input.AuditStatusVersion == 1 {
+			audit := store.NodeAuditRuntime{NodeID: input.NodeID, ObservedAt: input.ObservedAt, LastSeenAt: now, PendingEvents: input.AuditPendingEvents, PendingHits: input.AuditPendingHits, StorageBytes: input.AuditStorageBytes, BufferedEvents: input.AuditBufferedEvents, BufferedHits: input.AuditBufferedHits, DroppedTotal: input.AuditDroppedTotal, OldestPendingAt: input.AuditOldestPendingAt, LastSuccessAt: input.AuditLastSuccessAt, LastError: input.AuditLastError, StorageError: input.AuditStorageError}
+			return tx.Save(&audit).Error
+		}
+		return nil
 	})
 	if err != nil {
 		fail(c, err)

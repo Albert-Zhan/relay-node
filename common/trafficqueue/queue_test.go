@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/XrayR-project/XrayR/api"
 )
@@ -81,6 +82,12 @@ func TestCrashHelper(t *testing.T) {
 	if q.Enqueue("panel|1", "v1", []api.UserTraffic{{UID: 7, Upload: 123}}) != nil {
 		os.Exit(3)
 	}
+	if q.EnqueueAudit("panel|1", []api.DetectResult{{UID: 7, RuleID: 1, EventID: "12345678-1234-4321-8123-123456789abc", Destination: "tcp:example.com:443", Action: "block", Count: 3, FirstSeen: time.Now().Unix(), LastSeen: time.Now().Unix()}}) != nil {
+		os.Exit(4)
+	}
+	if q.AddAuditDrops("panel|1", 9) != nil {
+		os.Exit(5)
+	}
 	fmt.Println("committed")
 	select {}
 }
@@ -113,6 +120,15 @@ func TestCommittedWALSurvivesSIGKILL(t *testing.T) {
 	if err != nil || batch == nil || batch.Rows[0].Upload != 123 {
 		t.Fatal(batch, err)
 	}
+	audit, err := q.PeekAudit("panel|1")
+	if err != nil || len(audit) != 1 || audit[0].Count != 3 {
+		t.Fatal(audit, err)
+	}
+	stats, err := q.AuditStats("panel|1")
+	if err != nil || stats.Dropped != 9 {
+		t.Fatal(stats, err)
+	}
+
 }
 
 func TestNewerQueueFormatRejected(t *testing.T) {
@@ -121,7 +137,7 @@ func TestNewerQueueFormatRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = q.db.Exec("PRAGMA user_version=2"); err != nil {
+	if _, err = q.db.Exec("PRAGMA user_version=3"); err != nil {
 		t.Fatal(err)
 	}
 	q.Close()

@@ -30,6 +30,10 @@ type LimitInfo struct {
 // Controller serializes node updates, reports and certificate renewal in one
 // cancellable worker. mu also protects snapshots taken by reload and shutdown.
 type Controller struct {
+	auditError               string
+	auditStorageError        string
+	auditDropPending         int64
+	auditDropSeen            map[string]int64
 	trafficQueue             *trafficqueue.Queue
 	appliedConfigRevision    string
 	appliedRulesRevision     string
@@ -210,12 +214,21 @@ func (c *Controller) run() {
 	defer c.wg.Done()
 	ticker := time.NewTicker(time.Duration(c.config.UpdatePeriodic) * time.Second)
 	defer ticker.Stop()
+	auditTicker := time.NewTicker(min(5*time.Second, time.Duration(c.config.UpdatePeriodic)*time.Second))
+	defer auditTicker.Stop()
 	lastCert := time.Now()
 	c.reportRuntime()
 	for {
 		select {
 		case <-c.ctx.Done():
 			return
+		case <-auditTicker.C:
+			c.mu.Lock()
+			err := c.persistAuditMode(false)
+			c.mu.Unlock()
+			if err != nil {
+				c.logger.Warn("Audit persistence failed; buffered events retained")
+			}
 		case <-ticker.C:
 			for i, execute := range []func() error{c.nodeInfoMonitor, c.userInfoMonitor} {
 				if c.ctx.Err() != nil {
@@ -273,7 +286,7 @@ func (c *Controller) Close() error {
 	defer cancel()
 	c.bindContext(ctx)
 	c.collectTraffic()
-	errs = append(errs, c.flushTraffic())
+	errs = append(errs, c.flushTraffic(), c.flushAuditFinal())
 	errs = append(errs, c.DeleteInboundLimiter(c.Tag))
 	c.reportRuntimeLocked()
 	return errors.Join(errs...)
@@ -387,7 +400,7 @@ func (c *Controller) userInfoMonitor() error {
 	c.collectTraffic()
 	c.flushCertificateStatus()
 	if c.suspended {
-		return c.flushTraffic()
+		return errors.Join(c.flushTraffic(), c.flushAudit())
 	}
 	var errs []error
 	errs = append(errs, c.flushTraffic())
@@ -396,33 +409,7 @@ func (c *Controller) userInfoMonitor() error {
 		err = c.apiClient.ReportNodeOnlineUsers(online)
 	}
 	errs = append(errs, err)
-	err = nil
-	if len(c.pendingDetect) < 4096 {
-		var detected *[]api.DetectResult
-		detected, err = c.GetDetectResult(c.Tag)
-		if err == nil {
-			for _, result := range *detected {
-				c.pendingDetect[result] = true
-			}
-		}
-	}
-	if err == nil {
-		for len(c.pendingDetect) > 0 {
-			results := make([]api.DetectResult, 0, 200)
-			for result := range c.pendingDetect {
-				results = append(results, result)
-				if len(results) == 200 {
-					break
-				}
-			}
-			if err = c.apiClient.ReportIllegal(&results); err != nil {
-				break
-			}
-			for _, result := range results {
-				delete(c.pendingDetect, result)
-			}
-		}
-	}
+	err = c.flushAudit()
 	errs = append(errs, err)
 	return errors.Join(errs...)
 }

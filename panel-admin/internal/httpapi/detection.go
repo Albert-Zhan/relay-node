@@ -3,6 +3,7 @@ package httpapi
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -201,17 +202,9 @@ func (s *Server) nodeDetectionLogs(c *gin.Context) {
 	if !s.matchNode(c) {
 		return
 	}
+
 	var input struct {
-		Data []struct {
-			RuleID      uint64 `json:"list_id"`
-			UserID      uint64 `json:"user_id"`
-			EventID     string `json:"event_id"`
-			Destination string `json:"destination"`
-			Action      string `json:"action"`
-			Count       int64  `json:"count"`
-			FirstSeen   int64  `json:"first_seen"`
-			LastSeen    int64  `json:"last_seen"`
-		} `json:"data"`
+		Data []store.DetectionEvent `json:"data"`
 	}
 	if !bind(c, &input) {
 		return
@@ -220,46 +213,30 @@ func (s *Server) nodeDetectionLogs(c *gin.Context) {
 		nodeError(c, 400, "Invalid data.")
 		return
 	}
-	node := nodeFrom(c)
 	now := time.Now().UTC()
-	rows := make([]store.DetectionLog, 0, len(input.Data))
-	err := s.Store.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		for _, item := range input.Data {
-			var rule store.DetectionRule
-			var user store.NodeUser
-			if err := tx.First(&rule, item.RuleID).Error; item.RuleID == 0 || err != nil {
-				return fmt.Errorf("unknown rule")
+	for i := range input.Data {
+		row := &input.Data[i]
+		if row.EventID == "" {
+			if row.Destination != "" || row.Action != "" || row.Count != 0 || row.FirstSeen != 0 || row.LastSeen != 0 {
+				nodeError(c, 400, "Missing event identity.")
+				return
 			}
-			if err := tx.First(&user, "node_id = ? AND user_id = ?", node.ID, item.UserID).Error; err != nil {
-				return fmt.Errorf("unknown user")
-			}
-			if item.EventID == "" {
-				// Legacy SSPanel reports carry only IDs and have no retry identity.
-				if item.Destination != "" || item.Action != "" || item.Count != 0 || item.FirstSeen != 0 || item.LastSeen != 0 {
-					return fmt.Errorf("missing event ID")
-				}
-				item.EventID = newDetectionID()
-				item.Action = "block"
-				item.Count = 1
-				item.FirstSeen = now.Unix()
-				item.LastSeen = now.Unix()
-			} else {
-				if !validDetectionID(item.EventID) {
-					return fmt.Errorf("invalid event ID")
-				}
-				if !validDestination(item.Destination) || item.Count <= 0 || item.Count > 1_000_000_000 || item.FirstSeen <= 0 || item.LastSeen < item.FirstSeen || item.LastSeen > now.Unix()+300 || (item.Action != "block" && item.Action != "log") {
-					return fmt.Errorf("invalid event")
-				}
-			}
-			rows = append(rows, store.DetectionLog{NodeID: node.ID, UserID: item.UserID, RuleID: item.RuleID, EventID: item.EventID, RuleName: rule.Name, Destination: item.Destination, Action: item.Action, Count: item.Count, FirstSeen: time.Unix(item.FirstSeen, 0).UTC(), LastSeen: time.Unix(item.LastSeen, 0).UTC(), CreatedAt: now})
+			row.EventID = newDetectionID()
+			row.Action = "block"
+			row.Count = 1
+			row.FirstSeen = now.Unix()
+			row.LastSeen = now.Unix()
+			row.Legacy = true
 		}
-		if len(rows) == 0 {
-			return nil
+	}
+	if err := s.Store.ApplyDetection(c.Request.Context(), nodeFrom(c).ID, input.Data, now); err != nil {
+		if errors.Is(err, store.ErrDetectionConflict) {
+			nodeError(c, 409, "Detection event conflict.")
+		} else if errors.Is(err, store.ErrDetectionInvalid) {
+			nodeError(c, 400, "Detection report rejected.")
+		} else {
+			nodeError(c, 503, "Detection storage unavailable.")
 		}
-		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "node_id"}, {Name: "event_id"}}, DoNothing: true}).Create(&rows).Error
-	})
-	if err != nil {
-		nodeError(c, 400, "Detection report rejected.")
 		return
 	}
 	nodeOK(c, nil)
@@ -312,16 +289,10 @@ func (s *Server) cleanupDetectionLogs(c *gin.Context) {
 	}
 	var removed int64
 	err := s.Store.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		var ids []uint64
-		if err := tx.Model(&store.DetectionLog{}).Where("created_at < ?", time.Now().UTC().AddDate(0, 0, -input.Days)).Order("id ASC").Limit(5000).Pluck("id", &ids).Error; err != nil {
+		var err error
+		removed, err = store.DeleteDetectionBefore(tx, time.Now().UTC().AddDate(0, 0, -input.Days), 5000)
+		if err != nil {
 			return err
-		}
-		if len(ids) > 0 {
-			result := tx.Where("id IN ?", ids).Delete(&store.DetectionLog{})
-			if result.Error != nil {
-				return result.Error
-			}
-			removed = result.RowsAffected
 		}
 		return tx.Create(&store.Audit{AdminID: adminFrom(c).ID, Action: "detection.cleanup", Resource: fmt.Sprint(removed), IP: c.ClientIP(), CreatedAt: time.Now().UTC()}).Error
 	})
