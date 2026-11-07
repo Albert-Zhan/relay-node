@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/mail"
+	"net/url"
 	"strings"
 	"time"
 
@@ -312,7 +313,12 @@ func (s *Server) managedNodeAuth(c *gin.Context) {
 				trusted = true
 			}
 		}
-		if peer == nil || !(peer.IsLoopback() || trusted && c.GetHeader("X-Forwarded-Proto") == "https") {
+		development := false
+		if origin, err := url.Parse(s.Config.PublicURL); err == nil && origin.Scheme == "http" && peer != nil && peer.IsLoopback() {
+			ip := net.ParseIP(origin.Hostname())
+			development = origin.Hostname() == "localhost" || ip != nil && ip.IsLoopback()
+		}
+		if peer == nil || !(development || trusted && c.GetHeader("X-Forwarded-Proto") == "https") {
 			nodeError(c, http.StatusForbidden, "HTTPS required.")
 			return
 		}

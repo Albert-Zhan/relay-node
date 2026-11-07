@@ -76,10 +76,11 @@ func testCertificateIntegration(t *testing.T, s *Server, request func(string, st
 		t.Fatal(view)
 	}
 	etag := info.Header().Get("ETag")
+	directPeer := "192.0.2.10:1234"
 	managed := func(path, method, key string, body any, secure bool, forwarded string) *httptest.ResponseRecorder {
 		raw, _ := json.Marshal(body)
 		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
-		req.RemoteAddr = "192.0.2.10:1234"
+		req.RemoteAddr = directPeer
 		req.Header.Set("Authorization", "Bearer "+key)
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Forwarded-Proto", forwarded)
@@ -96,6 +97,14 @@ func testCertificateIntegration(t *testing.T, s *Server, request func(string, st
 	originalURL := s.Config.PublicURL
 	s.Config.PublicURL = "https://panel.test"
 	check(managed(cp, "GET", key, nil, false, ""), 403) // PublicURL is not proof of transport
+	directPeer = "127.0.0.1:1234"
+	check(managed(cp, "GET", key, nil, false, "https"), 403) // a local reverse proxy is not a development origin
+	s.Config.TrustedProxies = []string{"127.0.0.1"}
+	check(managed(cp, "GET", key, nil, false, "https"), 200)
+	s.Config.TrustedProxies = nil
+	s.Config.PublicURL = "http://127.0.0.1:8080"
+	check(managed(cp, "GET", key, nil, false, ""), 200)
+	directPeer = "192.0.2.10:1234"
 	s.Config.PublicURL = originalURL
 	s.Config.TrustedProxies = []string{"192.0.2.10/32"}
 	check(managed(cp, "GET", key, nil, false, "https"), 200)

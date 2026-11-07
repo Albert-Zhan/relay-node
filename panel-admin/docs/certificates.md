@@ -45,7 +45,7 @@ DNS 使用 Let's Encrypt。创建正式 CA 证书表示同意其服务条款。�
 
 DNS 凭据、ACME 账户密钥和证书私钥使用 `PANEL_MASTER_KEY` 加密后保存到 MySQL；列表不返回明文。节点只可使用自己的独立接入密钥下载绑定证书，不会获得 DNS 凭据。多个节点绑定同一证书意味着共享该私钥；需要隔离时分别签发。
 
-节点下载使用 HTTPS + Bearer，拒绝重定向。反代终止 TLS 时，必须将实际直连代理来源写入 `PANEL_TRUSTED_PROXIES`，由代理覆盖 `X-Forwarded-Proto: https`；仅设置 `PANEL_PUBLIC_URL=https://...` 不够。本机 loopback HTTP 仅用于开发。
+节点下载使用 HTTPS + Bearer，拒绝重定向。反代终止 TLS 时，必须将实际直连代理来源写入 `PANEL_TRUSTED_PROXIES`，由代理覆盖 `X-Forwarded-Proto: https`；仅设置 `PANEL_PUBLIC_URL=https://...` 不够。本机 loopback HTTP 仅用于开发，要求 `PANEL_PUBLIC_URL` 也为 loopback HTTP；生产环境即使反代来源为 127.0.0.1，也必须显式加入可信代理并提供 HTTPS 转发头。
 
 备份 MySQL 与原主密钥，包括证书所有历史版本和 ACME 账户。升级启动自动执行新增的 `002_certificates.sql` 迁移，不修改既有迁移。节点持久化配置目录中的 `cert/managed/`（含私钥），对备份使用访问控制。删除证书前先解除节点绑定；删除节点自动解除绑定，旧版本不会自动清理。
 

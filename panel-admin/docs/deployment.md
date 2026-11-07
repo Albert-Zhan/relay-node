@@ -42,7 +42,7 @@ panel.example.com {
 
 设置 `PANEL_PUBLIC_URL=https://panel.example.com`，执行 `docker compose up -d panel` 应用环境变更。HTTPS origin 会启用 Secure 会话 Cookie。浏览器地址、协议和端口必须与该值一致，否则写请求被来源校验拒绝。
 
-只将实际反代来源 IP / 网络写入 `PANEL_TRUSTED_PROXIES`；容器中看到的来源可能是 Docker 网桥网关。不要设置 `0.0.0.0/0` 或 `::/0`。证书私钥接口只接受直接 TLS、受信反代明确传入的 `X-Forwarded-Proto: https`，或本机 loopback HTTP。仅设置 HTTPS 的 `PANEL_PUBLIC_URL` 不能替代可信代理配置。未配置可信代理时，转发头被忽略，登录限流与来源白名单按直接连接 IP 判断。反代必须覆盖客户端伪造的转发头，限制请求体为 1 MiB，并正确传递 Host。
+只将实际反代来源 IP / 网络写入 `PANEL_TRUSTED_PROXIES`；容器中看到的来源可能是 Docker 网桥网关。不要设置 `0.0.0.0/0` 或 `::/0`。证书私钥接口只接受直接 TLS、受信反代明确传入的 `X-Forwarded-Proto: https`，或面板 origin 与直连来源均为 loopback HTTP 的开发访问。仅设置 HTTPS 的 `PANEL_PUBLIC_URL` 不能替代可信代理配置。未配置可信代理时，转发头被忽略，登录限流与来源白名单按直接连接 IP 判断。反代必须覆盖客户端伪造的转发头，限制请求体为 1 MiB，并正确传递 Host。
 
 节点密钥在旧 API 的 query 中传递；访问日志可能含密钥、用户 ID。反代不记录 `/mod_mu` 查询字符串，或关闭这组路径的访问日志。Go 服务默认不打印请求 URL、正文与数据库 SQL。不要将 Go 8080、MySQL、Redis 暴露给公网绕过入口。
 
