@@ -2,7 +2,7 @@ package sspanel
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"reflect"
@@ -29,7 +29,9 @@ type APIClient struct {
 
 // New create api instance
 func New(apiConfig *api.Config) *APIClient {
-	client := resty.New()
+	client := resty.New().
+		SetJSONMarshaler(func(v any) ([]byte, error) { return json.Marshal(v) }).
+		SetJSONUnmarshaler(func(data []byte, v any) error { return json.Unmarshal(data, v) })
 
 	client.SetRetryCount(0) // The controller retries reports; POST delivery may be ambiguous.
 	if apiConfig.Timeout > 0 {

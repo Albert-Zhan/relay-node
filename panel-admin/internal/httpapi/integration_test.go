@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -84,7 +84,7 @@ func TestIntegration(t *testing.T) {
 	request := func(method, path string, body any, headers map[string]string) *httptest.ResponseRecorder {
 		var buf bytes.Buffer
 		if body != nil {
-			if err := json.NewEncoder(&buf).Encode(body); err != nil {
+			if err := json.MarshalWrite(&buf, body); err != nil {
 				t.Fatal(err)
 			}
 		}

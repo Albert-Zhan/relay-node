@@ -2,6 +2,8 @@
 
 所有管理接口使用 JSON。大小上限 1 MiB，未知字段拒绝；ID 为正整数，列表使用 `page` / `page_size`，每页最多 100。错误使用 HTTP 4xx / 5xx 与 `{ "error": "..." }`，不返回数据库内部信息。时间为 UTC RFC3339。
 
+JSON 编解码使用 Go JSON v2。请求字段名区分大小写，重复字段、无效 UTF-8、管理 / 上报模型中的未知字段和尾随 JSON 值会被拒绝。响应中的普通 nil 切片 / map 按 v2 默认输出 `[]` / `{}`；配置 ETag 使用确定性编码。
+
 ## 管理 API
 
 前缀 `/api/admin`。`POST /login` 输入 `{ "name": "admin", "password": "..." }`，成功返回 `{ "name": "admin", "csrf_token": "..." }`，并设置 HttpOnly、SameSite=Strict 会话 Cookie；HTTPS 使用 Secure。登录每来源 IP 每分钟最多 10 次。

@@ -3,7 +3,8 @@ package mylego
 import (
 	"bytes"
 	"crypto/x509"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,7 +91,7 @@ func (s *CertificatesStorage) SaveResource(certRes *certificate.Resource) {
 		log.Panicf("Unable to save pem without private key for domain %s\n\t%v; are you using a CSR?", domain, err)
 	}
 
-	jsonBytes, err := json.MarshalIndent(certRes, "", "\t")
+	jsonBytes, err := json.Marshal(certRes, jsontext.WithIndent("\t"), json.Deterministic(true))
 	if err != nil {
 		log.Panicf("Unable to marshal CertResource for domain %s\n\t%v", domain, err)
 	}

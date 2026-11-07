@@ -1,7 +1,7 @@
 package httpapi
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"time"
 
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/protocol"
@@ -70,5 +70,5 @@ func (s *Server) userConnections(c *gin.Context) {
 		}
 		items = append(items, gin.H{"node_id": node.ID, "name": node.Name, "protocol": node.Protocol, "enabled": node.Enabled, "config": protocol.ClientConfig(node.Protocol, node.Address, view.Settings, credentials)})
 	}
-	c.JSON(200, gin.H{"items": items})
+	writeJSON(c, 200, gin.H{"items": items})
 }

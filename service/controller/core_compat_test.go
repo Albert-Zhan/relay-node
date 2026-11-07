@@ -2,7 +2,7 @@ package controller_test
 
 import (
 	"encoding/base64"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"github.com/xtls/xray-core/proxy/freedom"
 	"strings"
 	"testing"
@@ -23,7 +23,7 @@ func TestCoreMigrationRejectsRemovedOptions(t *testing.T) {
 		{"removed_header", "aes-128-gcm", `{"type":"srtp"}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			node := &api.NodeInfo{NodeType: "Shadowsocks", Port: 12345, CypherMethod: tc.cipher, TransportProtocol: "tcp", Header: json.RawMessage(tc.header)}
+			node := &api.NodeInfo{NodeType: "Shadowsocks", Port: 12345, CypherMethod: tc.cipher, TransportProtocol: "tcp", Header: jsontext.Value(tc.header)}
 			if _, err := controller.InboundBuilder(&controller.Config{DisableIVCheck: tc.disableIV}, node, "test"); err == nil {
 				t.Fatal("removed option was silently accepted")
 			}

@@ -70,6 +70,8 @@ bash scripts/test-docker.sh xrayr:ci
 
 ## 依赖、兼容与文档
 
+自有 JSON 处理使用 `encoding/json/v2`，原始 JSON 使用 `encoding/json/jsontext.Value`。SSPanel HTTP 编解码显式接入 v2；给 Xray 核心模型生成配置时保留 nil 集合的 `null` 语义，避免改变 `clients` / `users` 等字段的含义。
+
 普通依赖、Go 工具链和 Xray-core 升级分别评估。更新核心要核对发行提交与实际 Go 模块版本，检查面板参数、协议 API、真实代理链路、TLS / REALITY、SS2022 和目标架构。漏洞扫描基线规则见 [security/README.md](security/README.md)。
 
 当前代码不接受已移除的 Shadowsocks `none/plain`、SS2022 多用户 ChaCha20、`DisableIVCheck: true` 及旧的部分传输伪装头。MPTCP 默认由固定核心及模块 `godebug` 关闭。证书使用控制器管理的快照，未启用核心的后台 OCSP 刷新；不要绕过相关回归直接恢复旧机制。

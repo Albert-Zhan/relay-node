@@ -1,7 +1,7 @@
 package api
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
 	"regexp"
 )
 
@@ -40,7 +40,7 @@ type NodeInfo struct {
 	CypherMethod        string
 	ServerKey           string
 	ServiceName         string
-	Header              json.RawMessage
+	Header              jsontext.Value
 	Headers             map[string]string
 	EnableREALITY       bool
 	REALITYConfig       *REALITYConfig

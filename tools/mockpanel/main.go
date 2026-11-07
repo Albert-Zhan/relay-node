@@ -3,7 +3,8 @@ package main
 
 import (
 	"encoding/base64"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"flag"
 	"fmt"
 	"log"
@@ -82,8 +83,10 @@ func main() {
 				w.WriteHeader(http.StatusMethodNotAllowed)
 				return
 			}
-			var body struct{ Data []json.RawMessage }
-			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+			var body struct {
+				Data []jsontext.Value `json:"data"`
+			}
+			if err := json.UnmarshalRead(http.MaxBytesReader(w, r.Body, 1<<20), &body); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
@@ -101,7 +104,7 @@ func main() {
 
 func writeJSON(w http.ResponseWriter, data any) {
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(data); err != nil {
+	if err := json.MarshalWrite(w, data); err != nil {
 		log.Print("write response failed")
 	}
 }

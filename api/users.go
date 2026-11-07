@@ -2,14 +2,15 @@ package api
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 )
 
 // DecodeUserArray distinguishes an explicit empty array (revoke all users)
 // from absent/null/invalid data (retain the last successfully applied users).
 func DecodeUserArray(data []byte, target any) error {
-	var rows []json.RawMessage
+	var rows []jsontext.Value
 	if err := json.Unmarshal(data, &rows); err != nil {
 		return fmt.Errorf("decode user array: %w", err)
 	}

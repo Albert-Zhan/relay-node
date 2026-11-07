@@ -1,7 +1,7 @@
 package httpapi
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
@@ -94,7 +94,7 @@ func (s *Server) listNodes(c *gin.Context) {
 		}
 		views = append(views, view)
 	}
-	c.JSON(200, gin.H{"items": views, "total": total, "page": page, "page_size": size})
+	writeJSON(c, 200, gin.H{"items": views, "total": total, "page": page, "page_size": size})
 }
 func (s *Server) getNode(c *gin.Context) {
 	id, ok := idFrom(c)
@@ -117,7 +117,7 @@ func (s *Server) getNode(c *gin.Context) {
 		return
 	}
 	yaml := fmt.Sprintf("ApiHost: %s\nApiKey: %s\nNodeID: %d\n", s.Config.PublicURL, key, id)
-	c.JSON(200, gin.H{"node": view, "api_key": string(key), "xrayr_config": yaml})
+	writeJSON(c, 200, gin.H{"node": view, "api_key": string(key), "xrayr_config": yaml})
 }
 
 func (s *Server) saveNode(c *gin.Context) {
@@ -182,7 +182,7 @@ func (s *Server) saveNode(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"id": node.ID})
+	writeJSON(c, 200, gin.H{"id": node.ID})
 }
 
 func (s *Server) listUsers(c *gin.Context) {
@@ -224,7 +224,7 @@ func (s *Server) listUsers(c *gin.Context) {
 		}
 		views = append(views, userView{User: user, NodeIDs: assigned})
 	}
-	c.JSON(200, gin.H{"items": views, "total": total, "page": page, "page_size": size})
+	writeJSON(c, 200, gin.H{"items": views, "total": total, "page": page, "page_size": size})
 }
 func (s *Server) getUser(c *gin.Context) {
 	id, ok := idFrom(c)
@@ -246,7 +246,7 @@ func (s *Server) getUser(c *gin.Context) {
 		fail(c, errors.New("invalid credentials"))
 		return
 	}
-	c.JSON(200, gin.H{"credentials": credentials})
+	writeJSON(c, 200, gin.H{"credentials": credentials})
 }
 func (s *Server) saveUser(c *gin.Context) {
 	var input userInput
@@ -285,7 +285,7 @@ func (s *Server) saveUser(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"id": user.ID})
+	writeJSON(c, 200, gin.H{"id": user.ID})
 }
 
 func (s *Server) mutation(c *gin.Context, resource, action string, values map[string]any) {
@@ -316,7 +316,7 @@ func (s *Server) mutation(c *gin.Context, resource, action string, values map[st
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"ok": true})
+	writeJSON(c, 200, gin.H{"ok": true})
 }
 func (s *Server) deleteNode(c *gin.Context) {
 	s.mutation(c, "node", "delete", map[string]any{"enabled": false, "deleted_at": time.Now().UTC()})
@@ -377,7 +377,7 @@ func (s *Server) dashboard(c *gin.Context) {
 		uniqueUsers[row.UserID] = true
 		uniqueIPs[row.IP] = true
 	}
-	c.JSON(200, gin.H{"nodes": nodes, "online_nodes": onlineNodes, "users": users, "enabled_users": enabledUsers, "online_users": len(uniqueUsers), "online_ips": len(uniqueIPs), "traffic": totals, "daily": daily, "public_url": s.Config.PublicURL})
+	writeJSON(c, 200, gin.H{"nodes": nodes, "online_nodes": onlineNodes, "users": users, "enabled_users": enabledUsers, "online_users": len(uniqueUsers), "online_ips": len(uniqueIPs), "traffic": totals, "daily": daily, "public_url": s.Config.PublicURL})
 }
 func (s *Server) audits(c *gin.Context) {
 	page, size := pagination(c)
@@ -392,5 +392,5 @@ func (s *Server) audits(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"items": rows, "total": total, "page": page, "page_size": size})
+	writeJSON(c, 200, gin.H{"items": rows, "total": total, "page": page, "page_size": size})
 }

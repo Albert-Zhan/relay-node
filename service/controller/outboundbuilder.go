@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/xtls/xray-core/core"
@@ -42,11 +41,8 @@ func OutboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.
 		loopback := conf.StringList{"127.0.0.1/32"}
 		proxySetting.FinalRules = []*conf.FreedomFinalRuleConfig{{Action: "allow", IP: &loopback}}
 	}
-	var setting json.RawMessage
-	setting, err := json.Marshal(proxySetting)
-	if err != nil {
+	if err := marshalSettings(&outboundDetourConfig.Settings, proxySetting); err != nil {
 		return nil, fmt.Errorf("marshal proxy %s config failed: %s", nodeInfo.NodeType, err)
 	}
-	outboundDetourConfig.Settings = &setting
 	return outboundDetourConfig.Build()
 }

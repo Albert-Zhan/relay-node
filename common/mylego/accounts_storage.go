@@ -3,7 +3,8 @@ package mylego
 import (
 	"crypto"
 	"crypto/x509"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"encoding/pem"
 	"errors"
 	"net/url"
@@ -112,7 +113,7 @@ func (s *AccountsStorage) GetUserID() string {
 }
 
 func (s *AccountsStorage) Save(account *Account) error {
-	jsonBytes, err := json.MarshalIndent(account, "", "\t")
+	jsonBytes, err := json.Marshal(account, jsontext.WithIndent("\t"), json.Deterministic(true))
 	if err != nil {
 		return err
 	}

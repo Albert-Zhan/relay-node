@@ -1,18 +1,18 @@
 package sspanel
 
-import "encoding/json"
+import "encoding/json/jsontext"
 
 // NodeInfoResponse is the response of node
 type NodeInfoResponse struct {
-	Group           int             `json:"node_group"`
-	Class           int             `json:"node_class"`
-	SpeedLimit      float64         `json:"node_speedlimit"`
-	TrafficRate     float64         `json:"traffic_rate"`
-	Sort            *int            `json:"sort"`
-	RawServerString string          `json:"server"`
-	Type            string          `json:"type"`
-	CustomConfig    json.RawMessage `json:"custom_config"`
-	Version         string          `json:"version"`
+	Group           int            `json:"node_group"`
+	Class           int            `json:"node_class"`
+	SpeedLimit      float64        `json:"node_speedlimit"`
+	TrafficRate     float64        `json:"traffic_rate"`
+	Sort            *int           `json:"sort"`
+	RawServerString string         `json:"server"`
+	Type            string         `json:"type"`
+	CustomConfig    jsontext.Value `json:"custom_config"`
+	Version         string         `json:"version"`
 }
 
 type CustomConfig struct {
@@ -28,7 +28,7 @@ type CustomConfig struct {
 	Path            string            `json:"path"`
 	VerifyCert      bool              `json:"verify_cert"`
 	Obfs            string            `json:"obfs"`
-	Header          json.RawMessage   `json:"header"`
+	Header          jsontext.Value    `json:"header"`
 	AllowInsecure   string            `json:"allow_insecure"`
 	Servicename     string            `json:"servicename"`
 	EnableXtls      string            `json:"enable_xtls"`
@@ -65,9 +65,9 @@ type UserResponse struct {
 
 // Response is the common response
 type Response struct {
-	Msg  string          `json:"msg"`
-	Ret  uint            `json:"ret"`
-	Data json.RawMessage `json:"data"`
+	Msg  string         `json:"msg"`
+	Ret  uint           `json:"ret"`
+	Data jsontext.Value `json:"data"`
 }
 
 // PostData is the data structure of post data

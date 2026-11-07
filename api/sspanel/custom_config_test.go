@@ -1,7 +1,7 @@
 package sspanel
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +18,7 @@ func TestCustomConfigSupportsLegacyAndCurrentScalars(t *testing.T) {
 		`{"offset_port_node":8443,"network":"tcp","enable_vless":true,"allow_insecure":false}`,
 		`{"offset_port_node":8443,"network":"tcp","enable_vless":1,"allow_insecure":0}`,
 	} {
-		node, err := c.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: json.RawMessage(raw)})
+		node, err := c.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(raw)})
 		if err != nil || node.Port != 8443 || !node.EnableVless {
 			t.Fatalf("scalar compatibility: %v", err)
 		}
@@ -29,7 +29,7 @@ func TestNestedTransportOptionsOverrideFlatFields(t *testing.T) {
 	c := New(&api.Config{NodeID: 1})
 	for _, alias := range []string{"ws-opts", "ws_opts"} {
 		raw := fmt.Sprintf(`{"offset_port_node":8443,"network":"ws","path":"/old","host":"tls.example.test",%q:{"path":"/nested","headers":{"Host":"ws.example.test","X-Test":"kept"}}}`, alias)
-		node, err := c.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: json.RawMessage(raw)})
+		node, err := c.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(raw)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -39,7 +39,7 @@ func TestNestedTransportOptionsOverrideFlatFields(t *testing.T) {
 	}
 	for _, alias := range []string{"grpc-opts", "grpc_opts"} {
 		raw := fmt.Sprintf(`{"offset_port_node":"8443","network":"grpc","servicename":"old",%q:{"grpc-service-name":"nested","authority":"grpc.example.test"}}`, alias)
-		node, err := c.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: json.RawMessage(raw)})
+		node, err := c.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(raw)})
 		if err != nil || node.ServiceName != "nested" || node.Authority != "grpc.example.test" {
 			t.Fatalf("nested gRPC settings lost: %v", err)
 		}
@@ -50,12 +50,12 @@ func TestCustomConfigRejectsInvalidPortsAndConflictingAliases(t *testing.T) {
 	c := New(&api.Config{NodeID: 1})
 	for _, port := range []string{`0`, `-1`, `65536`, `1.5`, `true`, `[]`, `{}`, `null`, `""`} {
 		raw := fmt.Sprintf(`{"offset_port_node":%s,"network":"tcp"}`, port)
-		if _, err := c.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: json.RawMessage(raw)}); err == nil {
+		if _, err := c.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(raw)}); err == nil {
 			t.Fatalf("invalid port %s accepted", port)
 		}
 	}
 	for _, raw := range []string{`null`, `[]`, `{"offset_port_node":8443,"ws-opts":{},"ws_opts":{}}`, `{"offset_port_node":8443,"grpc-opts":{},"grpc_opts":{}}`} {
-		if _, err := c.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: json.RawMessage(raw)}); err == nil {
+		if _, err := c.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(raw)}); err == nil {
 			t.Fatal("invalid config accepted")
 		}
 	}

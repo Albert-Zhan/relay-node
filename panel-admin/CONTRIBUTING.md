@@ -77,6 +77,12 @@ PANEL_TEST_ADMIN_PASSWORD=browser-test-password bash scripts/test-browser.sh \
 
 联调另需 Python 3、OpenSSL 与 Go。覆盖 VMess、Trojan、SS2022、VLESS 各传输、TLS / REALITY、XHTTP 四种模式、VLESS Encryption、流量上报、密钥更新及节点暂停恢复。脚本创建本地 TLS 1.3 / H2 目标，结束时软删除测试数据，不访问公网伪装站点。二进制可在 [XrayR 仓库](https://github.com/Albert-Zhan/xrayR/tree/dev)通过其构建说明准备，面板独立 CI 不下载该私有仓库。
 
+## JSON 处理
+
+业务与接口使用 `encoding/json/v2`，原始 JSON 使用 `encoding/json/jsontext.Value`。HTTP 响应经本项目的 v2 编码入口写入 Gin，避免退回框架默认的旧 JSON 编码。ETag 编码必须使用 `json.Deterministic(true)`，保持相同配置的哈希稳定。
+
+请求字段严格匹配 JSON 标签，拒绝重复字段、无效 UTF-8、未知字段和尾随 JSON 值。新增请求模型要显式填写 JSON 标签，并补接口回归。
+
 ## 修改约定
 
 - 管理 API、节点协议和计量修改补接口或真实数据流回归，同步 `docs/api.md` 与节点后端。

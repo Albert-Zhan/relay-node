@@ -4,7 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
+	"encoding/json/v2"
 	"io"
 	"net"
 	"net/http"
@@ -47,7 +47,7 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 		w.Header().Set("Content-Type", "application/json")
 		state.requests.Add(1)
 		if state.disabled.Load() && (r.URL.Path == "/mod_mu/nodes/1/info" || r.URL.Path == "/mod_mu/users") {
-			json.NewEncoder(w).Encode(map[string]any{"ret": 0, "msg": "Node is not enabled."})
+			json.MarshalWrite(w, map[string]any{"ret": 0, "msg": "Node is not enabled."})
 			return
 		}
 		if state.broken.Load() {
@@ -88,8 +88,10 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 				state.broken.Store(true)
 			}
 		case "/mod_mu/users/traffic":
-			var payload struct{ Data []map[string]int64 }
-			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			var payload struct {
+				Data []map[string]int64 `json:"data"`
+			}
+			if err := json.UnmarshalRead(r.Body, &payload); err != nil {
 				t.Error(err)
 			}
 			state.mu.Lock()
@@ -102,7 +104,7 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 			w.WriteHeader(404)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"ret": 1, "data": data})
+		json.MarshalWrite(w, map[string]any{"ret": 1, "data": data})
 	}))
 	t.Cleanup(server.Close)
 	return server, state

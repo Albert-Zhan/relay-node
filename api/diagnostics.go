@@ -2,7 +2,8 @@ package api
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net"
@@ -76,8 +77,8 @@ func WrapPanelError(err error, nodeID int, operation string) error {
 	var code *ResponseCodeError
 	var configuration *NodeConfigError
 	var unavailable *NodeUnavailableError
-	var jsonSyntax *json.SyntaxError
-	var jsonType *json.UnmarshalTypeError
+	var jsonSyntax *jsontext.SyntacticError
+	var jsonType *json.SemanticError
 	var regex *syntax.Error
 	var number *strconv.NumError
 	var network net.Error
@@ -96,9 +97,9 @@ func WrapPanelError(err error, nodeID int, operation string) error {
 	case errors.Is(err, context.DeadlineExceeded):
 		e.Reason = "request deadline exceeded"
 	case errors.As(err, &jsonSyntax):
-		e.Reason = fmt.Sprintf("invalid JSON at byte %d", jsonSyntax.Offset)
+		e.Reason = fmt.Sprintf("invalid JSON at byte %d", jsonSyntax.ByteOffset)
 	case errors.As(err, &jsonType):
-		e.Reason = fmt.Sprintf("invalid JSON field type at byte %d", jsonType.Offset)
+		e.Reason = fmt.Sprintf("invalid JSON field type at byte %d", jsonType.ByteOffset)
 	case errors.As(err, &regex):
 		e.Reason = "invalid rule expression"
 	case errors.As(err, &number):

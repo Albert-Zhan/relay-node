@@ -26,12 +26,16 @@ func TestReadLocalRules(t *testing.T) {
 
 func TestDecodeUserArrayRejectsInvalidShapes(t *testing.T) {
 	for _, raw := range []string{"", "null", "{}", "[null]", "[1]", `[{"id":"wrong"}]`} {
-		var users []struct{ ID int }
+		var users []struct {
+			ID int `json:"id"`
+		}
 		if err := DecodeUserArray([]byte(raw), &users); err == nil {
 			t.Fatalf("accepted %q", raw)
 		}
 	}
-	var users []struct{ ID int }
+	var users []struct {
+		ID int `json:"id"`
+	}
 	if err := DecodeUserArray([]byte("[]"), &users); err != nil || users == nil {
 		t.Fatalf("valid empty array: %v", err)
 	}

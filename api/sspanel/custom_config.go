@@ -2,7 +2,8 @@ package sspanel
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"strconv"
 	"strings"
@@ -11,7 +12,7 @@ import (
 // UnmarshalJSON accepts both historical string scalars and current SSPanel
 // numeric/boolean fields without changing the exported legacy field types.
 func (c *CustomConfig) UnmarshalJSON(data []byte) error {
-	var fields map[string]json.RawMessage
+	var fields map[string]jsontext.Value
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
@@ -50,7 +51,7 @@ func (c *CustomConfig) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func configScalar(raw json.RawMessage, boolean bool) (string, error) {
+func configScalar(raw jsontext.Value, boolean bool) (string, error) {
 	raw = bytes.TrimSpace(raw)
 	var text string
 	if bytes.Equal(raw, []byte("null")) {
@@ -67,14 +68,11 @@ func configScalar(raw json.RawMessage, boolean bool) (string, error) {
 	} else if boolean && (bytes.Equal(raw, []byte("true")) || bytes.Equal(raw, []byte("false"))) {
 		text = string(raw)
 	} else {
-		var n json.Number
-		if err := json.Unmarshal(raw, &n); err != nil {
+		n, err := strconv.ParseInt(string(raw), 10, 64)
+		if err != nil {
 			return "", err
 		}
-		if _, err := n.Int64(); err != nil {
-			return "", err
-		}
-		text = n.String()
+		text = strconv.FormatInt(n, 10)
 	}
 	if boolean {
 		switch strings.ToLower(text) {

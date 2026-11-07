@@ -3,7 +3,7 @@ package panel
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
+	"encoding/json/v2"
 	"io"
 	"net"
 	"net/http"
@@ -67,14 +67,14 @@ func TestSSPanelNestedTransportSettingsForwardAndReport(t *testing.T) {
 							Down int64 `json:"d"`
 						} `json:"data"`
 					}
-					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					if err := json.UnmarshalRead(r.Body, &payload); err != nil {
 						t.Error(err)
 					}
 					for _, row := range payload.Data {
 						reported.Add(row.Up + row.Down)
 					}
 				}
-				json.NewEncoder(w).Encode(map[string]any{"ret": 1, "data": data})
+				json.MarshalWrite(w, map[string]any{"ret": 1, "data": data})
 			}))
 			defer server.Close()
 			cfg := runtimeConfig(server.URL)

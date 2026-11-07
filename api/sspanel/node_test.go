@@ -2,7 +2,7 @@ package sspanel
 
 import (
 	"encoding/base64"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -57,7 +57,7 @@ func TestUnsupportedNodesAndTransportsGiveSafeStartupGuidance(t *testing.T) {
 		{new(1), `{"offset_port_node":443,"method":"2022-blake3-aes-128-gcm","server_key":"secret-untrusted-value"}`, "server_key"},
 	} {
 		client := New(&api.Config{NodeID: 7})
-		_, err := client.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: tc.sort, CustomConfig: json.RawMessage(tc.custom)})
+		_, err := client.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: tc.sort, CustomConfig: jsontext.Value(tc.custom)})
 		wrapped := api.WrapPanelError(err, 7, "fetch_node")
 		if wrapped == nil || !strings.Contains(wrapped.Error(), tc.want) || strings.Contains(wrapped.Error(), "secret-untrusted-value") {
 			t.Fatalf("missing or unsafe guidance: %v", wrapped)
@@ -71,7 +71,7 @@ func TestSS2022RejectsWrongMethodAndKeyLengths(t *testing.T) {
 		length int
 	}{{"aes-128-gcm", 16}, {"2022-blake3-aes-128-gcm", 32}, {"2022-blake3-aes-256-gcm", 16}, {"2022-blake3-chacha20-poly1305", 32}} {
 		raw := fmt.Sprintf(`{"offset_port_node":443,"method":%q,"server_key":%q}`, tc.method, base64.StdEncoding.EncodeToString(make([]byte, tc.length)))
-		if _, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(1), CustomConfig: json.RawMessage(raw)}); err == nil {
+		if _, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(1), CustomConfig: jsontext.Value(raw)}); err == nil {
 			t.Fatal("unsupported SS2022 configuration accepted")
 		}
 	}
@@ -80,12 +80,12 @@ func TestSS2022RejectsWrongMethodAndKeyLengths(t *testing.T) {
 func TestCustomVLESSModesAndSafeValidation(t *testing.T) {
 	for _, mode := range []string{"auto", "packet-up", "stream-up", "stream-one"} {
 		custom := fmt.Sprintf(`{"offset_port_node":443,"enable_vless":true,"network":"xhttp","security":"tls","xhttp-opts":{"mode":%q}}`, mode)
-		node, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: json.RawMessage(custom)})
+		node, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(custom)})
 		if err != nil || node.XHTTPMode != mode || node.VlessDecryption != "none" {
 			t.Fatalf("incorrect XHTTP config: %v", err)
 		}
 		alias := strings.ReplaceAll(custom, "xhttp-opts", "xhttp_opts")
-		parsed, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: json.RawMessage(alias)})
+		parsed, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(alias)})
 		if err != nil || parsed.XHTTPMode != mode {
 			t.Fatalf("XHTTP alias lost: %v", err)
 		}
@@ -98,7 +98,7 @@ func TestCustomVLESSModesAndSafeValidation(t *testing.T) {
 		`{"enable_vless":true,"network":"ws","security":"reality","reality-opts":{}}`,
 	} {
 		custom = strings.TrimSuffix(custom, "}") + `,"offset_port_node":443}`
-		_, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: json.RawMessage(custom)})
+		_, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(custom)})
 		if err == nil || strings.Contains(err.Error(), "private-secret-invalid") {
 			t.Fatalf("invalid or unsafe config error: %v", err)
 		}

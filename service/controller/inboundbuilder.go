@@ -6,7 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"strings"
@@ -66,7 +66,6 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 	var (
 		protocol      string
 		streamSetting *conf.StreamConfig
-		setting       json.RawMessage
 	)
 
 	var proxySetting any
@@ -171,12 +170,10 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 		return nil, fmt.Errorf("unsupported node type: %s, Only support: V2ray, Trojan, Shadowsocks, and Shadowsocks-Plugin", nodeInfo.NodeType)
 	}
 
-	setting, err := json.Marshal(proxySetting)
-	if err != nil {
+	if err := marshalSettings(&inboundDetourConfig.Settings, proxySetting); err != nil {
 		return nil, fmt.Errorf("marshal proxy %s config failed: %s", nodeInfo.NodeType, err)
 	}
 	inboundDetourConfig.Protocol = protocol
-	inboundDetourConfig.Settings = &setting
 
 	// Build streamSettings
 	streamSetting = new(conf.StreamConfig)
@@ -190,7 +187,7 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 	case "tcp":
 		tcpSetting := &conf.TCPConfig{
 			AcceptProxyProtocol: config.EnableProxyProtocol,
-			HeaderConfig:        nodeInfo.Header,
+			HeaderConfig:        []byte(nodeInfo.Header),
 		}
 		streamSetting.TCPSettings = tcpSetting
 	case "websocket":
@@ -337,7 +334,6 @@ func buildVlessFallbacks(fallbackConfigs []*FallBackConfig) ([]*conf.VLessInboun
 			return nil, fmt.Errorf("dest is required for fallback failed")
 		}
 
-		var dest json.RawMessage
 		dest, err := json.Marshal(c.Dest)
 		if err != nil {
 			return nil, fmt.Errorf("marshal dest %s config failed: %s", dest, err)
@@ -365,7 +361,6 @@ func buildTrojanFallbacks(fallbackConfigs []*FallBackConfig) ([]*conf.TrojanInbo
 			return nil, fmt.Errorf("dest is required for fallback failed")
 		}
 
-		var dest json.RawMessage
 		dest, err := json.Marshal(c.Dest)
 		if err != nil {
 			return nil, fmt.Errorf("marshal dest %s config failed: %s", dest, err)

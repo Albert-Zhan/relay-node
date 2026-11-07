@@ -3,7 +3,8 @@ package httpapi
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"net/netip"
 	"sort"
@@ -30,7 +31,7 @@ func (s *Server) registerNodeAPI() {
 			return
 		}
 		var body struct {
-			Data []json.RawMessage `json:"data"`
+			Data []jsontext.Value `json:"data"`
 		}
 		if !bind(c, &body) {
 			return
@@ -42,9 +43,9 @@ func (s *Server) registerNodeAPI() {
 		nodeOK(c, nil)
 	})
 }
-func nodeOK(c *gin.Context, data any) { c.JSON(200, gin.H{"ret": 1, "data": data}) }
+func nodeOK(c *gin.Context, data any) { writeJSON(c, 200, gin.H{"ret": 1, "data": data}) }
 func nodeError(c *gin.Context, status int, message string) {
-	c.AbortWithStatusJSON(status, gin.H{"ret": 0, "msg": message})
+	abortJSON(c, status, gin.H{"ret": 0, "msg": message})
 }
 func nodeFrom(c *gin.Context) store.Node { return c.MustGet("node").(store.Node) }
 func (s *Server) nodeAuth(c *gin.Context) {
@@ -109,7 +110,7 @@ func activeNode(c *gin.Context, node store.Node) bool {
 	return true
 }
 func etag(c *gin.Context, data any) {
-	raw, err := json.Marshal(data)
+	raw, err := json.Marshal(data, json.Deterministic(true))
 	if err != nil {
 		nodeError(c, 503, "Service unavailable.")
 		return
@@ -313,5 +314,5 @@ func (s *Server) online(c *gin.Context) {
 	if end > len(filtered) {
 		end = len(filtered)
 	}
-	c.JSON(200, gin.H{"items": filtered[start:end], "total": len(filtered), "page": page, "page_size": size, "window_seconds": 180})
+	writeJSON(c, 200, gin.H{"items": filtered[start:end], "total": len(filtered), "page": page, "page_size": size, "window_seconds": 180})
 }
