@@ -8,6 +8,8 @@ The backend follows the official SSPanel master WebAPI and also works with [Pane
 
 Panel Admin can distribute destination rules for exact/suffix domains, IPs, CIDRs and regular expressions, with block or log-only actions and aggregated match reports. Empty or invalid rules are rejected. Traffic is acknowledged in bounded chunks; legacy traffic retries are not idempotent. See the [destination audit guide (Chinese)](panel-admin/docs/detection.md) for setup and limitations.
 
+Audit events use a separate bounded SQLite quota with stable IDs, retry receipts and visible backlog/omission/error statistics. Panel Admin supports batched ingestion and configurable automatic log retention, disabled by default. See the [audit guide](panel-admin/docs/detection.md).
+
 ## Protocols
 
 | Protocol | Transport and security |

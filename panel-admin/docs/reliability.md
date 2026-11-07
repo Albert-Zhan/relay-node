@@ -32,3 +32,7 @@
 默认队列正文容量 256 MiB（SQLite 索引/WAL 额外占空间），最多 100000 批次；达到限制会保留未落盘内存并报告错误。正常停止后备份整个状态目录。Docker 必须提供可写持久卷；不要在有未确认批次时降级后端或清空目录。`DisableUploadTraffic` 是主动丢弃待报数据，不是暂停。
 
 完整节点配置与恢复边界见 [XrayR 流量可靠性说明](https://github.com/Albert-Zhan/xrayR/blob/dev/docs/reliability.md)。面板与节点的故障联调脚本为 `scripts/reliability-interop.py`，只应指向独立测试部署。
+
+## 审计日志可靠性
+
+审计事件也支持节点本地持久化、固定 ID 重试与省略计数。入库采用批量查询，命中日志可配置后台保留策略；`detection_receipts` 不能随命中日志清理，以避免旧事件重试后重新出现。详见[访问审计](detection.md)。备份数据库应包含回执、清理策略与审计运行状态；SQLite v2 格式升级后不应直接降级后端。

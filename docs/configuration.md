@@ -145,3 +145,5 @@ Redis 的 `Timeout` 为秒且必须 >0，`Expiry` 至少 3 秒。还可设置 `R
 ## 流量状态目录
 
 `StateDir` 默认使用配置目录的 `data/`（可由 `XRAYR_STATE_DIR` 环境变量提供默认路径）；`TrafficQueueLimitMiB` 默认 256，范围 16–4096。相对目录相对于主配置文件，运行账户需有写权限。`Backend.UpdatePeriodic` 范围为 1–86400 秒。详见[可靠计量、队列与运行状态](reliability.md)。
+
+`AuditQueueLimitMiB` 默认 64，范围 16–1024，独立限制审计事件正文容量；与流量队列共用 `StateDir`，详见[访问审计](../panel-admin/docs/detection.md)。

@@ -5,7 +5,8 @@ NodeID: 1
 
 # 以下都是可选后端设置，不需要时整段删除。
 # StateDir: data            # 持久化流量批次；相对于配置目录
-# TrafficQueueLimitMiB: 256 # 待报正文容量，16–4096 MiB
+# TrafficQueueLimitMiB: 256 # 待报流量正文容量，16–4096 MiB
+# AuditQueueLimitMiB: 64    # 审计事件独立容量，16–1024 MiB
 Log:
   Level: warning
 Backend:

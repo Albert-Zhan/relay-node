@@ -169,3 +169,11 @@ applied 必须匹配该证书的真实历史版本与指纹，实际应用版本
 状态字段为 `observed_at/state/listener_ready/applied_config_revision/applied_rules_revision/rules_disabled/xrayr_version/core_version/report_interval/pending_batches/pending_bytes/unsaved_bytes/oldest_pending_at/storage_bytes/last_error/traffic_error/storage_error`。`observed_at` 为 Unix 秒，`oldest_pending_at` 为可空 RFC3339 时间。错误字段使用受控分类，不接收任意错误正文；`report_interval` 为 1–86400 秒。状态记录的节点 ID 与接收时间由服务器设置，节点传入的身份字段不能改变归属。
 
 管理员节点响应新增 `runtime/runtime_fresh/desired_config_revision/desired_rules_revision`。在线状态依据新鲜的监听上报，接口拉取时间单独保留。计量、备份、容量与故障语义见[可靠性说明](reliability.md)。
+
+## 审计持久化与保留扩展
+
+`extensions.xrayr.audit_status_version=1` 声明审计状态扩展。节点状态正文新增同名版本字段，以及 `audit_pending_events/audit_pending_hits/audit_storage_bytes/audit_buffered_events/audit_buffered_hits/audit_dropped_total/audit_oldest_pending_at/audit_last_success_at/audit_last_error/audit_storage_error`。老节点无需发送，未声明能力的旧面板也不会收到这些字段。
+
+`GET /api/admin/detection/status?node_id=...` 返回节点状态 `items`，附节点名称及 `fresh` 标记；节点详情另有 `audit_runtime/audit_runtime_fresh`。`GET/PUT /api/admin/detection/retention` 配置自动清理，详细字段与范围见[访问审计](detection.md)。自动任务由 `serve` 内置 worker 执行，默认关闭。
+
+命中上报使用稳定事件 ID 和独立 `detection_receipts` 回执。入库批量查询引用数据，单批 200 条；相同 ID 的不同内容返回 409，无效引用返回 400，存储故障返回 503。手动或自动清理会为旧日志补建回执，回执不随命中日志过期。
