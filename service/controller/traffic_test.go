@@ -198,3 +198,64 @@ func BenchmarkCollectTrafficAutoLimit(b *testing.B) {
 		})
 	}
 }
+
+func TestTrafficBatchLimitsAndPartialFailure(t *testing.T) {
+	c, _, client := trafficController(t)
+	for id := 1; id <= 5501; id++ {
+		c.pending[id] = api.UserTraffic{UID: id, Upload: 1, Download: 2}
+	}
+	calls := 0
+	client.report = func(batch *[]api.UserTraffic) error {
+		calls++
+		if len(*batch) > 500 {
+			t.Fatal("oversized batch")
+		}
+		if calls == 2 {
+			return errors.New("offline")
+		}
+		return nil
+	}
+	if c.flushTraffic() == nil {
+		t.Fatal("failure hidden")
+	}
+	if len(c.pending) != 5001 {
+		t.Fatalf("acknowledged rows replayed or failed rows lost: %d", len(c.pending))
+	}
+	var up, down int64
+	client.report = func(batch *[]api.UserTraffic) error {
+		for _, row := range *batch {
+			up += row.Upload
+			down += row.Download
+		}
+		return nil
+	}
+	if err := c.flushTraffic(); err != nil {
+		t.Fatal(err)
+	}
+	if up != 5001 || down != 10002 || len(c.pending) != 0 {
+		t.Fatal(up, down, c.pending)
+	}
+	c.pending[1] = api.UserTraffic{UID: 1, Upload: 3*(1<<40) + 7, Download: 2*(1<<40) + 11}
+	up, down = 0, 0
+	calls = 0
+	client.report = func(batch *[]api.UserTraffic) error {
+		calls++
+		var u, d int64
+		for _, row := range *batch {
+			u += row.Upload
+			d += row.Download
+		}
+		if u > 1<<40 || d > 1<<40 {
+			t.Fatal("byte cap exceeded")
+		}
+		up += u
+		down += d
+		return nil
+	}
+	if err := c.flushTraffic(); err != nil {
+		t.Fatal(err)
+	}
+	if up != 3*(1<<40)+7 || down != 2*(1<<40)+11 || calls != 4 {
+		t.Fatal(up, down, calls)
+	}
+}

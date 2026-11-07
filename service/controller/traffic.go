@@ -64,11 +64,39 @@ func (c *Controller) flushTraffic() error {
 		clear(c.pending)
 		return nil
 	}
-	batch := c.pendingTraffic()
-	if err := c.apiClient.ReportUserTraffic(&batch); err != nil {
-		return err
+	const maxRows = 500
+	const maxBytes int64 = 1 << 40
+	for len(c.pending) > 0 {
+		rows := c.pendingTraffic()
+		batch := make([]api.UserTraffic, 0, maxRows)
+		var up, down int64
+		for _, row := range rows {
+			row.Upload = min(row.Upload, maxBytes-up)
+			row.Download = min(row.Download, maxBytes-down)
+			if row.Upload < 0 || row.Download < 0 {
+				return fmt.Errorf("negative pending traffic")
+			}
+			batch = append(batch, row)
+			up += row.Upload
+			down += row.Download
+			if len(batch) == maxRows || up == maxBytes || down == maxBytes {
+				break
+			}
+		}
+		if err := c.apiClient.ReportUserTraffic(&batch); err != nil {
+			return err
+		}
+		for _, row := range batch {
+			rest := c.pending[row.UID]
+			rest.Upload -= row.Upload
+			rest.Download -= row.Download
+			if rest.Upload == 0 && rest.Download == 0 {
+				delete(c.pending, row.UID)
+			} else {
+				c.pending[row.UID] = rest
+			}
+		}
 	}
-	clear(c.pending)
 	return nil
 }
 
