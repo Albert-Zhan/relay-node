@@ -13,10 +13,12 @@ git clone --branch dev https://github.com/Albert-Zhan/xrayR.git
 cd xrayR
 VERSION=dev bash scripts/build.sh
 ./dist/XrayR version
-cp release/config/config.yml.example config.yml
+./dist/XrayR init
 ```
 
 编辑 `config.yml` 后按[使用说明](usage.md)先校验再前台启动。私有仓库需要先配置自己的 GitHub 读取权限。
+
+SS2022 或 REALITY 使用相应 `--profile`，已有文件时指定新的 `--output`。没有 Go 源码目录也能使用初始化命令，模板已包含在二进制中。
 
 默认二进制包含全部 Lego DNS 服务商。只需要 `alidns`、`cloudflare`、`dnspod` 时可以构建较小的版本：
 
@@ -75,7 +77,17 @@ sudo journalctl -u XrayR -n 100 --no-pager
 docker build --build-arg VERSION=dev -t xrayr:local .
 ```
 
-提前准备宿主机 `/etc/XrayR/config.yml` 和证书。配置中的 `/etc/XrayR/...` 是容器内路径，通过同名目录挂载访问：
+提前准备宿主机 `/etc/XrayR/config.yml` 和证书。配置中的 `/etc/XrayR/...` 是容器内路径，通过同名目录挂载访问。
+
+首次部署且目录中没有配置时，也可直接通过容器生成模板，再编辑生成的文件：
+
+```bash
+docker run --rm -v /etc/XrayR:/etc/XrayR xrayr:local init --profile sspanel-tls
+```
+
+命令沿用镜像的 `--config /etc/XrayR/config.yml` 输出位置，不访问面板。SS2022 / REALITY 可替换 profile。已有配置时直接编辑，或用 `--output /etc/XrayR/node.yml` 另存；正常运行默认仍读取 `config.yml`。
+
+校验并启动：
 
 ```bash
 docker run --rm --network host \

@@ -1,8 +1,10 @@
 # 配置参考
 
-[文档目录](README.md) · [示例配置](../release/config/config.yml.example) · [SSPanel 对接](sspanel.md)
+[文档目录](README.md) · [最小配置](../release/config/config.yml.example) · [完整参数示例](../release/config/config.full.yml.example) · [SSPanel 对接](sspanel.md)
 
 主配置使用 YAML。字段拼写以本页和示例为准；未识别的主配置字段会报错。以下默认值指代码默认值，示例可以显式设置不同值。
+
+日常使用不需要填写本页全部参数。运行 `XrayR init` 选择[场景模板](usage.md#生成配置)，先配置面板和必要的证书；限速、Redis、自定义路由等在需要时追加。旧版完整配置保持兼容。
 
 ## 配置的三个位置
 

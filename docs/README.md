@@ -10,7 +10,9 @@
 4. [使用说明](usage.md)：校验、运行、重载、停止与日常维护。
 5. [故障排查](troubleshooting.md)：定位接口、端口、证书、计量问题。
 
-配置起点是 [config.yml.example](../release/config/config.yml.example)。示例中的域名、密钥和节点 ID 需要替换，证书文件需要自行准备。
+优先运行 `XrayR init` 生成最小配置，其他场景使用 `--profile sspanel-ss2022` 或 `--profile sspanel-reality`。生成后填写面板连接信息，TLS 方案另行准备证书。完整步骤见[生成配置](usage.md#生成配置)。
+
+也可直接复制 [TLS 最小示例](../release/config/config.yml.example)、[SS2022 示例](../release/config/config.sspanel-ss2022.yml.example)。REALITY 推荐通过命令生成，以自动创建独立密钥。高级参数查阅[完整示例](../release/config/config.full.yml.example)，不必全部复制到实际配置。
 
 开发者另见[维护指南（在线）](https://github.com/Albert-Zhan/xrayR/blob/dev/CONTRIBUTING.md)、[本地模拟面板（在线）](https://github.com/Albert-Zhan/xrayR/blob/dev/dev/README.md)及[漏洞基线说明](../security/README.md)。
 

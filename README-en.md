@@ -14,10 +14,12 @@ Install the toolchain declared in [go.mod](https://github.com/Albert-Zhan/xrayR/
 git clone --branch dev https://github.com/Albert-Zhan/xrayR.git
 cd xrayR
 bash scripts/build.sh
-cp release/config/config.yml.example config.yml
+./dist/XrayR init
 ```
 
 Edit the panel URL, API key, node ID and protocol. Configure certificates for TLS nodes. SSPanel node ports and transport settings belong in the panel's `custom_config`.
+
+`init` generates the minimal `sspanel-tls` profile by default. Use `--profile sspanel-ss2022` or `--profile sspanel-reality` for those setups, and `--output node.yml` to choose a different file. Existing files are never overwritten. REALITY initialization generates a fresh private key and Short ID, and prints the corresponding public key for the panel subscription. Advanced settings remain in [the full example](release/config/config.full.yml.example).
 
 ```bash
 ./dist/XrayR -c ./config.yml --check

@@ -16,7 +16,15 @@
 
 ## 本地连接面板
 
-主配置中的一个节点可以写成：
+先生成与协议匹配的模板：
+
+```bash
+XrayR init --profile sspanel-tls
+```
+
+SS2022 使用 `sspanel-ss2022`，VLESS TCP REALITY 使用 `sspanel-reality`。后者会自动生成本地密钥，并显示应填到客户端订阅的公钥和 Short ID。已有文件时用 `--output` 另存。通常只需编辑面板连接信息和必要的证书路径，其他选项可保留默认值。
+
+需要手动配置时，一个节点可以写成：
 
 ```yaml
 Nodes:
@@ -26,14 +34,7 @@ Nodes:
       ApiKey: CHANGE_ME
       NodeID: 1
       NodeType: Vless
-      Timeout: 5
-      SpeedLimit: 0
-      DeviceLimit: 0
-      DisableCustomConfig: false
     ControllerConfig:
-      ListenIP: 0.0.0.0
-      SendIP: 0.0.0.0
-      UpdatePeriodic: 60
       CertConfig:
         CertMode: file
         CertFile: /etc/XrayR/cert/node.crt

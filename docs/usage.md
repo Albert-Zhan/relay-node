@@ -9,6 +9,7 @@
 ```bash
 XrayR --help
 XrayR version
+XrayR init
 XrayR -c /etc/XrayR/config.yml --check
 XrayR -c /etc/XrayR/config.yml
 XrayR x25519
@@ -16,13 +17,30 @@ XrayR x25519
 
 `-c` 与 `--config` 等价，默认读取工作目录中的 `config.yml`。`version` 显示程序版本、提交和构建时间；普通 `go build` 未注入信息时可能显示 `dev` / `unknown`。`x25519` 生成 REALITY 私钥、公钥，私钥只用于服务端配置。
 
-先将 `config.yml.example` 复制为 `.yml` 或 `.yaml` 文件再传给 `-c`；配置读取器按扩展名识别格式，不直接读取 `.example` 后缀。
+手动复制示例时，将 `config.yml.example` 另存为 `.yml` 或 `.yaml` 文件再传给 `-c`；配置读取器按扩展名识别格式，不直接读取 `.example` 后缀。
 
 目前没有程序内置的 `doctor`、`status`、监控 HTTP 服务或独立核心下载切换命令。服务状态通过 systemd / Docker 和日志查看；模拟面板的 `/healthz` 也不是 XrayR 的健康接口。
 
+## 生成配置
+
+只选需要的场景，未填写的高级字段由现有默认值补齐：
+
+| 命令 | 用途 | 后续填写 |
+| --- | --- | --- |
+| `XrayR init` | 默认 SSPanel + TLS | 面板地址、密钥、节点 ID、协议和已有证书路径 |
+| `XrayR init --profile sspanel-ss2022` | SS2022，无需普通 TLS 证书 | 面板地址、密钥、节点 ID；端口和密钥由面板下发 |
+| `XrayR init --profile sspanel-reality` | VLESS TCP REALITY，本地管理参数 | 面板地址、密钥、节点 ID；确认 REALITY 目标与订阅参数 |
+| `XrayR init --profile full` | 导出完整参数参考 | 仅在需要研究或配置高级选项时使用 |
+
+默认写入 `config.yml`；可用 `--output node.yml` 或全局 `--config node.yml` 改变位置，`--output` 优先。父目录需已存在，Unix 系统上文件按 `0600` 权限创建，不覆盖已有文件。生成过程不访问面板、不申请证书、不监听节点端口。
+
+REALITY 模板生成独立随机私钥和 8 字节 Short ID，终端只显示公钥和 Short ID。将它们同步到 SSPanel 的客户端订阅参数；私钥已写入配置。默认目标只是模板值，部署前仍需选择和验证实际目标，面板的 flow 应匹配 `xtls-rprx-vision`。
+
+初始化完成后编辑必要信息，再运行 `--check` 和正常启动。发行包已经提供 `config.yml` 时可直接编辑；如需生成另一场景，使用不同输出名。
+
 ## 第一次启动
 
-1. 从示例创建主配置，填写真实 `PanelType`、`ApiHost`、`ApiKey`、`NodeID`、`NodeType`。
+1. 用 `init` 选择场景，或复制对应示例；填写真实 `ApiHost`、`ApiKey`、`NodeID`，核对 `NodeType`。
 2. 在面板端填好监听端口、传输、凭据和订阅地址；TLS 方案准备证书或自动签发凭据。
 3. 执行 `--check`，修正未知字段、缺失文件和本地核心配置错误。
 4. 在前台运行，确认面板获取成功、端口已监听、客户端可以完成真实转发。

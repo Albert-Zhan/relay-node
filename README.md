@@ -27,10 +27,19 @@
 git clone --branch dev https://github.com/Albert-Zhan/xrayR.git
 cd xrayR
 bash scripts/build.sh
-cp release/config/config.yml.example config.yml
+./dist/XrayR init
 ```
 
 编辑 `config.yml`，填写实际面板地址、API 密钥、节点 ID 和协议。TLS 节点还需准备证书配置；SSPanel 的监听端口和传输参数在面板的 `custom_config` 中填写。
+
+默认只生成 SSPanel + TLS 的必要字段，监听 IP、超时、限速和 Redis 等高级项可省略。也可以按场景生成：
+
+```bash
+./dist/XrayR init --profile sspanel-ss2022 --output ss.yml
+./dist/XrayR init --profile sspanel-reality --output reality.yml
+```
+
+REALITY 配置会自动生成私钥和 Short ID，并显示供面板订阅使用的公钥。命令不会覆盖已有配置。完整参数保留在 [config.full.yml.example](release/config/config.full.yml.example)，初始化步骤见[使用说明](docs/usage.md#生成配置)。
 
 ```bash
 ./dist/XrayR -c ./config.yml --check

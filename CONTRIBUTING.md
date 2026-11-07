@@ -62,3 +62,5 @@ VERSION=dev bash scripts/package.sh
 当前代码不接受已移除的 Shadowsocks `none/plain`、SS2022 多用户 ChaCha20、`DisableIVCheck: true` 及旧的部分传输伪装头。MPTCP 默认由固定核心及模块 `godebug` 关闭。证书使用控制器管理的快照，未启用核心的后台 OCSP 刷新；不要绕过相关回归直接恢复旧机制。
 
 修改配置时同步更新字段参考、相关操作说明和 `config.yml.example`。首页保持导航与快速运行，具体行为放到对应文档，避免把历史修复过程持续堆积到 README。发行包会附带 `docs/`，新增相对链接时也要检查归档内是否有对应文件。
+
+默认示例只包含常用必需项；高级参数在 `config.full.yml.example`，SS2022 / REALITY 各有独立模板。`release/config` 的 Go 资源包嵌入这些同源模板，供 `XrayR init` 读取，不另行维护一份 CLI 配置副本。新增模板时同时更新 profile 映射与生成结果校验。
