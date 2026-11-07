@@ -52,6 +52,8 @@ cp release/config/config.yml.example config.yml
 
 本地设备限制依据活跃连接的不同来源 IP。上报快照不会清空活跃连接；在线快照同时包含最近两分钟有活动的 IP。
 
+等待 Redis 确认的连接只预留本地名额，不进入在线快照；拒绝或取消会撤销预留。此前已接入 IP 的近期记录保留原时间，不会被失败尝试延长。
+
 启用 `GlobalDeviceLimitConfig` 后，Redis 通过 Lua 原子执行过期清理、数量检查和 IP 准入，活跃连接定期续租。相同用户跨节点共享 IP 租约，断开后租约最多保留 `Expiry` 秒。`Namespace` 未填写时使用面板 `ApiHost`；同一面板各节点应使用一致的命名空间和租约设置，不同面板部署应使用不同的命名空间。
 
 ```yaml

@@ -2,6 +2,7 @@ package limiter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 	"github.com/xtls/xray-core/common/buf"
 	"golang.org/x/time/rate"
 
@@ -131,5 +133,133 @@ func TestRedisAdmissionIsAtomicAcrossNodes(t *testing.T) {
 	wg.Wait()
 	if accepted.Load() != 3 {
 		t.Fatalf("admitted %d distinct IPs, want 3", accepted.Load())
+	}
+}
+
+func TestRejectedAdmissionDoesNotChangeOnlineSnapshot(t *testing.T) {
+	for _, recent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("previously_seen_%v", recent), func(t *testing.T) {
+			store := miniredis.RunT(t)
+			cfg := &GlobalDeviceLimitConfig{Enable: true, RedisAddr: store.Addr(), Timeout: 1, Expiry: 60, Namespace: "snapshot"}
+			users := []api.UserInfo{{UID: 1, Email: "user", DeviceLimit: 1}}
+			a, b := New(), New()
+			defer a.Close()
+			defer b.Close()
+			for tag, l := range map[string]*Limiter{"a": a, "b": b} {
+				if err := l.AddInboundLimiter(tag, 0, &users, cfg); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, release, err := a.Acquire(context.Background(), "a", userKey("a", users[0]), "192.0.2.1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			value, _ := b.InboundInfo.Load("b")
+			info := value.(*InboundInfo)
+			key := userKey("b", users[0])
+			seen := time.Now().Add(-time.Minute)
+			if recent {
+				info.devices[key] = map[string]*device{"192.0.2.2": {uid: 1, lastSeen: seen}}
+			}
+			if _, _, err := b.Acquire(context.Background(), "b", key, "192.0.2.2"); err == nil {
+				t.Fatal("global limit not enforced")
+			}
+			online, err := b.GetOnlineDevice("b")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if recent {
+				if len(*online) != 1 || !info.devices[key]["192.0.2.2"].lastSeen.Equal(seen) {
+					t.Fatalf("recent snapshot changed: %v", online)
+				}
+			} else if len(*online) != 0 || len(info.devices) != 0 {
+				t.Fatalf("rejected reservation leaked: %v", online)
+			}
+		})
+	}
+}
+
+type blockedAdmission struct{ started chan struct{} }
+
+func (h blockedAdmission) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (h blockedAdmission) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+func (h blockedAdmission) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		close(h.started)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+}
+
+func TestPendingAdmissionIsReservedButNotReported(t *testing.T) {
+	store := miniredis.RunT(t)
+	l := New()
+	defer l.Close()
+	users := []api.UserInfo{{UID: 1, Email: "user", DeviceLimit: 1}}
+	cfg := &GlobalDeviceLimitConfig{Enable: true, RedisAddr: store.Addr(), Timeout: 5, Expiry: 60}
+	if err := l.AddInboundLimiter("node", 0, &users, cfg); err != nil {
+		t.Fatal(err)
+	}
+	value, _ := l.InboundInfo.Load("node")
+	info := value.(*InboundInfo)
+	started := make(chan struct{})
+	info.redis.AddHook(blockedAdmission{started: started})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	key := userKey("node", users[0])
+	go func() { _, _, err := l.Acquire(ctx, "node", key, "192.0.2.1"); done <- err }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("admission did not start")
+	}
+	online, err := l.GetOnlineDevice("node")
+	if err != nil || len(*online) != 0 {
+		t.Fatalf("pending IP reported online: %v %v", online, err)
+	}
+	if _, _, err := l.Acquire(context.Background(), "node", key, "192.0.2.2"); err == nil {
+		t.Fatal("pending reservation did not enforce local limit")
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want cancellation", err)
+	}
+	if len(info.devices) != 0 {
+		t.Fatal("cancelled reservation leaked")
+	}
+}
+
+func TestRedisFailureOnlineSnapshotFollowsAdmissionPolicy(t *testing.T) {
+	for _, closed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fail_closed_%v", closed), func(t *testing.T) {
+			store := miniredis.RunT(t)
+			store.SetError("injected Redis error")
+			l := New()
+			defer l.Close()
+			users := []api.UserInfo{{UID: 1, Email: "user", DeviceLimit: 1}}
+			cfg := &GlobalDeviceLimitConfig{Enable: true, RedisAddr: store.Addr(), Timeout: 1, Expiry: 60, FailClosed: closed}
+			if err := l.AddInboundLimiter("node", 0, &users, cfg); err != nil {
+				t.Fatal(err)
+			}
+			_, release, err := l.Acquire(context.Background(), "node", userKey("node", users[0]), "192.0.2.1")
+			if closed && err == nil || !closed && err != nil {
+				t.Fatalf("unexpected admission: %v", err)
+			}
+			if release != nil {
+				defer release()
+			}
+			online, err := l.GetOnlineDevice("node")
+			want := 1
+			if closed {
+				want = 0
+			}
+			if err != nil || len(*online) != want {
+				t.Fatalf("snapshot: %v %v", online, err)
+			}
+		})
 	}
 }

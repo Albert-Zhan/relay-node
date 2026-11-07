@@ -32,6 +32,8 @@ Traffic is atomically collected into an in-memory pending queue. Failed reports 
 
 Local device limits count active distinct source IPs. Reporting does not reset reservations. Redis admission uses an atomic Lua operation with expiring leases and active-session renewal. `GlobalDeviceLimitConfig.Namespace` defaults to the panel API host. Use a separate namespace per panel and consistent namespace/lease settings across its nodes; `Timeout > 0` and `Expiry >= 3` are required. `FailClosed` defaults to false: Redis failures allow admission with a warning; true rejects new connections whose limits cannot be checked.
 
+Pending admissions reserve local capacity without appearing online. Rejections and cancellations undo the reservation without extending a previously admitted IP's recent-activity timestamp.
+
 Remote status, online-user and illegal-behavior reporting depend on each adapter. NewV2board currently implements configuration, user retrieval, traffic upload and rule retrieval; its other report methods are no-ops. Local enforcement remains available.
 
 ## Validation and release

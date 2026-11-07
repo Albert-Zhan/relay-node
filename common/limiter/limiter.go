@@ -27,6 +27,7 @@ type UserInfo struct {
 type device struct {
 	uid      int
 	active   int
+	pending  int // Local reservations awaiting global admission.
 	lastSeen time.Time
 }
 
@@ -214,10 +215,10 @@ func (l *Limiter) Acquire(ctx context.Context, tag, email, ip string) ([]*rate.L
 		info.devices[email] = ips
 	}
 	d := ips[ip]
-	if d == nil || d.active == 0 {
+	if d == nil || d.active+d.pending == 0 {
 		count := 0
 		for _, other := range ips {
-			if other.active > 0 {
+			if other.active+other.pending > 0 {
 				count++
 			}
 		}
@@ -230,9 +231,47 @@ func (l *Limiter) Acquire(ctx context.Context, tag, email, ip string) ([]*rate.L
 			ips[ip] = d
 		}
 	}
+	d.pending++
+	buckets := []*rate.Limiter{info.nodeBucket, info.buckets[email]}
+	info.mu.Unlock()
+	admitted := false
+	defer func() {
+		if !admitted {
+			info.mu.Lock()
+			defer info.mu.Unlock()
+			d.pending--
+			if d.pending == 0 && d.active == 0 && d.lastSeen.IsZero() {
+				delete(ips, ip)
+				if len(ips) == 0 {
+					delete(info.devices, email)
+				}
+			}
+		}
+	}()
+	if info.global != nil && user.DeviceLimit > 0 {
+		allowed, err := info.lease(ctx, email, ip, user.DeviceLimit)
+		if err != nil {
+			if ctx.Err() != nil || info.global.FailClosed {
+				return nil, nil, fmt.Errorf("global device limit unavailable: %w", err)
+			}
+			log.WithError(err).Warn("Global device limit unavailable; allowing connection")
+		} else if !allowed {
+			return nil, nil, errors.New("global device limit reached")
+		}
+	}
+	info.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		info.mu.Unlock()
+		return nil, nil, err
+	}
+	if _, exists := info.users[email]; !exists || info.closed {
+		info.mu.Unlock()
+		return nil, nil, errors.New("user is no longer available")
+	}
+	d.pending--
 	d.active++
 	d.lastSeen = time.Now()
-	buckets := []*rate.Limiter{info.nodeBucket, info.buckets[email]}
+	admitted = true
 	info.mu.Unlock()
 	var once sync.Once
 	release := func() {
@@ -242,19 +281,6 @@ func (l *Limiter) Acquire(ctx context.Context, tag, email, ip string) ([]*rate.L
 			d.active--
 			d.lastSeen = time.Now()
 		})
-	}
-	if info.global != nil && user.DeviceLimit > 0 {
-		allowed, err := info.lease(ctx, email, ip, user.DeviceLimit)
-		if err != nil {
-			if ctx.Err() != nil || info.global.FailClosed {
-				release()
-				return nil, nil, fmt.Errorf("global device limit unavailable: %w", err)
-			}
-			log.WithError(err).Warn("Global device limit unavailable; allowing connection")
-		} else if !allowed {
-			release()
-			return nil, nil, errors.New("global device limit reached")
-		}
 	}
 	return buckets, release, nil
 }
@@ -273,8 +299,10 @@ func (l *Limiter) GetOnlineDevice(tag string) (*[]api.OnlineUser, error) {
 	cutoff := time.Now().Add(-2 * time.Minute)
 	for email, ips := range info.devices {
 		for ip, d := range ips {
-			if d.active == 0 && d.lastSeen.Before(cutoff) {
-				delete(ips, ip)
+			if d.active == 0 && (d.lastSeen.IsZero() || d.lastSeen.Before(cutoff)) {
+				if d.pending == 0 {
+					delete(ips, ip)
+				}
 				continue
 			}
 			seen[api.OnlineUser{UID: d.uid, IP: ip}] = true
