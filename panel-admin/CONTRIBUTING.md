@@ -1,0 +1,85 @@
+# 开发与维护
+
+[项目首页](README.md) · [接口规范](docs/api.md) · [结构与扩展](docs/architecture.md) · [独立仓库配置](docs/repository.md)
+
+以下命令从面板项目根目录执行。Go 版本以 `go.mod` 的 toolchain 为准，Node.js 使用 24+；集成环境使用 MySQL 8.4 和 Redis 7+。
+
+## 本地开发
+
+```bash
+go run ./cmd/panel init-env
+```
+
+将 `.env` 的 MySQL DSN / Redis URL 改为开发服务地址，数据库使用 utf8mb4。应用账户需要建表、索引和数据操作权限。开发时设置 `PANEL_LISTEN=127.0.0.1:8080`、`PANEL_PUBLIC_URL=http://127.0.0.1:5173`，与浏览器地址一致。
+
+```bash
+# 终端一
+go run ./cmd/panel
+# 终端二
+cd web
+npm ci
+npm run dev
+```
+
+Vite 将 `/api`、`/mod_mu`、`/healthz` 代理到 Go 后端。生产前端由 Go 提供，无需 Vite 服务器：
+
+```bash
+npm --prefix web ci
+npm --prefix web run build
+go build -trimpath -o dist/panel ./cmd/panel
+# 将 PANEL_PUBLIC_URL 改为 Go 服务的对外 origin
+./dist/panel
+```
+
+## 自动检查
+
+```bash
+bash scripts/check.sh
+```
+
+脚本检查 gofmt、module 整洁、vet、race 测试、后端构建及 TypeScript / Vite 构建。未配置测试数据服务时，数据库集成用例会跳过，不表示完成接口集成验证。
+
+只使用独立的测试实例；Go 集成测试会创建并删除随机命名的数据库，测试账户需要 CREATE / DROP DATABASE 权限。Redis 测试使用独立前缀。
+
+```bash
+export PANEL_TEST_MYSQL_DSN='root:TEST_PASSWORD@tcp(127.0.0.1:3306)/?parseTime=true'
+export PANEL_TEST_REDIS_URL='redis://127.0.0.1:6379/15'
+bash scripts/check.sh
+```
+
+安装 actionlint 后校验工作流：
+
+```bash
+go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+bash scripts/check-workflows.sh
+```
+
+也可用 `ACTIONLINT=/absolute/path/actionlint` 指定程序。脚本在临时仓库根目录检查面板工作流，避免当前父仓库的同名工作流影响相对引用解析。
+
+## 浏览器与节点联调
+
+准备独立、空数据的面板数据库，在进程环境或 `.env` 中配置应用连接。设置 `PANEL_PUBLIC_URL=http://127.0.0.1:8080`，`PANEL_TEST_ADMIN_PASSWORD` 与测试面板的初始管理员密码一致。不要指向生产面板。
+
+```bash
+# 先执行 check.sh 构建后端与前端
+npm --prefix web exec -- playwright install --with-deps chromium
+PANEL_TEST_ADMIN_PASSWORD=browser-test-password bash scripts/test-browser.sh
+```
+
+脚本启动 `dist/panel`、等待健康检查、执行 Playwright，并在退出时停止面板。测试会创建节点和用户；失败日志为 `panel.log` 与 `web/test-results/`。自定义测试地址时，`PANEL_LISTEN`、`PANEL_PUBLIC_URL` 和 `PANEL_TEST_BASE_URL` 应指向同一个本地实例。
+
+提供兼容的 XrayR 与 Xray 客户端二进制后，可追加真实节点联调：
+
+```bash
+PANEL_TEST_ADMIN_PASSWORD=browser-test-password bash scripts/test-browser.sh \
+  /absolute/path/XrayR /absolute/path/xray-client
+```
+
+联调另需 Python 3、OpenSSL 与 Go。覆盖 VMess、Trojan、SS2022、VLESS 各传输、TLS / REALITY、XHTTP 四种模式、VLESS Encryption、流量上报、密钥更新及节点暂停恢复。脚本创建本地 TLS 1.3 / H2 目标，结束时软删除测试数据，不访问公网伪装站点。二进制可在 [XrayR 仓库](https://github.com/Albert-Zhan/xrayR/tree/dev)通过其构建说明准备，面板独立 CI 不下载该私有仓库。
+
+## 修改约定
+
+- 管理 API、节点协议和计量修改补接口或真实数据流回归，同步 `docs/api.md` 与节点后端。
+- 数据库变更新增迁移文件，保留已执行 SQL 的校验和；记录升级、回退与备份要求。
+- 界面修改使用真实 API 验证，配置和部署命令同步 README 与 `docs/deployment.md`。
+- 不提交 `.env`、数据库备份、会话、接入密钥、协议私钥或未经脱敏的日志。

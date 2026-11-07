@@ -92,7 +92,7 @@ docker compose logs --tail 100 -f xrayr
 
 默认挂载源码旁的 `node/` 到容器 `/etc/XrayR`，必须提前创建该目录；缺失时直接报错，避免误用 Docker 自动创建的空目录。配置中的证书、DNS、路由和文件日志路径需位于该挂载目录下；临时文件可写入 `/tmp`。
 
-使用 Linux `host` 网络，不需要列出或映射面板动态下发的 TCP / UDP 端口。容器直接占用宿主机端口，需要检查防火墙和端口冲突。面板若在同一主机的 `panel-admin/compose.yml` 中运行，可使用其已发布的 `http://127.0.0.1:8080`；其他主机填写节点实际可达的面板地址。
+使用 Linux `host` 网络，不需要列出或映射面板动态下发的 TCP / UDP 端口。容器直接占用宿主机端口，需要检查防火墙和端口冲突。面板若在同一主机的 `panel-admin/docker-compose.yml` 中运行，可使用其已发布的 `http://127.0.0.1:8080`；其他主机填写节点实际可达的面板地址。
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
@@ -106,7 +106,7 @@ docker compose logs --tail 100 -f xrayr
 
 容器默认使用 root，保留低端口绑定与配置目录读写所需的 `NET_BIND_SERVICE`、`DAC_OVERRIDE`，其余 capability 全部移除。根文件系统只读，配置卷可写以支持证书续期；同时启用禁止提权、进程数量限制和日志轮转，停止等待 90 秒。切换到非 root UID/GID 前，应调整整个配置目录的所有者，使用高于 1023 的监听端口；证书优先使用 DNS 验证或外部签发，并检查实际运行权限。
 
-`panel-admin/compose.yml` 独立部署管理后台、MySQL 和 Redis；节点无需安装这两个数据服务，也无需与面板放在同一台机器。
+`panel-admin/docker-compose.yml` 独立部署管理后台、MySQL 和 Redis；节点无需安装这两个数据服务，也无需与面板放在同一台机器。
 
 ### 镜像构建与发行包
 

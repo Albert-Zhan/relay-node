@@ -70,6 +70,10 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: panel-admin/web/package-lock.json
+      - name: Validate standalone workflows
+        run: |
+          GOBIN="$RUNNER_TEMP/panel-tools" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          ACTIONLINT="$RUNNER_TEMP/panel-tools/actionlint" bash scripts/check-workflows.sh
       - run: bash scripts/check.sh
       - name: Scan backend binary
         run: |
@@ -83,26 +87,15 @@ jobs:
           bash ../scripts/build.sh dist/XrayR
           go -C .. build -o dist/xray-client github.com/xtls/xray-core/main
       - name: Browser integration
-        run: |
-          ./dist/panel > panel.log 2>&1 &
-          panel_pid=$!
-          trap 'kill "$panel_pid" 2>/dev/null || true' EXIT
-          ready=0
-          for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:8080/healthz >/dev/null; then
-              ready=1
-              break
-            fi
-            sleep 1
-          done
-          if [ "$ready" != 1 ]; then
-            cat panel.log
-            exit 1
-          fi
-          npm --prefix web run test:e2e
-          python3 scripts/interop.py --panel-url http://127.0.0.1:8080 --xrayr ../dist/XrayR --client ../dist/xray-client
+        run: bash scripts/test-browser.sh ../dist/XrayR ../dist/xray-client
       - name: Build administration image
         run: docker build --tag panel-admin:ci .
+      - name: Validate renamed Compose file
+        run: docker compose -f docker-compose.yml config --quiet
+        env:
+          PANEL_DB_PASSWORD: ci-db-password
+          MYSQL_ROOT_PASSWORD: ci-root-password
+          PANEL_REDIS_PASSWORD: ci-redis-password
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
