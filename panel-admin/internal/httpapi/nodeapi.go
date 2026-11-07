@@ -85,20 +85,19 @@ func (s *Server) matchNode(c *gin.Context) bool {
 	return true
 }
 func activeNode(c *gin.Context, node store.Node) bool {
-	if node.DeletedAt != nil {
+	switch node.AccessState() {
+	case store.AccessDeleted:
 		nodeError(c, 200, "Node not found.")
-		return false
-	}
-	if !node.Enabled {
+	case store.AccessDisabled:
 		nodeError(c, 200, "Node is not enabled.")
-		return false
-	}
-	if node.TrafficLimit > 0 && node.Upload+node.Download >= node.TrafficLimit {
+	case store.AccessQuotaExhausted:
 		nodeError(c, 200, "Node out of bandwidth.")
-		return false
+	default:
+		return true
 	}
-	return true
+	return false
 }
+
 func etag(c *gin.Context, data any) {
 	raw, err := json.Marshal(data, json.Deterministic(true))
 	if err != nil {

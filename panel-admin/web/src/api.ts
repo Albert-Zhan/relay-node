@@ -100,6 +100,7 @@ export type AuditRuntime = {
   fresh?: boolean;
 };
 export type Node = {
+  access_state: string;
   audit_runtime: AuditRuntime | null;
   audit_runtime_fresh: boolean;
   runtime: NodeRuntime | null;
@@ -129,6 +130,7 @@ export type Node = {
   last_seen_ip: string;
 };
 export type User = {
+  access_state: string;
   id: number;
   name: string;
   enabled: boolean;

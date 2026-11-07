@@ -249,7 +249,18 @@ func (s *Store) SaveUser(ctx context.Context, user *User, nodeIDs []uint64, acto
 
 func (s *Store) EligibleUsers(ctx context.Context, nodeID uint64) ([]User, error) {
 	users := make([]User, 0)
-	err := s.DB.WithContext(ctx).Table("users").Select("users.*").Joins("JOIN node_users ON node_users.user_id = users.id").Where("node_users.node_id = ? AND node_users.enabled = ? AND users.enabled = ? AND users.deleted_at IS NULL", nodeID, true, true).Where("(users.expires_at IS NULL OR users.expires_at > ?)", time.Now().UTC()).Where("(users.quota = 0 OR users.upload + users.download < users.quota)").Order("users.id ASC").Find(&users).Error
+	// Apply the same node policy even when called outside the HTTP compatibility API.
+	var node Node
+	if err := s.DB.WithContext(ctx).First(&node, nodeID).Error; err != nil {
+		return nil, err
+	}
+	if node.AccessState() != AccessAvailable {
+		return users, nil
+	}
+	err := s.DB.WithContext(ctx).Table("users").Select("users.*").
+		Joins("JOIN node_users ON node_users.user_id = users.id").
+		Where("node_users.node_id = ? AND node_users.enabled = ?", nodeID, true).
+		Scopes(eligibleUserScope(time.Now())).Order("users.id ASC").Find(&users).Error
 	return users, err
 }
 

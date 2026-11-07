@@ -30,6 +30,7 @@ type nodeInput struct {
 	Settings      protocol.Settings `json:"settings"`
 }
 type nodeView struct {
+	AccessState           store.AccessState       `json:"access_state"`
 	AuditRuntime          *store.NodeAuditRuntime `json:"audit_runtime"`
 	AuditRuntimeFresh     bool                    `json:"audit_runtime_fresh"`
 	Runtime               *store.NodeRuntime      `json:"runtime"`
@@ -52,6 +53,7 @@ type userInput struct {
 	NodeIDs    []uint64   `json:"node_ids"`
 }
 type userView struct {
+	AccessState store.AccessState `json:"access_state"`
 	store.User
 	NodeIDs []uint64 `json:"node_ids"`
 }
@@ -60,7 +62,7 @@ func (s *Server) nodeView(node store.Node) (nodeView, error) {
 	if err := s.loadCertificateBinding(&node); err != nil {
 		return nodeView{}, err
 	}
-	view := nodeView{Node: node, TrafficRate: float64(node.RateMillis) / 1000, Allowed: []string{}, Online: node.Enabled && node.LastSeenAt != nil && time.Since(*node.LastSeenAt) < 10*time.Minute}
+	view := nodeView{AccessState: node.AccessState(), Node: node, TrafficRate: float64(node.RateMillis) / 1000, Allowed: []string{}, Online: node.Enabled && node.LastSeenAt != nil && time.Since(*node.LastSeenAt) < 10*time.Minute}
 	data, err := s.Store.Box.Open(node.SettingsCipher, "node.settings.v1")
 	if err != nil {
 		return view, err
@@ -93,7 +95,7 @@ func (s *Server) nodeView(node store.Node) (nodeView, error) {
 		return view, e
 	}
 	view.RuntimeFresh = runtimeFresh(view.Runtime)
-	view.Online = node.Enabled && view.RuntimeFresh && runtime.ListenerReady && (runtime.State == "running" || runtime.State == "degraded")
+	view.Online = node.AccessState() == store.AccessAvailable && view.RuntimeFresh && runtime.ListenerReady && (runtime.State == "running" || runtime.State == "degraded")
 	return view, nil
 }
 
@@ -258,7 +260,7 @@ func (s *Server) listUsers(c *gin.Context) {
 		if assigned == nil {
 			assigned = []uint64{}
 		}
-		views = append(views, userView{User: user, NodeIDs: assigned})
+		views = append(views, userView{AccessState: user.AccessState(time.Now()), User: user, NodeIDs: assigned})
 	}
 	writeJSON(c, 200, gin.H{"items": views, "total": total, "page": page, "page_size": size})
 }
