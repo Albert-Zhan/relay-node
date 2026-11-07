@@ -63,6 +63,8 @@ GlobalDeviceLimitConfig:
   Enable: true
   Namespace: my-panel
   FailClosed: false
+  LeaseLossPolicy: allow
+  LeaseLossGrace: 0
   RedisNetwork: tcp
   RedisAddr: 127.0.0.1:6379
   RedisDB: 0
@@ -71,6 +73,8 @@ GlobalDeviceLimitConfig:
 ```
 
 以上字段放在节点的 `ControllerConfig` 内。`Timeout` 必须大于零，`Expiry` 至少为 3 秒。Redis 不可用时，`FailClosed: false` 记录错误并允许新连接；设为 `true` 则拒绝无法检查的新连接。网络分区及租约失效期间的严格全局配额仍取决于 Redis 可用性。
+
+Redis 请求使用调用方与 `Timeout` 中较早的截止时间。续租被 Redis 明确拒绝时会告警；`LeaseLossPolicy: allow`（默认）保留已有连接，`disconnect` 则在 `LeaseLossGrace` 秒宽限期后中断该 IP 的连接，下一次续租检查时执行。成功续租会清除宽限计时。Redis 请求失败不等同于名额被拒绝，不会据此中断已有连接；`FailClosed` 只控制新连接准入。IP 租约失效和恢复期间仍可能短暂超额。
 
 ## 测试与维护
 

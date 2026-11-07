@@ -42,6 +42,8 @@ Nodes:
       GlobalDeviceLimitConfig:
         Namespace: default-panel # Use a distinct namespace for each panel
         FailClosed: false # Reject new connections on Redis errors when true
+        LeaseLossPolicy: allow # allow or disconnect after a verified renewal denial
+        LeaseLossGrace: 0 # Grace period in seconds; checked on the renewal schedule
         Enable: false # Enable the global device limit of a user
         RedisNetwork: tcp # Redis protocol, tcp or unix
         RedisAddr: 127.0.0.1:6379 # Redis server address, or unix socket path

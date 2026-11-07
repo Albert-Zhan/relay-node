@@ -187,7 +187,11 @@ func (h *policyHandler) Dispatch(ctx context.Context, link *transport.Link) {
 	if in.Source.Address != nil {
 		ip = in.Source.Address.String()
 	}
-	buckets, release, err := h.owner.Limiter.Acquire(ctx, in.Tag, in.User.Email, ip)
+	buckets, release, err := h.owner.Limiter.AcquireWithCancel(ctx, in.Tag, in.User.Email, ip, func() {
+		cancel()
+		common.Interrupt(active.reader)
+		common.Interrupt(active.writer)
+	})
 	if err != nil {
 		reject(ctx, link, err)
 		return

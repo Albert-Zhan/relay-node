@@ -65,8 +65,8 @@ func (c *Config) Validate() error {
 		if defaults.EnableREALITY && !defaults.DisableLocalREALITYConfig && defaults.REALITYConfigs == nil {
 			return fmt.Errorf("node %d: REALITYConfigs is required", i)
 		}
-		if g := defaults.GlobalDeviceLimitConfig; g != nil && g.Enable && (g.RedisAddr == "" || g.Timeout <= 0 || g.Expiry < 3) {
-			return fmt.Errorf("node %d: global device limit requires RedisAddr, Timeout > 0, Expiry >= 3", i)
+		if err := defaults.GlobalDeviceLimitConfig.Validate(); err != nil {
+			return fmt.Errorf("node %d: %w", i, err)
 		}
 	}
 	return nil

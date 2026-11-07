@@ -25,11 +25,16 @@ type UserInfo struct {
 }
 
 type device struct {
-	uid      int
-	active   int
-	pending  int // Local reservations awaiting global admission.
-	lastSeen time.Time
+	uid          int
+	active       int
+	pending      int // Local reservations awaiting global admission.
+	lastSeen     time.Time
+	deniedSince  time.Time
+	revoked      bool
+	reservations map[*reservation]bool
 }
+
+type reservation struct{ cancel func() }
 
 type InboundInfo struct {
 	mu         sync.Mutex
@@ -105,10 +110,13 @@ func (l *Limiter) AddInboundLimiter(tag string, nodeLimit uint64, users *[]api.U
 		info.buckets[key] = newBucket(u.SpeedLimit)
 	}
 	if global != nil && global.Enable {
-		if global.Expiry < 3 || global.Timeout <= 0 || global.RedisAddr == "" {
-			return errors.New("global device limit requires RedisAddr, Timeout > 0 and Expiry >= 3")
+		if err := global.Validate(); err != nil {
+			return err
 		}
 		cfg := *global
+		if cfg.LeaseLossPolicy == "" {
+			cfg.LeaseLossPolicy = "allow"
+		}
 		info.global = &cfg
 		info.redis = redis.NewClient(&redis.Options{
 			Network: cfg.RedisNetwork, Addr: cfg.RedisAddr,
@@ -211,6 +219,13 @@ func (info *InboundInfo) close() error {
 // Acquire reserves an IP until release is called. Reporting never resets this
 // reservation, so a long-lived connection continues to count toward the limit.
 func (l *Limiter) Acquire(ctx context.Context, tag, email, ip string) ([]*rate.Limiter, func(), error) {
+	return l.AcquireWithCancel(ctx, tag, email, ip, nil)
+}
+
+// AcquireWithCancel additionally lets a verified Redis renewal denial terminate
+// a live policy link. cancel is called outside the limiter lock and must not wait
+// for the connection to finish. Redis transport errors do not revoke sessions.
+func (l *Limiter) AcquireWithCancel(ctx context.Context, tag, email, ip string, cancel func()) ([]*rate.Limiter, func(), error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -265,6 +280,7 @@ func (l *Limiter) Acquire(ctx context.Context, tag, email, ip string) ([]*rate.L
 			info.pruneBucket(email)
 		}
 	}()
+	verifiedLease := false
 	if info.global != nil && user.DeviceLimit > 0 {
 		allowed, err := info.lease(ctx, email, ip, user.DeviceLimit)
 		if err != nil {
@@ -274,6 +290,8 @@ func (l *Limiter) Acquire(ctx context.Context, tag, email, ip string) ([]*rate.L
 			log.WithError(err).Warn("Global device limit unavailable; allowing connection")
 		} else if !allowed {
 			return nil, nil, errors.New("global device limit reached")
+		} else {
+			verifiedLease = true
 		}
 	}
 	info.mu.Lock()
@@ -288,6 +306,16 @@ func (l *Limiter) Acquire(ctx context.Context, tag, email, ip string) ([]*rate.L
 	d.pending--
 	d.active++
 	d.lastSeen = time.Now()
+	if verifiedLease {
+		d.deniedSince, d.revoked = time.Time{}, false
+	}
+	r := &reservation{cancel: cancel}
+	if cancel != nil {
+		if d.reservations == nil {
+			d.reservations = make(map[*reservation]bool)
+		}
+		d.reservations[r] = true
+	}
 	admitted = true
 	info.mu.Unlock()
 	var once sync.Once
@@ -296,6 +324,7 @@ func (l *Limiter) Acquire(ctx context.Context, tag, email, ip string) ([]*rate.L
 			info.mu.Lock()
 			defer info.mu.Unlock()
 			d.active--
+			delete(d.reservations, r)
 			d.lastSeen = time.Now()
 			info.pruneBucket(email)
 		})
@@ -379,32 +408,74 @@ func (info *InboundInfo) refreshLeases(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			type lease struct {
-				email, ip string
-				limit     int
+			info.renewLeases(ctx, time.Now())
+		}
+	}
+}
+
+func (info *InboundInfo) renewLeases(ctx context.Context, now time.Time) {
+	type lease struct {
+		email, ip string
+		limit     int
+		device    *device
+	}
+	var active []lease
+	info.mu.Lock()
+	for email, ips := range info.devices {
+		u, exists := info.users[email]
+		if !exists || u.DeviceLimit <= 0 {
+			continue
+		}
+		for ip, d := range ips {
+			if d.active > 0 {
+				active = append(active, lease{email, ip, u.DeviceLimit, d})
 			}
-			var active []lease
-			info.mu.Lock()
-			for email, ips := range info.devices {
-				u, exists := info.users[email]
-				if !exists || u.DeviceLimit <= 0 {
-					continue
-				}
-				for ip, d := range ips {
-					if d.active > 0 {
-						active = append(active, lease{email, ip, u.DeviceLimit})
-					}
-				}
+		}
+	}
+	info.mu.Unlock()
+	for _, l := range active {
+		if ctx.Err() != nil {
+			return
+		}
+		allowed, err := info.lease(ctx, l.email, l.ip, l.limit)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			if ctx.Err() == nil {
+				log.WithError(err).Warn("Could not renew global device lease")
 			}
+			continue
+		}
+		var callbacks []func()
+		warn := false
+		info.mu.Lock()
+		d := info.devices[l.email][l.ip]
+		_, exists := info.users[l.email]
+		if d != l.device || !exists || info.closed || d.active == 0 {
 			info.mu.Unlock()
-			for _, l := range active {
-				if ctx.Err() != nil {
-					return
-				}
-				if _, err := info.lease(ctx, l.email, l.ip, l.limit); err != nil && ctx.Err() == nil {
-					log.WithError(err).Warn("Could not renew global device lease")
+			continue
+		}
+		if allowed {
+			d.deniedSince, d.revoked = time.Time{}, false
+		} else {
+			if d.deniedSince.IsZero() {
+				d.deniedSince = now
+				warn = true
+			}
+			if info.global.LeaseLossPolicy == "disconnect" && !d.revoked && now.Sub(d.deniedSince) >= time.Duration(info.global.LeaseLossGrace)*time.Second {
+				d.revoked = true
+				for r := range d.reservations {
+					callbacks = append(callbacks, r.cancel)
 				}
 			}
+		}
+		info.mu.Unlock()
+		if warn {
+			log.WithFields(log.Fields{"uid": l.device.uid, "policy": info.global.LeaseLossPolicy}).Warn("Global device lease renewal denied")
+		}
+		for _, cancel := range callbacks {
+			cancel()
 		}
 	}
 }
