@@ -99,7 +99,7 @@ func (c *Controller) addUsers(users []*protocol.User, tag string) error {
 	rollback := func(cause error) error {
 		var errs []error
 		for _, email := range added {
-			errs = append(errs, userManager.RemoveUser(context.Background(), email))
+			errs = append(errs, accountError(accountUID(email), "rollback_add", userManager.RemoveUser(context.Background(), email)))
 		}
 		cleanupErr := errors.Join(errs...)
 		if cleanupErr != nil {
@@ -113,11 +113,11 @@ func (c *Controller) addUsers(users []*protocol.User, tag string) error {
 		}
 		mUser, err := item.ToMemoryUser()
 		if err != nil {
-			return rollback(err)
+			return rollback(accountError(accountUID(item.Email), "decode", err))
 		}
 		err = userManager.AddUser(context.Background(), mUser)
 		if err != nil {
-			return rollback(err)
+			return rollback(accountError(accountUID(mUser.Email), "add", err))
 		}
 		added = append(added, mUser.Email)
 	}
@@ -141,7 +141,7 @@ func (c *Controller) removeUsers(users []string, tag string) error {
 	for _, email := range users {
 		err = userManager.RemoveUser(context.Background(), email)
 		if err != nil {
-			return err
+			return accountError(accountUID(email), "remove", err)
 		}
 	}
 	return nil

@@ -267,7 +267,7 @@ func (c *Controller) validateUsers(users *[]api.UserInfo, node *api.NodeInfo) er
 			return fmt.Errorf("invalid account for user %d", (*users)[i].UID)
 		}
 		if _, err := u.ToMemoryUser(); err != nil {
-			return fmt.Errorf("invalid user %d: %w", (*users)[i].UID, err)
+			return accountError((*users)[i].UID, "validate", err)
 		}
 	}
 	return nil
