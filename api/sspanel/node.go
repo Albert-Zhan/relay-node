@@ -1,0 +1,128 @@
+package sspanel
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/XrayR-project/XrayR/api"
+)
+
+func configurationError(message string) error { return &api.NodeConfigError{Reason: message} }
+
+// ParseSSPanelNodeInfo follows the master WebAPI contract: sort identifies the
+// protocol; type is the panel's appName and must never select a protocol.
+func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeInfo, error) {
+	if response.Sort == nil {
+		return nil, configurationError("SSPanel node response is missing sort; update the panel WebAPI")
+	}
+	var nodeType string
+	switch *response.Sort {
+	case 1:
+		nodeType = "Shadowsocks"
+	case 11:
+		nodeType = "Vmess"
+	case 14:
+		nodeType = "Trojan"
+	case 0:
+		return nil, configurationError("traditional Shadowsocks (sort=0) multi-port nodes are deferred; use SS2022 (sort=1)")
+	case 2:
+		return nil, configurationError("TUIC (sort=2) is not supported in this version")
+	default:
+		return nil, configurationError(fmt.Sprintf("unsupported SSPanel node sort=%d; supported values are 1, 11 and 14", *response.Sort))
+	}
+	var config CustomConfig
+	if err := json.Unmarshal(response.CustomConfig, &config); err != nil {
+		return nil, configurationError("invalid SSPanel custom_config object; check field types and conflicting option aliases")
+	}
+	port, err := config.listenPort()
+	if err != nil {
+		return nil, configurationError("SSPanel custom_config.offset_port_node must be an integer between 1 and 65535")
+	}
+	if response.SpeedLimit < 0 {
+		return nil, configurationError("SSPanel node_speedlimit cannot be negative")
+	}
+	node := &api.NodeInfo{NodeID: c.NodeID, NodeType: nodeType, Port: port,
+		SpeedLimit: uint64(response.SpeedLimit * 1000000 / 8), Host: config.Host,
+		TransportProtocol: strings.ToLower(config.Network), Path: config.Path,
+		ServiceName: config.Servicename, Header: config.Header,
+		DisableUDP: config.UDP != nil && !*config.UDP}
+	if node.TransportProtocol == "" {
+		node.TransportProtocol = "tcp"
+	}
+	security := strings.ToLower(config.Security)
+	if config.EnableVless == "1" {
+		if nodeType != "Vmess" {
+			return nil, configurationError("enable_vless is only valid for SSPanel sort=11")
+		}
+		node.NodeType, node.EnableVless = "Vless", true
+	}
+	node.VlessFlow = config.Flow
+	if config.Flow != "" && (!node.EnableVless || config.Flow != "xtls-rprx-vision") {
+		return nil, configurationError("flow requires VLESS and must be xtls-rprx-vision")
+	}
+	switch security {
+	case "", "none":
+	case "tls":
+		node.EnableTLS = true
+	case "reality":
+		config.EnableREALITY = true
+	case "xtls":
+		return nil, configurationError("legacy security=xtls was removed; use TLS or REALITY with xtls-rprx-vision")
+	default:
+		return nil, configurationError("unsupported SSPanel security; use none, tls or reality")
+	}
+	if nodeType == "Trojan" {
+		node.EnableTLS = true
+	}
+	if nodeType == "Shadowsocks" {
+		if node.EnableTLS || config.EnableREALITY || node.TransportProtocol != "tcp" {
+			return nil, configurationError("SS2022 requires native TCP/UDP without TLS, REALITY or an extra transport")
+		}
+		length := 0
+		switch config.Method {
+		case "2022-blake3-aes-128-gcm":
+			length = 16
+		case "2022-blake3-aes-256-gcm":
+			length = 32
+		default:
+			return nil, configurationError("SS2022 multi-user nodes require 2022-blake3-aes-128-gcm or 2022-blake3-aes-256-gcm")
+		}
+		key, err := base64.StdEncoding.DecodeString(config.ServerKey)
+		if err != nil || len(key) != length {
+			return nil, configurationError("SS2022 server_key must be base64 with the key length required by method")
+		}
+		node.CypherMethod, node.ServerKey = config.Method, config.ServerKey
+	}
+	switch node.TransportProtocol {
+	case "tcp", "raw", "ws", "websocket", "grpc", "httpupgrade", "xhttp", "splithttp":
+	case "h2", "h3", "http":
+		return nil, configurationError("legacy h2/http transport was removed by Xray-core; migrate BOTH panel subscription and node to XHTTP (do not just rename the backend transport)")
+	default:
+		return nil, configurationError("unsupported SSPanel transport; use tcp, ws, grpc, httpupgrade or xhttp")
+	}
+	if (node.TransportProtocol == "ws" || node.TransportProtocol == "websocket") && config.WSOpts != nil {
+		if config.WSOpts.Path != nil {
+			node.Path = *config.WSOpts.Path
+		}
+		node.Headers = config.WSOpts.Headers
+	}
+	if node.TransportProtocol == "grpc" && config.GRPCOpts != nil {
+		if config.GRPCOpts.ServiceName != nil {
+			node.ServiceName = *config.GRPCOpts.ServiceName
+		}
+		node.Authority = config.GRPCOpts.Authority
+	}
+	if config.EnableREALITY {
+		if !node.EnableVless || node.EnableTLS || config.RealityOpts == nil {
+			return nil, configurationError("REALITY requires VLESS, reality-opts and no ordinary TLS")
+		}
+		r := config.RealityOpts
+		node.EnableREALITY = true
+		node.REALITYConfig = &api.REALITYConfig{Dest: r.Dest, ProxyProtocolVer: r.ProxyProtocolVer,
+			ServerNames: r.ServerNames, PrivateKey: r.PrivateKey, MinClientVer: r.MinClientVer,
+			MaxClientVer: r.MaxClientVer, MaxTimeDiff: r.MaxTimeDiff, ShortIds: r.ShortIds}
+	}
+	return node, nil
+}

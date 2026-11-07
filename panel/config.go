@@ -5,20 +5,25 @@ import (
 	"github.com/XrayR-project/XrayR/service/controller"
 )
 
-type Config struct {
+// CoreConfig holds machine-level settings shared by all nodes in a process.
+type CoreConfig struct {
 	LogConfig          *LogConfig        `mapstructure:"Log"`
 	DnsConfigPath      string            `mapstructure:"DnsConfigPath"`
 	InboundConfigPath  string            `mapstructure:"InboundConfigPath"`
 	OutboundConfigPath string            `mapstructure:"OutboundConfigPath"`
 	RouteConfigPath    string            `mapstructure:"RouteConfigPath"`
 	ConnectionConfig   *ConnectionConfig `mapstructure:"ConnectionConfig"`
-	NodesConfig        []*NodesConfig    `mapstructure:"Nodes"`
+}
+
+// Config is the validated runtime configuration, separate from the file schema.
+type Config struct {
+	CoreConfig
+	NodesConfig []*NodesConfig
 }
 
 type NodesConfig struct {
-	PanelType        string             `mapstructure:"PanelType"`
-	ApiConfig        *api.Config        `mapstructure:"ApiConfig"`
-	ControllerConfig *controller.Config `mapstructure:"ControllerConfig"`
+	ApiConfig        *api.Config
+	ControllerConfig *controller.Config
 }
 
 type LogConfig struct {

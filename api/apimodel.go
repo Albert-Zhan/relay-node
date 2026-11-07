@@ -15,17 +15,11 @@ const (
 
 // Config API config
 type Config struct {
-	APIHost             string  `mapstructure:"ApiHost"`
-	NodeID              int     `mapstructure:"NodeID"`
-	Key                 string  `mapstructure:"ApiKey"`
-	NodeType            string  `mapstructure:"NodeType"`
-	EnableVless         bool    `mapstructure:"EnableVless"`
-	VlessFlow           string  `mapstructure:"VlessFlow"`
-	Timeout             int     `mapstructure:"Timeout"`
-	SpeedLimit          float64 `mapstructure:"SpeedLimit"`
-	DeviceLimit         int     `mapstructure:"DeviceLimit"`
-	RuleListPath        string  `mapstructure:"RuleListPath"`
-	DisableCustomConfig bool    `mapstructure:"DisableCustomConfig"`
+	APIHost      string
+	NodeID       int
+	Key          string
+	Timeout      int
+	RuleListPath string
 }
 
 // NodeStatus Node status
@@ -38,8 +32,9 @@ type NodeStatus struct {
 
 type NodeInfo struct {
 	AcceptProxyProtocol bool
+	DisableUDP          bool
 	Authority           string
-	NodeType            string // Must be V2ray, Trojan, and Shadowsocks
+	NodeType            string // Normalized protocol discovered from the panel.
 	NodeID              int
 	Port                uint32
 	SpeedLimit          uint64 // Bps

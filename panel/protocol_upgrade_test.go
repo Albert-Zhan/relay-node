@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/XrayR-project/XrayR/app/mydispatcher"
-	"github.com/XrayR-project/XrayR/common/mylego"
 	"github.com/XrayR-project/XrayR/service/controller"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/core"
@@ -35,7 +34,6 @@ func TestUpgradedCoreProtocolsAndMux(t *testing.T) {
 		{"vless_grpc", "Vless", "vless", "grpc", "", false, 0},
 		{"vless_httpupgrade", "Vless", "vless", "httpupgrade", "", false, 0},
 		{"trojan_tls", "Trojan", "trojan", "tcp", "", false, 0},
-		{"ss_aead", "Shadowsocks", "shadowsocks", "tcp", "aes-128-gcm", false, 0},
 		{"ss2022_aes128", "Shadowsocks", "shadowsocks", "tcp", "2022-blake3-aes-128-gcm", false, 16},
 		{"ss2022_aes256", "Shadowsocks", "shadowsocks", "tcp", "2022-blake3-aes-256-gcm", false, 32},
 	} {
@@ -44,9 +42,14 @@ func TestUpgradedCoreProtocolsAndMux(t *testing.T) {
 			port := availablePort(t)
 			server, state := panelAPI(t, port)
 			key := base64.StdEncoding.EncodeToString(make([]byte, tc.keyBytes))
-			state.overrides.Store(map[string]any{"network": tc.network, "cipher": tc.cipher, "server_key": key})
+			sort := 11
+			if tc.nodeType == "Trojan" {
+				sort = 14
+			} else if tc.nodeType == "Shadowsocks" {
+				sort = 1
+			}
+			state.overrides.Store(map[string]any{"sort": sort, "enable_vless": tc.nodeType == "Vless", "network": tc.network, "cipher": tc.cipher, "server_key": key})
 			cfg := runtimeConfig(server.URL)
-			cfg.NodesConfig[0].ApiConfig.NodeType = tc.nodeType
 			var pinnedCertificate string
 			if tc.protocol == "trojan" {
 				https := httptest.NewTLSServer(nil)
@@ -59,14 +62,22 @@ func TestUpgradedCoreProtocolsAndMux(t *testing.T) {
 					t.Fatal(err)
 				}
 				dir := t.TempDir()
-				certFile, keyFile := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+				defaultConfig, err := (&FileConfig{Connection: Connection{APIHost: server.URL, Key: "test", NodeID: 1}, Backend: &BackendConfig{Controller: *cfg.NodesConfig[0].ControllerConfig}}).RuntimeConfig(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg = defaultConfig
+				certDir := filepath.Join(dir, "certs", "1")
+				if err := os.MkdirAll(certDir, 0700); err != nil {
+					t.Fatal(err)
+				}
+				certFile, keyFile := filepath.Join(certDir, "fullchain.pem"), filepath.Join(certDir, "privkey.pem")
 				if err := os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}), 0600); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0600); err != nil {
 					t.Fatal(err)
 				}
-				cfg.NodesConfig[0].ControllerConfig.CertConfig = &mylego.CertConfig{CertMode: "file", CertFile: certFile, KeyFile: keyFile}
 			}
 			p := New(cfg)
 			if err := p.Start(); err != nil {

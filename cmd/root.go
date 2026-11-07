@@ -7,13 +7,17 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/go-viper/mapstructure/v2"
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/XrayR-project/XrayR/panel"
 )
@@ -30,19 +34,70 @@ func init() {
 }
 
 func readConfig(filename string) (*panel.Config, error) {
-	v := viper.New()
-	v.SetConfigFile(filename)
-	if err := v.ReadInConfig(); err != nil {
+	ext := strings.ToLower(filepath.Ext(filename))
+	if ext != ".yml" && ext != ".yaml" {
+		return nil, fmt.Errorf("configuration file must end with .yml or .yaml")
+	}
+	data, err := os.ReadFile(filename)
+	if err != nil {
 		return nil, fmt.Errorf("read configuration: %w", err)
 	}
-	cfg := new(panel.Config)
-	if err := v.UnmarshalExact(cfg); err != nil {
-		return nil, fmt.Errorf("decode configuration: %w", err)
+	var fields map[string]any
+	if err := yaml.Unmarshal(data, &fields); err != nil {
+		return nil, fmt.Errorf("read configuration: invalid YAML")
 	}
-	if err := cfg.Validate(); err != nil {
+	cfg := new(panel.FileConfig)
+	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{Result: cfg, ErrorUnused: true, TagName: "mapstructure", DecodeHook: strictConfigNumbers})
+	if err != nil {
 		return nil, err
 	}
-	return cfg, nil
+	if err := decoder.Decode(fields); err != nil {
+		// mapstructure errors can echo unknown map keys from untrusted YAML.
+		return nil, fmt.Errorf("decode configuration: unsupported fields or invalid values; use ApiHost, ApiKey, NodeID and optional Backend (see docs/configuration.md)")
+	}
+	directory, err := filepath.Abs(filepath.Dir(filename))
+	if err != nil {
+		return nil, err
+	}
+	return cfg.RuntimeConfig(directory)
+}
+
+// Do not truncate fractional ports/IDs or wrap negative/oversized integers.
+func strictConfigNumbers(from, to reflect.Type, value any) (any, error) {
+	if from == nil || to == nil {
+		return value, nil
+	}
+	kind := to.Kind()
+	if kind < reflect.Int || kind > reflect.Uint64 {
+		return value, nil
+	}
+	v := reflect.ValueOf(value)
+	if from.Kind() == reflect.Float32 || from.Kind() == reflect.Float64 {
+		return nil, fmt.Errorf("expected an integer")
+	}
+	unsigned := kind >= reflect.Uint
+	target := reflect.Zero(to)
+	if from.Kind() >= reflect.Int && from.Kind() <= reflect.Int64 {
+		n := v.Int()
+		if unsigned {
+			if n < 0 || target.OverflowUint(uint64(n)) {
+				return nil, fmt.Errorf("integer out of range")
+			}
+		} else if target.OverflowInt(n) {
+			return nil, fmt.Errorf("integer out of range")
+		}
+	}
+	if from.Kind() >= reflect.Uint && from.Kind() <= reflect.Uint64 {
+		n := v.Uint()
+		if unsigned {
+			if target.OverflowUint(n) {
+				return nil, fmt.Errorf("integer out of range")
+			}
+		} else if n > 1<<63-1 || target.OverflowInt(int64(n)) {
+			return nil, fmt.Errorf("integer out of range")
+		}
+	}
+	return value, nil
 }
 
 func run() (err error) {

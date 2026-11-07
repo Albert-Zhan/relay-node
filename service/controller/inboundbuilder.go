@@ -146,7 +146,10 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 			proxySetting.Password = randPasswd
 		}
 
-		proxySetting.NetworkList = &conf.NetworkList{"tcp", "udp"}
+		proxySetting.NetworkList = &conf.NetworkList{"tcp"}
+		if !nodeInfo.DisableUDP {
+			*proxySetting.NetworkList = append(*proxySetting.NetworkList, "udp")
+		}
 
 	case "dokodemo-door":
 		protocol = "dokodemo-door"
@@ -227,38 +230,15 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 
 	// Build TLS and REALITY settings
 	var isREALITY bool
-	if config.DisableLocalREALITYConfig {
-		if nodeInfo.REALITYConfig != nil && nodeInfo.EnableREALITY {
-			isREALITY = true
-			streamSetting.Security = "reality"
-
-			r := nodeInfo.REALITYConfig
-			streamSetting.REALITYSettings = &conf.REALITYConfig{
-				Show:         nodeInfo.Show,
-				Dest:         []byte(`"` + r.Dest + `"`),
-				Xver:         r.ProxyProtocolVer,
-				ServerNames:  r.ServerNames,
-				PrivateKey:   r.PrivateKey,
-				MinClientVer: r.MinClientVer,
-				MaxClientVer: r.MaxClientVer,
-				MaxTimeDiff:  r.MaxTimeDiff,
-				ShortIds:     r.ShortIds,
-			}
-		}
-	} else if config.EnableREALITY && config.REALITYConfigs != nil {
+	if nodeInfo.EnableREALITY && nodeInfo.REALITYConfig != nil {
 		isREALITY = true
 		streamSetting.Security = "reality"
-
+		r := nodeInfo.REALITYConfig
+		destination, _ := json.Marshal(r.Dest)
 		streamSetting.REALITYSettings = &conf.REALITYConfig{
-			Show:         config.REALITYConfigs.Show,
-			Dest:         []byte(`"` + config.REALITYConfigs.Dest + `"`),
-			Xver:         config.REALITYConfigs.ProxyProtocolVer,
-			ServerNames:  config.REALITYConfigs.ServerNames,
-			PrivateKey:   config.REALITYConfigs.PrivateKey,
-			MinClientVer: config.REALITYConfigs.MinClientVer,
-			MaxClientVer: config.REALITYConfigs.MaxClientVer,
-			MaxTimeDiff:  config.REALITYConfigs.MaxTimeDiff,
-			ShortIds:     config.REALITYConfigs.ShortIds,
+			Dest: destination, Xver: r.ProxyProtocolVer, ServerNames: r.ServerNames,
+			PrivateKey: r.PrivateKey, MinClientVer: r.MinClientVer, MaxClientVer: r.MaxClientVer,
+			MaxTimeDiff: r.MaxTimeDiff, ShortIds: r.ShortIds,
 		}
 	}
 

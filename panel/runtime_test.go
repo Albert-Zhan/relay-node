@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -29,6 +30,8 @@ type mockState struct {
 	userRequests      atomic.Int32
 	breakAfterPrepare atomic.Bool
 	broken            atomic.Bool
+	disabled          atomic.Bool
+	requests          atomic.Int32
 	vision            atomic.Bool
 	overrides         atomic.Value
 	mu                sync.Mutex
@@ -42,40 +45,64 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 	state.overrides.Store(map[string]any{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		state.requests.Add(1)
+		if state.disabled.Load() && (r.URL.Path == "/mod_mu/nodes/1/info" || r.URL.Path == "/mod_mu/users") {
+			json.NewEncoder(w).Encode(map[string]any{"ret": 0, "msg": "Node is not enabled."})
+			return
+		}
 		if state.broken.Load() {
 			w.WriteHeader(503)
 			return
 		}
+		var data any = []any{}
 		switch r.URL.Path {
-		case "/api/v1/server/UniProxy/config":
-			payload := map[string]any{"server_port": state.port.Load(), "network": "tcp", "tls": 0, "routes": []any{}}
+		case "/mod_mu/nodes/1/info":
+			custom := map[string]any{"offset_port_node": state.port.Load(), "network": "tcp", "enable_vless": true}
+			sort := 11
 			for key, value := range state.overrides.Load().(map[string]any) {
-				payload[key] = value
+				if key == "sort" {
+					sort = value.(int)
+				} else if key == "cipher" {
+					custom["method"] = value
+				} else {
+					custom[key] = value
+				}
 			}
 			if state.vision.Load() {
-				payload["flow"] = "xtls-rprx-vision"
+				custom["flow"] = "xtls-rprx-vision"
 			}
-			json.NewEncoder(w).Encode(payload)
-		case "/api/v1/server/UniProxy/user":
-			json.NewEncoder(w).Encode(map[string]any{"users": []any{map[string]any{"id": 1, "uuid": testUUID}}})
+			data = map[string]any{"sort": sort, "type": "arbitrary-panel-name", "version": "2026.11", "custom_config": custom}
+		case "/mod_mu/users":
+			user := map[string]any{"id": 1, "uuid": testUUID, "node_iplimit": 1}
+			overrides := state.overrides.Load().(map[string]any)
+			if overrides["sort"] == 1 {
+				length := 16
+				if overrides["cipher"] == "2022-blake3-aes-256-gcm" {
+					length = 32
+				}
+				user["passwd"] = base64.StdEncoding.EncodeToString([]byte(testUUID[:length]))
+			}
+			data = []any{user}
 			n := state.userRequests.Add(1)
 			if n == 2 && state.breakAfterPrepare.Load() {
 				state.broken.Store(true)
 			}
-		case "/api/v1/server/UniProxy/push":
-			var payload map[int][]int64
+		case "/mod_mu/users/traffic":
+			var payload struct{ Data []map[string]int64 }
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 				t.Error(err)
 			}
 			state.mu.Lock()
-			for id, values := range payload {
-				state.reports = append(state.reports, api.UserTraffic{UID: id, Upload: values[0], Download: values[1]})
+			for _, row := range payload.Data {
+				state.reports = append(state.reports, api.UserTraffic{UID: int(row["user_id"]), Upload: row["u"], Download: row["d"]})
 			}
 			state.mu.Unlock()
-			w.Write([]byte("{}"))
+		case "/mod_mu/func/detect_rules", "/mod_mu/users/aliveip", "/mod_mu/users/detectlog":
 		default:
 			w.WriteHeader(404)
+			return
 		}
+		json.NewEncoder(w).Encode(map[string]any{"ret": 1, "data": data})
 	}))
 	t.Cleanup(server.Close)
 	return server, state
@@ -94,7 +121,7 @@ func availablePort(t *testing.T) int {
 
 func runtimeConfig(host string) *Config {
 	return &Config{NodesConfig: []*NodesConfig{{
-		PanelType: "NewV2board", ApiConfig: &api.Config{APIHost: host, NodeID: 1, NodeType: "Vless", Key: "test", DeviceLimit: 1},
+		ApiConfig:        &api.Config{APIHost: host, NodeID: 1, Key: "test"},
 		ControllerConfig: &controller.Config{AllowPrivateIP: true, ListenIP: "127.0.0.1", SendIP: "0.0.0.0", UpdatePeriodic: 3600, DisableSniffing: true},
 	}}}
 }

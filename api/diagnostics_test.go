@@ -13,19 +13,12 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/api/bunpanel"
-	"github.com/XrayR-project/XrayR/api/gov2panel"
-	"github.com/XrayR-project/XrayR/api/newV2board"
-	"github.com/XrayR-project/XrayR/api/pmpanel"
-	"github.com/XrayR-project/XrayR/api/proxypanel"
 	"github.com/XrayR-project/XrayR/api/sspanel"
-	"github.com/XrayR-project/XrayR/api/v2raysocks"
 )
 
 func diagnosticClients(cfg *api.Config) map[string]api.API {
 	return map[string]api.API{
-		"sspanel": sspanel.New(cfg), "pmpanel": pmpanel.New(cfg), "proxypanel": proxypanel.New(cfg),
-		"bunpanel": bunpanel.New(cfg), "v2board": newV2board.New(cfg), "gov2panel": gov2panel.New(cfg), "v2raysocks": v2raysocks.New(cfg),
+		"sspanel": sspanel.New(cfg),
 	}
 }
 
@@ -72,7 +65,7 @@ func TestAdapterDebugAndErrorsOmitCredentialsAndBodies(t *testing.T) {
 				}
 			}))
 			defer s.Close()
-			cfg := &api.Config{APIHost: strings.Replace(s.URL, "://", "://user:"+secrets[1]+"@", 1), NodeID: 7, NodeType: "V2ray", Key: secrets[0]}
+			cfg := &api.Config{APIHost: strings.Replace(s.URL, "://", "://user:"+secrets[1]+"@", 1), NodeID: 7, Key: secrets[0]}
 			var logs bytes.Buffer
 			logger := log.StandardLogger()
 			oldOutput, oldLevel := logger.Out, logger.GetLevel()
@@ -100,7 +93,7 @@ func TestAdapterDebugAndErrorsOmitCredentialsAndBodies(t *testing.T) {
 					if !malformed && !strings.Contains(err.Error(), "400") {
 						t.Fatal("HTTP status omitted")
 					}
-					if !malformed && name != "gov2panel" && !strings.Contains(text, "response_bytes=") {
+					if !malformed && !strings.Contains(text, "response_bytes=") {
 						t.Fatal("HTTP metadata missing")
 					}
 				})
@@ -112,7 +105,7 @@ func TestAdapterDebugAndErrorsOmitCredentialsAndBodies(t *testing.T) {
 func TestAdapterTransportFailuresOmitRequestURLs(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	s.Close()
-	cfg := &api.Config{APIHost: s.URL + "/private-url-secret", NodeID: 7, NodeType: "V2ray", Key: "api-key-secret", Timeout: 1}
+	cfg := &api.Config{APIHost: s.URL + "/private-url-secret", NodeID: 7, Key: "api-key-secret", Timeout: 1}
 	for name, client := range diagnosticClients(cfg) {
 		t.Run(name, func(t *testing.T) {
 			_, err := client.GetNodeInfo()

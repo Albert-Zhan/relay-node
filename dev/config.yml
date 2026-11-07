@@ -1,40 +1,8 @@
-Log:
-  Level: debug
-
-ConnectionConfig:
-  Handshake: 4
-  ConnIdle: 30
-  UplinkOnly: 2
-  DownlinkOnly: 4
-  BufferSize: 64
-
-Nodes:
-  - PanelType: NewV2board
-    ApiConfig:
-      ApiHost: http://127.0.0.1:9897
-      ApiKey: dev-token
-      NodeID: 1
-      NodeType: Vless
-      Timeout: 2
-      SpeedLimit: 0
-      DeviceLimit: 0
-
-    ControllerConfig:
-      ListenIP: 127.0.0.1
-      SendIP: 0.0.0.0
-      UpdatePeriodic: 5
-      DisableGetRule: true
-      DisableUploadTraffic: false
-      EnableDNS: false
-      DNSType: AsIs
-      EnableProxyProtocol: false
-      EnableREALITY: true
-      REALITYConfigs:
-        Show: false
-        Dest: www.microsoft.com:443
-        ProxyProtocolVer: 0
-        ServerNames:
-          - www.microsoft.com
-        PrivateKey: QPEVSBdeHBCauAtGRLn_g5g-TwMikaqIsn7u8QTLinI
-        ShortIds:
-          - 0123456789abcdef
+ApiHost: http://127.0.0.1:9897
+ApiKey: dev-token
+NodeID: 1
+Backend:
+  ListenIP: 127.0.0.1
+  UpdatePeriodic: 5
+  RequestTimeout: 2
+  AllowPrivateIP: true

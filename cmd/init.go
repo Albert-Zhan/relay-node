@@ -1,9 +1,6 @@
 package cmd
 
 import (
-	"bytes"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -17,7 +14,8 @@ import (
 func init() { rootCmd.AddCommand(newInitCommand()) }
 
 func newInitCommand() *cobra.Command {
-	var profile, output string
+	var output string
+	var full bool
 	command := &cobra.Command{
 		Use: "init", Short: "Create a minimal configuration without starting a node",
 		Args: cobra.NoArgs,
@@ -26,62 +24,46 @@ func newInitCommand() *cobra.Command {
 			if filename == "" {
 				filename = cfgFile
 			}
-			public, shortID, err := createConfig(profile, filename)
+			err := createConfig(full, filename)
 			if err != nil {
 				return err
 			}
 			command.Printf("Created configuration: %s\n", filename)
-			command.Println("Edit ApiHost, ApiKey and NodeID. For TLS, also provide your certificate files.")
-			if public != "" {
-				command.Printf("REALITY public key: %s\nShort ID: %s\n", public, shortID)
-				command.Println("Match the panel subscription to this public key, Short ID and configured server name.")
-			}
+			command.Println("Edit ApiHost, ApiKey and NodeID. Protocol and transport come from SSPanel.")
+			command.Println("TLS certificates default to certs/<NodeID>/fullchain.pem and privkey.pem beside the configuration.")
 			command.Println("Validate with XrayR --config <file> --check, then run without --check.")
 			return nil
 		},
 	}
-	command.Flags().StringVar(&profile, "profile", "sspanel-tls", "sspanel-tls, sspanel-reality, sspanel-ss2022 or full")
+	command.Flags().BoolVar(&full, "full", false, "Include optional backend settings")
 	command.Flags().StringVarP(&output, "output", "o", "", "Output file (defaults to --config, or config.yml); existing files are never overwritten")
 	return command
 }
 
-func createConfig(profile, filename string) (public, shortID string, err error) {
-	data, err := configtemplates.ReadTemplate(profile)
+func createConfig(full bool, filename string) error {
+	data, err := configtemplates.ReadTemplate(full)
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	ext := strings.ToLower(filepath.Ext(filename))
 	if ext != ".yml" && ext != ".yaml" {
-		return "", "", errors.New("output file must have a .yml or .yaml extension")
+		return errors.New("output file must have a .yml or .yaml extension")
 	}
-	if strings.EqualFold(strings.TrimSpace(profile), "sspanel-reality") {
-		var private string
-		private, public, err = x25519KeyPair("")
-		if err != nil {
-			return "", "", err
-		}
-		var id [8]byte
-		if _, err := rand.Read(id[:]); err != nil {
-			return "", "", err
-		}
-		shortID = hex.EncodeToString(id[:])
-		data = bytes.ReplaceAll(data, []byte("REPLACE_WITH_YOUR_PRIVATE_KEY"), []byte(private))
-		data = bytes.ReplaceAll(data, []byte("REPLACE_WITH_SHORT_ID"), []byte(shortID))
-	}
+
 	// Exclusive creation protects existing credentials and configuration. On a
 	// partial write, remove only the file created by this call.
 	file, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, os.ErrExist) {
-		return "", "", errors.New("configuration already exists; choose another --output file")
+		return errors.New("configuration already exists; choose another --output file")
 	}
 	if err != nil {
-		return "", "", fmt.Errorf("create configuration: %w", err)
+		return fmt.Errorf("create configuration: %w", err)
 	}
 	_, writeErr := file.Write(data)
 	closeErr := file.Close()
 	if err := errors.Join(writeErr, closeErr); err != nil {
 		os.Remove(filename)
-		return "", "", fmt.Errorf("write configuration: %w", err)
+		return fmt.Errorf("write configuration: %w", err)
 	}
-	return public, shortID, nil
+	return nil
 }

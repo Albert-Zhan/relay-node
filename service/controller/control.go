@@ -26,6 +26,9 @@ func (c *Controller) removeInbound(tag string) error {
 
 func (c *Controller) removeOutbound(tag string) error {
 	handler := c.obm.GetHandler(tag)
+	if handler == nil {
+		return nil
+	}
 	err := c.obm.RemoveHandler(context.Background(), tag)
 	if err != nil {
 		return err // Keep a registered outbound usable until removal succeeds.

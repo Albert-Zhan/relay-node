@@ -296,25 +296,76 @@ func (c *Controller) protocolUsers(users *[]api.UserInfo, node *api.NodeInfo) ([
 type Snapshot struct {
 	client    api.API
 	config    *Config
-	panelType string
 	node      *api.NodeInfo
 	users     []api.UserInfo
 	plans     []handlerPlan
 	rules     []api.DetectRule
+	suspended bool
 }
 
 func (c *Controller) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return Snapshot{client: c.apiClient, config: c.config, panelType: c.panelType,
+	return Snapshot{client: c.apiClient, config: c.config,
 		node: c.nodeInfo, users: append([]api.UserInfo{}, (*c.userList)...),
-		plans: c.plans, rules: append([]api.DetectRule{}, c.rules...)}
+		plans: c.plans, rules: append([]api.DetectRule{}, c.rules...), suspended: c.suspended}
 }
 
 func Restore(server *core.Instance, s Snapshot) *Controller {
-	c := New(server, s.client, s.config, s.panelType)
+	c := New(server, s.client, s.config)
 	c.nodeInfo, c.userList, c.plans, c.rules = s.node, &s.users, s.plans, s.rules
+	c.suspended = s.suspended
 	c.Tag = c.buildNodeTag()
 	c.prepared = true
 	return c
+}
+
+// A business rejection must stop serving cached credentials. Network failures
+// retain the running node and never call this path.
+func (c *Controller) suspendNode() error {
+	c.suspended = true
+	err := errors.Join(c.uninstallNode(c.cleanupPlans), c.uninstallNode(c.plans), c.DeleteInboundLimiter(c.Tag))
+	c.collectTraffic()
+	c.nodeDirty = err != nil
+	if err == nil {
+		c.cleanupPlans = nil
+	}
+	return err
+}
+
+func (c *Controller) resumeNode(node *api.NodeInfo, users *[]api.UserInfo) error {
+	plans, err := c.prepareNode(node, fmt.Sprintf("%s_%s_%d", node.NodeType, c.config.ListenIP, node.Port))
+	if err != nil {
+		return err
+	}
+	if err := c.validateUsers(users, node); err != nil {
+		return err
+	}
+	oldNode, oldUsers, oldTag, oldPlans := c.nodeInfo, c.userList, c.Tag, c.plans
+	c.nodeInfo, c.userList, c.plans = node, users, plans
+	c.Tag = c.buildNodeTag()
+	err = c.installNode(node, users, c.Tag, plans)
+	if err == nil {
+		err = c.UpdateRule(c.Tag, c.rules)
+	}
+	if err != nil {
+		cleanupErr := c.suspendNode()
+		if cleanupErr != nil {
+			c.cleanupPlans = append(c.cleanupPlans, plans...)
+		}
+		c.nodeInfo, c.userList, c.Tag, c.plans = oldNode, oldUsers, oldTag, oldPlans
+		return errors.Join(err, cleanupErr)
+	}
+	if oldTag != c.Tag {
+		if results, err := c.GetDetectResult(oldTag); err == nil {
+			for _, result := range *results {
+				c.pendingDetect[result] = true
+			}
+		}
+		c.dispatcher.RuleManager.Delete(oldTag)
+	}
+	c.suspended, c.nodeDirty = false, false
+	clear(c.limitedUsers)
+	clear(c.warnedUsers)
+	return nil
 }

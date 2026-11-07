@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XrayR-project/XrayR/service/controller"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/infra/conf"
@@ -41,11 +40,10 @@ func TestREALITYVisionAccounting(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := runtimeConfig(panelServer.URL)
-	cfg.NodesConfig[0].ControllerConfig.EnableREALITY = true
-	cfg.NodesConfig[0].ControllerConfig.REALITYConfigs = &controller.REALITYConfig{
-		Dest: https.Listener.Addr().String(), ServerNames: []string{"example.com"},
-		PrivateKey: base64.RawURLEncoding.EncodeToString(key.Bytes()), ShortIds: []string{"0123456789abcdef"},
-	}
+	state.overrides.Store(map[string]any{"enable_reality": true, "reality-opts": map[string]any{
+		"dest": https.Listener.Addr().String(), "server_names": []string{"example.com"},
+		"private_key": base64.RawURLEncoding.EncodeToString(key.Bytes()), "short_ids": []string{"0123456789abcdef"},
+	}})
 	p := New(cfg)
 	if err := p.Start(); err != nil {
 		t.Fatal(err)

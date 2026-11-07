@@ -1,16 +1,3 @@
-# SSPanel + TLS。只填写面板连接信息和实际证书路径。
-# 高级选项可省略，程序会使用默认值；完整参考：config.full.yml.example。
-Log:
-  Level: warning
-Nodes:
-  - PanelType: SSpanel
-    ApiConfig:
-      ApiHost: https://panel.example.com
-      ApiKey: CHANGE_ME
-      NodeID: 1
-      NodeType: Vless
-    ControllerConfig:
-      CertConfig:
-        CertMode: file
-        CertFile: /etc/XrayR/cert/node.crt
-        KeyFile: /etc/XrayR/cert/node.key
+ApiHost: https://panel.example.com
+ApiKey: CHANGE_ME
+NodeID: 1

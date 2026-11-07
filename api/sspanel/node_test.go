@@ -1,0 +1,78 @@
+package sspanel
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/XrayR-project/XrayR/api"
+)
+
+func TestMasterNodeTypesAreDiscoveredWithoutLocalProtocol(t *testing.T) {
+	for _, tc := range []struct {
+		sort         int
+		custom, kind string
+		tls          bool
+	}{
+		{11, `{"offset_port_node":8443}`, "Vmess", false},
+		{14, `{"offset_port_node":8443}`, "Trojan", true},
+		{1, fmt.Sprintf(`{"offset_port_node":8443,"method":"2022-blake3-aes-128-gcm","server_key":%q}`, base64.StdEncoding.EncodeToString(make([]byte, 16))), "Shadowsocks", false},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/mod_mu/nodes/7/info" || r.URL.Query().Get("key") != "test-key" {
+				t.Error("wrong discovery request")
+			}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"ret":1,"data":{"sort":%d,"type":"custom-panel-name","version":"2025.7.1","server":"node.example.com","custom_config":%s}}`, tc.sort, tc.custom)
+		}))
+		client := New(&api.Config{APIHost: server.URL, NodeID: 7, Key: "test-key"})
+		node, err := client.GetNodeInfo()
+		server.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if node.NodeType != tc.kind || node.EnableTLS != tc.tls || node.TransportProtocol != "tcp" || node.Port != 8443 {
+			t.Fatalf("wrong discovered node: kind=%s TLS=%v", node.NodeType, node.EnableTLS)
+		}
+	}
+}
+
+func TestUnsupportedNodesAndTransportsGiveSafeStartupGuidance(t *testing.T) {
+	for _, tc := range []struct {
+		sort         *int
+		custom, want string
+	}{
+		{nil, `{}`, "missing sort"},
+		{new(0), `{}`, "traditional Shadowsocks"},
+		{new(2), `{}`, "TUIC"},
+		{new(3), `{}`, "sort=3"},
+		{new(11), `{"offset_port_node":443,"network":"h2"}`, "h2/http"},
+		{new(11), `{"offset_port_node":443,"network":"http"}`, "BOTH panel subscription and node"},
+		{new(11), `{"offset_port_node":443,"security":"xtls"}`, "legacy security=xtls"},
+		{new(11), `{"offset_port_node":443,"network":"secret-untrusted-value"}`, "unsupported SSPanel transport"},
+		{new(1), `{"offset_port_node":443,"method":"2022-blake3-aes-128-gcm","server_key":"secret-untrusted-value"}`, "server_key"},
+	} {
+		client := New(&api.Config{NodeID: 7})
+		_, err := client.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: tc.sort, CustomConfig: json.RawMessage(tc.custom)})
+		wrapped := api.WrapPanelError(err, 7, "fetch_node")
+		if wrapped == nil || !strings.Contains(wrapped.Error(), tc.want) || strings.Contains(wrapped.Error(), "secret-untrusted-value") {
+			t.Fatalf("missing or unsafe guidance: %v", wrapped)
+		}
+	}
+}
+
+func TestSS2022RejectsWrongMethodAndKeyLengths(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		length int
+	}{{"aes-128-gcm", 16}, {"2022-blake3-aes-128-gcm", 32}, {"2022-blake3-aes-256-gcm", 16}, {"2022-blake3-chacha20-poly1305", 32}} {
+		raw := fmt.Sprintf(`{"offset_port_node":443,"method":%q,"server_key":%q}`, tc.method, base64.StdEncoding.EncodeToString(make([]byte, tc.length)))
+		if _, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(1), CustomConfig: json.RawMessage(raw)}); err == nil {
+			t.Fatal("unsupported SS2022 configuration accepted")
+		}
+	}
+}

@@ -22,6 +22,17 @@ func (e *HTTPStatusError) Error() string { return fmt.Sprintf("panel returned HT
 // ResponseCodeError is a panel-level rejection, independent of the HTTP status.
 type ResponseCodeError struct{ Code int }
 
+// NodeConfigError contains only controlled configuration guidance, never raw
+// panel JSON, user credentials or untrusted response messages.
+type NodeConfigError struct{ Reason string }
+
+func (e *NodeConfigError) Error() string { return e.Reason }
+
+// NodeUnavailableError is an explicit panel decision, unlike a network outage.
+type NodeUnavailableError struct{ Reason string }
+
+func (e *NodeUnavailableError) Error() string { return e.Reason }
+
 func (e *ResponseCodeError) Error() string {
 	return fmt.Sprintf("panel rejected request (code %d)", e.Code)
 }
@@ -63,6 +74,8 @@ func WrapPanelError(err error, nodeID int, operation string) error {
 	e := &PanelError{NodeID: nodeID, Operation: operation, Reason: "invalid panel data", cause: err}
 	var status *HTTPStatusError
 	var code *ResponseCodeError
+	var configuration *NodeConfigError
+	var unavailable *NodeUnavailableError
 	var jsonSyntax *json.SyntaxError
 	var jsonType *json.UnmarshalTypeError
 	var regex *syntax.Error
@@ -70,6 +83,10 @@ func WrapPanelError(err error, nodeID int, operation string) error {
 	var network net.Error
 	var request *url.Error
 	switch {
+	case errors.As(err, &configuration):
+		e.Reason = configuration.Reason
+	case errors.As(err, &unavailable):
+		e.Reason = unavailable.Reason
 	case errors.As(err, &status):
 		e.StatusCode, e.Reason = status.StatusCode, "HTTP request rejected"
 	case errors.As(err, &code):

@@ -1,179 +1,107 @@
-// Command mockpanel provides the minimum NewV2board-compatible API required
-// to run XrayR locally without installing a real panel.
+// Command mockpanel implements the SSPanel master WebAPI for local development.
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
-	"os"
 	"strconv"
 	"time"
 )
 
-const (
-	nodeETag = `"dev-node-v1"`
-	userETag = `"dev-users-v1"`
-)
-
-type mockPanel struct {
-	logger *log.Logger
-	token  string
-	nodeID int
-}
+const uuid = "11111111-1111-4111-8111-111111111111"
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:9897", "HTTP listen address")
-	token := flag.String("token", "dev-token", "expected API token")
-	nodeID := flag.Int("node-id", 1, "expected node ID")
+	token := flag.String("token", "dev-token", "expected WebAPI key")
+	nodeID := flag.Int("node-id", 1, "node ID")
+	port := flag.Int("port", 10086, "proxy listening port")
+	protocol := flag.String("protocol", "vmess", "vmess, ss2022 or trojan")
+	network := flag.String("network", "tcp", "tcp, ws, grpc or httpupgrade")
 	flag.Parse()
-
-	panel := &mockPanel{
-		logger: log.New(os.Stdout, "[mockpanel] ", log.LstdFlags|log.Lmicroseconds),
-		token:  *token,
-		nodeID: *nodeID,
+	sort := 11
+	switch *protocol {
+	case "vmess":
+	case "ss2022":
+		sort = 1
+	case "trojan":
+		sort = 14
+	default:
+		log.Fatal("protocol must be vmess, ss2022 or trojan")
 	}
-
+	if *nodeID <= 0 || *port < 1 || *port > 65535 || *token == "" {
+		log.Fatal("invalid node ID, port or key")
+	}
+	if *protocol == "ss2022" && *network != "tcp" {
+		log.Fatal("SS2022 uses native TCP/UDP")
+	}
+	custom := map[string]any{"offset_port_node": *port, "network": *network, "path": "/dev", "servicename": "dev"}
+	user := map[string]any{"id": 1, "uuid": uuid, "node_speedlimit": 0}
+	if sort == 1 {
+		custom["method"] = "2022-blake3-aes-128-gcm"
+		custom["server_key"] = base64.StdEncoding.EncodeToString(make([]byte, 16))
+		user = map[string]any{"id": 1, "passwd": base64.StdEncoding.EncodeToString([]byte(uuid[:16])), "node_speedlimit": 0}
+	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", panel.health)
-	mux.HandleFunc("/api/v1/server/UniProxy/config", panel.nodeConfig)
-	mux.HandleFunc("/api/v1/server/UniProxy/user", panel.users)
-	mux.HandleFunc("/api/v1/server/UniProxy/push", panel.traffic)
-
-	server := &http.Server{
-		Addr:              *listen,
-		Handler:           panel.logRequest(mux),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
-		IdleTimeout:       30 * time.Second,
-	}
-
-	panel.logger.Printf("listening on http://%s", *listen)
-	panel.logger.Printf("node_id=%d", *nodeID)
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		panel.logger.Fatal(err)
-	}
-}
-
-func (p *mockPanel) logRequest(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p.logger.Printf("%s %s", r.Method, r.URL.Path)
-		next.ServeHTTP(w, r)
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		log.Printf("%s %s", r.Method, r.URL.Path)
+		if r.URL.Query().Get("key") != *token {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		nodePath := fmt.Sprintf("/mod_mu/nodes/%d/info", *nodeID)
+		if r.URL.Path != nodePath && r.URL.Path != "/mod_mu/func/detect_rules" && r.URL.Query().Get("node_id") != strconv.Itoa(*nodeID) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		var data any = []any{}
+		switch r.URL.Path {
+		case nodePath:
+			if r.Method != http.MethodGet {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			data = map[string]any{"sort": sort, "type": "development-panel", "version": "2026.11", "server": "127.0.0.1", "node_speedlimit": 0, "custom_config": custom}
+		case "/mod_mu/users":
+			if r.Method != http.MethodGet {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			data = []any{user}
+		case "/mod_mu/func/detect_rules":
+			if r.Method != http.MethodGet {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+		case "/mod_mu/users/traffic", "/mod_mu/users/aliveip", "/mod_mu/users/detectlog":
+			if r.Method != http.MethodPost {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			var body struct{ Data []json.RawMessage }
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			log.Printf("received %d report rows", len(body.Data))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		writeJSON(w, map[string]any{"ret": 1, "data": data})
 	})
+	server := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+	log.Printf("SSPanel mock listening at http://%s; protocol=%s port=%d; credentials are public test values", *listen, *protocol, *port)
+	log.Fatal(server.ListenAndServe())
 }
 
-func (p *mockPanel) health(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w, http.MethodGet)
-		return
+func writeJSON(w http.ResponseWriter, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(data); err != nil {
+		log.Print("write response failed")
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-}
-
-func (p *mockPanel) nodeConfig(w http.ResponseWriter, r *http.Request) {
-	if !p.authorize(w, r, http.MethodGet) {
-		return
-	}
-	if notModified(w, r, nodeETag) {
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"server_port": 10086,
-		"network":     "tcp",
-		"flow":        "xtls-rprx-vision",
-		"networkSettings": map[string]any{
-			"header": map[string]string{"type": "none"},
-		},
-		"tls": 2,
-		"tls_settings": map[string]any{
-			"server_port": "443",
-			"dest":        "www.microsoft.com",
-			"server_name": "www.microsoft.com",
-			"private_key": "QPEVSBdeHBCauAtGRLn_g5g-TwMikaqIsn7u8QTLinI",
-			"short_id":    "0123456789abcdef",
-		},
-		"routes": []any{},
-		"base_config": map[string]int{
-			"pull_interval": 5,
-			"push_interval": 5,
-		},
-	})
-}
-
-func (p *mockPanel) users(w http.ResponseWriter, r *http.Request) {
-	if !p.authorize(w, r, http.MethodGet) {
-		return
-	}
-	if notModified(w, r, userETag) {
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"users": []map[string]any{
-			{
-				"id":          1,
-				"uuid":        "11111111-1111-4111-8111-111111111111",
-				"speed_limit": 0,
-			},
-		},
-	})
-}
-
-func (p *mockPanel) traffic(w http.ResponseWriter, r *http.Request) {
-	if !p.authorize(w, r, http.MethodPost) {
-		return
-	}
-
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cannot read body"})
-		return
-	}
-	if !json.Valid(body) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body must be valid JSON"})
-		return
-	}
-
-	p.logger.Printf("traffic body=%s", body)
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-func (p *mockPanel) authorize(w http.ResponseWriter, r *http.Request, method string) bool {
-	if r.Method != method {
-		methodNotAllowed(w, method)
-		return false
-	}
-	if r.URL.Query().Get("token") != p.token || r.URL.Query().Get("node_id") != strconv.Itoa(p.nodeID) {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid node_id or token"})
-		return false
-	}
-	return true
-}
-
-func notModified(w http.ResponseWriter, r *http.Request, etag string) bool {
-	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", "no-cache")
-	if r.Header.Get("If-None-Match") == etag {
-		w.WriteHeader(http.StatusNotModified)
-		return true
-	}
-	return false
-}
-
-func methodNotAllowed(w http.ResponseWriter, allowed string) {
-	w.Header().Set("Allow", allowed)
-	writeJSON(w, http.StatusMethodNotAllowed, map[string]string{
-		"error": fmt.Sprintf("use %s", allowed),
-	})
-}
-
-func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
 }

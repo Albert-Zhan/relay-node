@@ -19,6 +19,15 @@ import (
 	"github.com/XrayR-project/XrayR/common/mylego"
 )
 
+func TestSuspendedNodeDoesNotRebuildFromCertificateChanges(t *testing.T) {
+	c := &Controller{suspended: true,
+		config:   &Config{CertConfig: &mylego.CertConfig{CertMode: "file", CertFile: filepath.Join(t.TempDir(), "not-installed.pem")}},
+		nodeInfo: &api.NodeInfo{NodeType: "Trojan", Port: 12345, EnableTLS: true, TransportProtocol: "tcp"}}
+	if err := c.certMonitor(); err != nil {
+		t.Fatal("suspended node attempted certificate work:", err)
+	}
+}
+
 func TestCertificateSnapshotsValidateAndDetectRotation(t *testing.T) {
 	dir := t.TempDir()
 	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")

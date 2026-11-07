@@ -10,35 +10,12 @@ import (
 	"github.com/xtls/xray-core/transport/internet"
 
 	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/api/bunpanel"
-	"github.com/XrayR-project/XrayR/api/gov2panel"
-	"github.com/XrayR-project/XrayR/api/newV2board"
-	"github.com/XrayR-project/XrayR/api/pmpanel"
-	"github.com/XrayR-project/XrayR/api/proxypanel"
 	"github.com/XrayR-project/XrayR/api/sspanel"
-	"github.com/XrayR-project/XrayR/api/v2raysocks"
 	"github.com/XrayR-project/XrayR/service/controller"
 )
 
 func newClient(node *NodesConfig) api.API {
-	switch node.PanelType {
-	case "SSpanel":
-		return sspanel.New(node.ApiConfig)
-	case "NewV2board", "V2board":
-		return newV2board.New(node.ApiConfig)
-	case "PMpanel":
-		return pmpanel.New(node.ApiConfig)
-	case "Proxypanel":
-		return proxypanel.New(node.ApiConfig)
-	case "V2RaySocks":
-		return v2raysocks.New(node.ApiConfig)
-	case "GoV2Panel":
-		return gov2panel.New(node.ApiConfig)
-	case "BunPanel":
-		return bunpanel.New(node.ApiConfig)
-	default:
-		return nil
-	}
+	return sspanel.New(node.ApiConfig)
 }
 
 func (p *Panel) Prepare() error {
@@ -80,10 +57,7 @@ func (p *Panel) prepare(snapshots []controller.Snapshot) error {
 	} else {
 		for i, node := range p.panelConfig.NodesConfig {
 			client := newClient(node)
-			if client == nil {
-				return fail(fmt.Errorf("node %d: unsupported panel type %q", i, node.PanelType))
-			}
-			c := controller.New(server, client, node.ControllerConfig, node.PanelType)
+			c := controller.New(server, client, node.ControllerConfig)
 			p.Service = append(p.Service, c)
 			if err := c.Prepare(); err != nil {
 				return fail(fmt.Errorf("node %d: %w", i, err))

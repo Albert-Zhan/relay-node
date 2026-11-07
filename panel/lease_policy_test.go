@@ -34,7 +34,7 @@ func TestDeniedRedisLeaseStopsRealVLESSConnection(t *testing.T) {
 	store.FlushAll()
 	other := limiter.New()
 	defer other.Close()
-	users := []api.UserInfo{{UID: 1, Email: testUUID + "@v2board.user", DeviceLimit: 1}}
+	users := []api.UserInfo{{UID: 1, DeviceLimit: 1}}
 	if err := other.AddInboundLimiter("other", 0, &users, global); err != nil {
 		t.Fatal(err)
 	}

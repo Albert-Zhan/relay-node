@@ -44,6 +44,7 @@ type Controller struct {
 	plans         []handlerPlan
 	cleanupPlans  []handlerPlan // Owned handlers left by an unsuccessful install.
 	nodeDirty     bool          // Cached node needs cleanup and reinstallation.
+	suspended     bool          // Explicitly disabled by the panel; keep polling.
 	rules         []api.DetectRule
 	limitedUsers  map[api.UserInfo]LimitInfo
 	warnedUsers   map[api.UserInfo]int
@@ -51,7 +52,6 @@ type Controller struct {
 	trafficSample time.Time
 	pending       map[int]api.UserTraffic
 	pendingDetect map[api.DetectResult]bool
-	panelType     string
 	ibm           inbound.Manager
 	obm           outbound.Manager
 	stm           stats.Manager
@@ -65,7 +65,7 @@ type Controller struct {
 	running       bool
 }
 
-func New(server *core.Instance, client api.API, config *Config, panelType string) *Controller {
+func New(server *core.Instance, client api.API, config *Config) *Controller {
 	info := client.Describe()
 	if config != nil {
 		copyConfig := *config
@@ -77,7 +77,7 @@ func New(server *core.Instance, client api.API, config *Config, panelType string
 		config = &copyConfig
 	}
 	return &Controller{
-		server: server, config: config, apiClient: client, panelType: panelType,
+		server: server, config: config, apiClient: client,
 		clientInfo:    info,
 		ibm:           server.GetFeature(inbound.ManagerType()).(inbound.Manager),
 		obm:           server.GetFeature(outbound.ManagerType()).(outbound.Manager),
@@ -161,7 +161,11 @@ func (c *Controller) Start() error {
 		c.ctx, c.cancel = context.WithCancel(context.Background())
 		c.bindContext(c.ctx)
 	}
-	if len(c.cleanupPlans) > 0 || c.nodeDirty {
+	if c.suspended {
+		if err := c.suspendNode(); err != nil {
+			return err
+		}
+	} else if len(c.cleanupPlans) > 0 || c.nodeDirty {
 		if err := c.restoreNode(); err != nil {
 			return err
 		}
@@ -247,12 +251,20 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		}
 	}()
 	if c.nodeDirty {
-		if err := c.restoreNode(); err != nil {
+		repair := c.restoreNode
+		if c.suspended {
+			repair = c.suspendNode
+		}
+		if err := repair(); err != nil {
 			return err
 		}
 	}
 	node, err := c.apiClient.GetNodeInfo()
 	if err != nil {
+		var unavailable *api.NodeUnavailableError
+		if errors.As(err, &unavailable) {
+			return errors.Join(err, c.suspendNode())
+		}
 		if err.Error() != api.NodeNotModified {
 			return err
 		}
@@ -260,6 +272,10 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 	}
 	users, err := c.apiClient.GetUserList()
 	if err != nil {
+		var unavailable *api.NodeUnavailableError
+		if errors.As(err, &unavailable) {
+			return errors.Join(err, c.suspendNode())
+		}
 		if err.Error() != api.UserNotModified {
 			return err
 		}
@@ -268,7 +284,11 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 	if err := validateNode(node, users); err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(c.nodeInfo, node) {
+	if c.suspended {
+		if err := c.resumeNode(node, users); err != nil {
+			return err
+		}
+	} else if !reflect.DeepEqual(c.nodeInfo, node) {
 		if err := c.replaceNode(node, users); err != nil {
 			return err
 		}
@@ -298,6 +318,9 @@ func (c *Controller) userInfoMonitor() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.collectTraffic()
+	if c.suspended {
+		return c.flushTraffic()
+	}
 	var errs []error
 	errs = append(errs, c.flushTraffic())
 	CPU, Mem, Disk, Uptime, err := serverstatus.GetSystemInfo()
@@ -337,7 +360,10 @@ func (c *Controller) buildNodeTag() string {
 func (c *Controller) certMonitor() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.nodeInfo.EnableTLS || c.nodeInfo.EnableREALITY || c.config.EnableREALITY || c.config.CertConfig == nil {
+	if c.suspended {
+		return nil
+	}
+	if !c.nodeInfo.EnableTLS || c.nodeInfo.EnableREALITY || c.config.CertConfig == nil {
 		return nil
 	}
 	switch c.config.CertConfig.CertMode {

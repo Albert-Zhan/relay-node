@@ -1,5 +1,4 @@
-// Package api contains all the api used by XrayR
-// To implement an api , one needs to implement the interface below.
+// Package api defines the SSPanel data boundary and controller test contracts.
 
 package api
 
@@ -11,7 +10,7 @@ type ContextClient interface{ SetContext(context.Context) }
 // CacheInvalidator retries fetched state when applying it to the core failed.
 type CacheInvalidator interface{ InvalidateCache() }
 
-// API is the interface for different panel's api.
+// API separates SSPanel requests from node lifecycle and accounting.
 type API interface {
 	GetNodeInfo() (nodeInfo *NodeInfo, err error)
 	GetUserList() (userList *[]UserInfo, err error)

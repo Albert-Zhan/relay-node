@@ -11,7 +11,7 @@ var (
 	commit    = "unknown"
 	buildTime = "unknown"
 	codename  = "XrayR"
-	intro     = "A Xray backend that supports many panels"
+	intro     = "SSPanel node backend powered by Xray-core"
 )
 
 func init() {

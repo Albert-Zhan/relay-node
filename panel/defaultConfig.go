@@ -4,7 +4,7 @@ import "github.com/XrayR-project/XrayR/service/controller"
 
 func getDefaultLogConfig() *LogConfig {
 	return &LogConfig{
-		Level:      "none",
+		Level:      "warning",
 		AccessPath: "",
 		ErrorPath:  "",
 	}

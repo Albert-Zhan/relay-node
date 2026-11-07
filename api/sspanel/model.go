@@ -8,7 +8,7 @@ type NodeInfoResponse struct {
 	Class           int             `json:"node_class"`
 	SpeedLimit      float64         `json:"node_speedlimit"`
 	TrafficRate     float64         `json:"traffic_rate"`
-	Sort            int             `json:"sort"`
+	Sort            *int            `json:"sort"`
 	RawServerString string          `json:"server"`
 	Type            string          `json:"type"`
 	CustomConfig    json.RawMessage `json:"custom_config"`
@@ -16,6 +16,7 @@ type NodeInfoResponse struct {
 }
 
 type CustomConfig struct {
+	UDP            *bool             `json:"udp"`
 	OffsetPortNode string            `json:"offset_port_node"`
 	Host           string            `json:"host"`
 	Method         string            `json:"method"`
@@ -62,6 +63,7 @@ type UserResponse struct {
 
 // Response is the common response
 type Response struct {
+	Msg  string          `json:"msg"`
 	Ret  uint            `json:"ret"`
 	Data json.RawMessage `json:"data"`
 }

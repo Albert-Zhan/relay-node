@@ -31,7 +31,11 @@ func TestSSPanelNestedTransportSettingsForwardAndReport(t *testing.T) {
 			network := tc.network
 			port := availablePort(t)
 			echo := echoServer(t)
-			custom := map[string]any{"offset_port_node": port, "network": network, "allow_insecure": false}
+			custom := map[string]any{"offset_port_node": port, "network": network, "allow_insecure": false, "enable_vless": tc.keyBytes == 0}
+			sort := 11
+			if tc.keyBytes > 0 {
+				sort = 1
+			}
 			stream := map[string]any{"network": network}
 			if network == "ws" {
 				custom["ws-opts"] = map[string]any{"path": "/sspanel-ws", "headers": map[string]string{"Host": "ws.example.test"}}
@@ -53,7 +57,7 @@ func TestSSPanelNestedTransportSettingsForwardAndReport(t *testing.T) {
 				var data any = []any{}
 				switch r.URL.Path {
 				case "/mod_mu/nodes/1/info":
-					data = map[string]any{"version": "2026.11", "custom_config": custom}
+					data = map[string]any{"sort": sort, "version": "2026.11", "custom_config": custom}
 				case "/mod_mu/users":
 					data = []any{user}
 				case "/mod_mu/users/traffic":
@@ -74,8 +78,6 @@ func TestSSPanelNestedTransportSettingsForwardAndReport(t *testing.T) {
 			}))
 			defer server.Close()
 			cfg := runtimeConfig(server.URL)
-			cfg.NodesConfig[0].PanelType = "SSpanel"
-			cfg.NodesConfig[0].ApiConfig.NodeType = tc.nodeType
 			p := New(cfg)
 			if err := p.Start(); err != nil {
 				t.Fatal(err)
