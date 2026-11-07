@@ -69,7 +69,7 @@ func TestSlowReportDoesNotBlockUserSyncOrAuditPersistence(t *testing.T) {
 	if err := <-done; err == nil {
 		t.Fatal("ambiguous report must remain queued")
 	}
-	if len(*c.userList) != 0 {
+	if len(*c.userList) != 0 || c.appliedUsersRevision != "desired-users" {
 		t.Fatal("user removal not applied while reporting")
 	}
 	stats, err := q.Stats(c.Identity())
@@ -104,5 +104,29 @@ func TestExpiredReportBudgetKeepsDurableBatch(t *testing.T) {
 	stats, err := q.Stats(c.Identity())
 	if err != nil || stats.Bytes != 123 {
 		t.Fatal("expired request lost staged traffic", stats, err)
+	}
+}
+
+func TestFailedUserApplicationKeepsPreviousAcknowledgement(t *testing.T) {
+	c, m := recoveryController(t)
+	c.prepared = true
+	c.config.DisableGetRule = true
+	c.logger = log.NewEntry(log.New())
+	c.appliedUsersRevision = "old-applied"
+	next := append([]api.UserInfo(nil), (*c.userList)...)
+	next[0].UUID = "22222222-2222-4222-8222-222222222222"
+	c.apiClient = &syncingAPI{fakeAPI: &fakeAPI{}, node: c.nodeInfo, users: &next}
+	m.failAdds = 1
+	if err := c.nodeInfoMonitor(); err == nil {
+		t.Fatal("injected core application failure ignored")
+	}
+	if c.appliedUsersRevision != "old-applied" || c.usersError != "users_apply_failed" {
+		t.Fatal("fetch acknowledged before successful apply")
+	}
+	if err := c.nodeInfoMonitor(); err != nil {
+		t.Fatal(err)
+	}
+	if c.appliedUsersRevision != "desired-users" || c.usersError != "" {
+		t.Fatal("successful retry not acknowledged")
 	}
 }

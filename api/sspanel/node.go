@@ -166,6 +166,7 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 				TrafficVersion     int                       `json:"traffic_version"`
 				StatusVersion      int                       `json:"status_version"`
 				ConfigRevision     string                    `json:"config_revision"`
+				UsersStatusVersion int                       `json:"users_status_version"`
 				AuditStatusVersion int                       `json:"audit_status_version"`
 			} `json:"xrayr"`
 		}
@@ -179,6 +180,10 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 			if ext.AuditStatusVersion < 0 || ext.AuditStatusVersion > 1 {
 				return nil, configurationError("unsupported audit status extension")
 			}
+			if ext.UsersStatusVersion < 0 || ext.UsersStatusVersion > 1 {
+				return nil, configurationError("unsupported users status extension")
+			}
+			node.UsersStatusVersion = ext.UsersStatusVersion
 			node.AuditStatusVersion = ext.AuditStatusVersion
 			node.TrafficVersion, node.StatusVersion, node.ConfigRevision = ext.TrafficVersion, ext.StatusVersion, ext.ConfigRevision
 		}

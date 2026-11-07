@@ -66,6 +66,9 @@ export type Settings = {
   };
 };
 export type NodeRuntime = {
+  users_status_version: number;
+  applied_users_revision: string;
+  users_error: string;
   state: string;
   listener_ready: boolean;
   last_seen_at: string;
@@ -105,6 +108,8 @@ export type Node = {
   audit_runtime_fresh: boolean;
   runtime: NodeRuntime | null;
   runtime_fresh: boolean;
+  listening: boolean;
+  desired_users_revision: string;
   desired_config_revision: string;
   desired_rules_revision: string;
   certificate_id: number;
@@ -159,6 +164,7 @@ export type Audit = {
 export type Dashboard = {
   nodes: number;
   online_nodes: number;
+  listening_nodes: number;
   users: number;
   enabled_users: number;
   online_users: number;

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -35,12 +36,14 @@ type nodeView struct {
 	AuditRuntimeFresh     bool                    `json:"audit_runtime_fresh"`
 	Runtime               *store.NodeRuntime      `json:"runtime"`
 	DesiredConfigRevision string                  `json:"desired_config_revision"`
+	DesiredUsersRevision  string                  `json:"desired_users_revision"`
 	DesiredRulesRevision  string                  `json:"desired_rules_revision"`
 	RuntimeFresh          bool                    `json:"runtime_fresh"`
 	store.Node
 	Settings    protocol.Settings `json:"settings"`
 	TrafficRate float64           `json:"traffic_rate"`
 	Allowed     []string          `json:"allowed_ips"`
+	Listening   bool              `json:"listening"`
 	Online      bool              `json:"online"`
 }
 type userInput struct {
@@ -58,11 +61,11 @@ type userView struct {
 	NodeIDs []uint64 `json:"node_ids"`
 }
 
-func (s *Server) nodeView(node store.Node) (nodeView, error) {
+func (s *Server) nodeConfigView(node store.Node) (nodeView, error) {
 	if err := s.loadCertificateBinding(&node); err != nil {
 		return nodeView{}, err
 	}
-	view := nodeView{AccessState: node.AccessState(), Node: node, TrafficRate: float64(node.RateMillis) / 1000, Allowed: []string{}, Online: node.Enabled && node.LastSeenAt != nil && time.Since(*node.LastSeenAt) < 10*time.Minute}
+	view := nodeView{AccessState: node.AccessState(), Node: node, TrafficRate: float64(node.RateMillis) / 1000, Allowed: []string{}}
 	data, err := s.Store.Box.Open(node.SettingsCipher, "node.settings.v1")
 	if err != nil {
 		return view, err
@@ -71,6 +74,13 @@ func (s *Server) nodeView(node store.Node) (nodeView, error) {
 		return view, err
 	}
 	if err = json.Unmarshal([]byte(node.AllowedIPs), &view.Allowed); err != nil {
+		return view, err
+	}
+	return view, nil
+}
+func (s *Server) nodeView(node store.Node) (nodeView, error) {
+	view, err := s.nodeConfigView(node)
+	if err != nil {
 		return view, err
 	}
 	var runtime store.NodeRuntime
@@ -87,6 +97,14 @@ func (s *Server) nodeView(node store.Node) (nodeView, error) {
 	if err != nil {
 		return view, err
 	}
+	rows, e := s.nodeUserRows(context.Background(), node, view.Settings)
+	if e != nil {
+		return view, e
+	}
+	view.DesiredUsersRevision, err = digest(rows)
+	if err != nil {
+		return view, err
+	}
 	var auditRuntime store.NodeAuditRuntime
 	if e := s.Store.DB.First(&auditRuntime, "node_id = ?", node.ID).Error; e == nil {
 		view.AuditRuntime = &auditRuntime
@@ -95,7 +113,8 @@ func (s *Server) nodeView(node store.Node) (nodeView, error) {
 		return view, e
 	}
 	view.RuntimeFresh = runtimeFresh(view.Runtime)
-	view.Online = node.AccessState() == store.AccessAvailable && view.RuntimeFresh && runtime.ListenerReady && (runtime.State == "running" || runtime.State == "degraded")
+	view.Listening = listenerOnline(view.Runtime)
+	view.Online = node.AccessState() == store.AccessAvailable && view.Listening
 	return view, nil
 }
 
@@ -384,8 +403,19 @@ func (s *Server) rotateUserCredentials(c *gin.Context) {
 
 func (s *Server) dashboard(c *gin.Context) {
 	db := s.Store.DB.WithContext(c.Request.Context())
-	var nodes, onlineNodes, users, enabledUsers int64
-	queries := []*gorm.DB{db.Model(&store.Node{}).Where("deleted_at IS NULL").Count(&nodes), db.Model(&store.Node{}).Joins("JOIN node_runtimes r ON r.node_id = nodes.id").Where("nodes.deleted_at IS NULL AND nodes.enabled = ? AND r.listener_ready = ? AND r.state IN ? AND r.last_seen_at > DATE_SUB(UTC_TIMESTAMP(6), INTERVAL GREATEST(180,r.report_interval*3) SECOND)", true, true, []string{"running", "degraded"}).Count(&onlineNodes), db.Model(&store.User{}).Where("deleted_at IS NULL").Count(&users), db.Model(&store.User{}).Where("deleted_at IS NULL AND enabled = ? AND (expires_at IS NULL OR expires_at > ?) AND (quota = 0 OR upload + download < quota)", true, time.Now().UTC()).Count(&enabledUsers)}
+	var nodes, onlineNodes, listeningNodes, users, enabledUsers int64
+	listening := func() *gorm.DB {
+		return db.Model(&store.Node{}).Joins("JOIN node_runtimes r ON r.node_id = nodes.id").
+			Where("nodes.deleted_at IS NULL AND r.listener_ready = ? AND r.state IN ? AND r.last_seen_at > DATE_SUB(UTC_TIMESTAMP(6), INTERVAL GREATEST(180,r.report_interval*3) SECOND)", true, []string{"running", "degraded"})
+	}
+	queries := []*gorm.DB{
+		db.Model(&store.Node{}).Where("deleted_at IS NULL").Count(&nodes),
+		listening().Count(&listeningNodes),
+		listening().Scopes(store.EligibleNodeScope).Count(&onlineNodes),
+		db.Model(&store.User{}).Where("deleted_at IS NULL").Count(&users),
+		db.Model(&store.User{}).Scopes(store.EligibleUserScope(time.Now().UTC())).Count(&enabledUsers),
+	}
+
 	for _, q := range queries {
 		if q.Error != nil {
 			fail(c, q.Error)
@@ -420,7 +450,7 @@ func (s *Server) dashboard(c *gin.Context) {
 		uniqueUsers[row.UserID] = true
 		uniqueIPs[row.IP] = true
 	}
-	writeJSON(c, 200, gin.H{"nodes": nodes, "online_nodes": onlineNodes, "users": users, "enabled_users": enabledUsers, "online_users": len(uniqueUsers), "online_ips": len(uniqueIPs), "traffic": totals, "daily": daily, "public_url": s.Config.PublicURL})
+	writeJSON(c, 200, gin.H{"nodes": nodes, "online_nodes": onlineNodes, "listening_nodes": listeningNodes, "users": users, "enabled_users": enabledUsers, "online_users": len(uniqueUsers), "online_ips": len(uniqueIPs), "traffic": totals, "daily": daily, "public_url": s.Config.PublicURL})
 }
 func (s *Server) audits(c *gin.Context) {
 	page, size := pagination(c)

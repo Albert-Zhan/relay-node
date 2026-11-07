@@ -74,3 +74,7 @@ func (s *Store) EligibleNodes(ctx context.Context, user User, now time.Time) ([]
 		Scopes(eligibleNodeScope).Order("nodes.id ASC").Find(&nodes).Error
 	return nodes, err
 }
+
+// Eligibility scopes are shared by admission and administration summaries.
+func EligibleUserScope(now time.Time) func(*gorm.DB) *gorm.DB { return eligibleUserScope(now) }
+func EligibleNodeScope(db *gorm.DB) *gorm.DB                  { return eligibleNodeScope(db) }

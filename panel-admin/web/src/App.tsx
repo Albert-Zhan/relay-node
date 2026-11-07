@@ -843,9 +843,11 @@ function Overview({ revision }: { revision: number }) {
   }, [revision]);
   const cards = [
     {
-      label: "在线节点",
+      label: "可用在线节点",
       value: data ? `${data.online_nodes}` : "—",
-      sub: data ? `共 ${data.nodes} 个节点` : "正在读取",
+      sub: data
+        ? `共 ${data.nodes} 个 · ${data.listening_nodes} 个监听在线`
+        : "正在读取",
       icon: "server",
       color: "blue",
     },

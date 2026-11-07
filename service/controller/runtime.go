@@ -8,6 +8,12 @@ import (
 	"github.com/xtls/xray-core/core"
 )
 
+func (c *Controller) fetchedUsersRevision() string {
+	if client, ok := c.apiClient.(api.UsersRevisionClient); ok {
+		return client.FetchedUsersRevision()
+	}
+	return ""
+}
 func (c *Controller) fetchedRulesRevision() string {
 	if client, ok := c.apiClient.(api.RuntimeClient); ok {
 		return client.FetchedRulesRevision()
@@ -33,6 +39,11 @@ func (c *Controller) reportRuntimeContext(ctx context.Context) {
 		state = "degraded"
 	}
 	status := api.RuntimeStatus{RulesDisabled: c.config.DisableGetRule, ObservedAt: time.Now().Unix(), State: state, ListenerReady: ready, AppliedConfigRevision: c.appliedConfigRevision, AppliedRulesRevision: c.appliedRulesRevision, XrayrVersion: api.RuntimeVersion, CoreVersion: core.Version(), ReportInterval: c.config.UpdatePeriodic, LastError: c.syncError, TrafficError: c.trafficError, StorageError: c.storageError}
+	if c.nodeInfo.UsersStatusVersion == 1 {
+		status.UsersStatusVersion = 1
+		status.AppliedUsersRevision = c.appliedUsersRevision
+		status.UsersError = c.usersError
+	}
 	for _, row := range c.pending {
 		status.UnsavedBytes += row.Upload + row.Download
 	}

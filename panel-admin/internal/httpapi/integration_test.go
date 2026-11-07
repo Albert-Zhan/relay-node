@@ -387,11 +387,33 @@ func TestIntegration(t *testing.T) {
 	// Runtime ACKs are separate from fetching a node configuration.
 	desired := check(request("GET", np, nil, nil), 200)["node"].(map[string]any)
 	runtimeBody := map[string]any{"observed_at": time.Now().Unix(), "state": "running", "listener_ready": true, "applied_config_revision": desired["desired_config_revision"], "applied_rules_revision": desired["desired_rules_revision"], "xrayr_version": "test", "core_version": "test", "report_interval": 1, "pending_batches": 2, "pending_bytes": 123, "audit_status_version": 1, "audit_pending_events": 2, "audit_pending_hits": 9, "audit_dropped_total": 7, "audit_last_error": "audit_report_failed"}
+	runtimeBody["users_status_version"] = 1
+	runtimeBody["applied_users_revision"] = desired["desired_users_revision"]
 	check(request("POST", "/api/node/v1/status", runtimeBody, auth), 200)
 	verified := check(request("GET", np, nil, nil), 200)["node"].(map[string]any)
 	if verified["online"] != true || verified["runtime"].(map[string]any)["pending_bytes"] != float64(123) {
 		t.Fatal("runtime not exposed", verified)
 	}
+
+	// Desired users revision is the exact ETag served to the node.
+	userETag := request("GET", nodePath("users"), nil, nil).Header().Get("ETag")
+	if strings.Trim(userETag, "\"") != desired["desired_users_revision"] {
+		t.Fatal("users revision differs from wire ETag")
+	}
+	if verified["runtime"].(map[string]any)["applied_users_revision"] != desired["desired_users_revision"] {
+		t.Fatal("applied users revision missing")
+	}
+	summary := check(request("GET", "/api/admin/dashboard", nil, nil), 200)
+	if summary["online_nodes"] != float64(1) || summary["listening_nodes"] != float64(1) {
+		t.Fatal("online summary", summary)
+	}
+	db.DB.Model(&store.Node{}).Where("id = ?", nid).Updates(map[string]any{"traffic_limit": 10, "upload": 10})
+	exhausted := check(request("GET", np, nil, nil), 200)["node"].(map[string]any)
+	summary = check(request("GET", "/api/admin/dashboard", nil, nil), 200)
+	if exhausted["online"] != false || exhausted["listening"] != true || summary["online_nodes"] != float64(0) || summary["listening_nodes"] != float64(1) {
+		t.Fatal("quota/listener metrics disagree", exhausted, summary)
+	}
+	db.DB.Model(&store.Node{}).Where("id = ?", nid).Updates(map[string]any{"traffic_limit": 0, "upload": 0})
 
 	auditStatus := check(request("GET", fmt.Sprintf("/api/admin/detection/status?node_id=%d", nid), nil, nil), 200)
 	auditItems := auditStatus["items"].([]any)

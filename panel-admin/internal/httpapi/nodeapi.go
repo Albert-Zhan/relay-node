@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -124,7 +125,7 @@ func (s *Server) nodeInfo(c *gin.Context) {
 	if !activeNode(c, node) {
 		return
 	}
-	view, err := s.nodeView(node)
+	view, err := s.nodeConfigView(node)
 	if err != nil {
 		nodeError(c, 503, "Service unavailable.")
 		return
@@ -148,38 +149,50 @@ func (s *Server) nodeUsers(c *gin.Context) {
 		nodeError(c, 503, "Service unavailable.")
 		return
 	}
-	users, err := s.Store.EligibleUsers(c.Request.Context(), node.ID)
+	view, err := s.nodeConfigView(node)
 	if err != nil {
 		nodeError(c, 503, "Service unavailable.")
 		return
 	}
-	view, err := s.nodeView(node)
+	rows, err := s.nodeUserRows(c.Request.Context(), node, view.Settings)
 	if err != nil {
 		nodeError(c, 503, "Service unavailable.")
 		return
 	}
-	rows := make([]map[string]any, 0, len(users))
+	etag(c, rows)
+}
+
+// The exact authorized wire rows define the revision; counts or user timestamps
+// alone cannot detect credential rotation or changed eligibility.
+func (s *Server) nodeUserRows(ctx context.Context, node store.Node, settings protocol.Settings) ([]map[string]any, error) {
+	rows := make([]map[string]any, 0)
+	if node.AccessState() != store.AccessAvailable {
+		return rows, nil
+	}
+	users, err := s.Store.EligibleUsers(ctx, node.ID)
+	if err != nil {
+		return nil, err
+	}
 	for _, user := range users {
 		data, err := s.Store.Box.Open(user.CredentialsCipher, "user.credentials.v1")
 		if err != nil {
-			nodeError(c, 503, "Service unavailable.")
-			return
+			return nil, err
 		}
 		var credentials protocol.Credentials
-		if json.Unmarshal(data, &credentials) != nil {
-			nodeError(c, 503, "Service unavailable.")
-			return
+		if err = json.Unmarshal(data, &credentials); err != nil {
+			return nil, err
 		}
 		row := map[string]any{"id": user.ID, "node_speedlimit": user.SpeedLimit, "node_iplimit": user.IPLimit}
 		if node.Protocol == "ss2022" {
-			row["passwd"] = protocol.SS2022UserKey(credentials.Password, view.Settings.Method)
+			row["passwd"] = protocol.SS2022UserKey(credentials.Password, settings.Method)
 		} else {
 			row["uuid"] = credentials.UUID
 		}
 		rows = append(rows, row)
 	}
-	etag(c, rows)
+	return rows, nil
 }
+
 func (s *Server) nodeTraffic(c *gin.Context) {
 	if !s.matchNode(c) {
 		return

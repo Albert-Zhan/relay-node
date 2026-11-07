@@ -26,7 +26,7 @@ func digest(value any) (string, error) {
 }
 func (s *Server) nodeRuntimeData(node store.Node, view nodeView) (gin.H, string, error) {
 	sort, custom := protocol.Runtime(node.Protocol, view.Settings)
-	ext := gin.H{"version": 1, "traffic_version": 1, "status_version": 1, "audit_status_version": 1}
+	ext := gin.H{"version": 1, "traffic_version": 1, "status_version": 1, "audit_status_version": 1, "users_status_version": 1}
 	data := gin.H{"sort": sort, "server": node.Address, "node_speedlimit": node.SpeedLimit, "custom_config": custom, "type": "Panel Admin", "version": "2026.11", "api_version": "sspanel-master-v1", "extensions": gin.H{"xrayr": ext}}
 	if view.CertificateID != 0 {
 		var profile store.Certificate
@@ -95,6 +95,7 @@ func (s *Server) managedRuntime(c *gin.Context) {
 	states := map[string]bool{"running": true, "suspended": true, "waiting_certificate": true, "degraded": true, "stopped": true}
 	storageErrors := map[string]bool{"": true, "traffic_queue_write_failed": true, "traffic_queue_read_failed": true, "traffic_queue_ack_failed": true}
 	valid := states[input.State] && input.ObservedAt > 0 && input.ObservedAt <= now.Unix()+300 && input.ReportInterval >= 1 && input.ReportInterval <= 86400 && input.PendingBatches >= 0 && input.PendingBatches <= 100000 && input.PendingBytes >= 0 && input.UnsavedBytes >= 0 && input.StorageBytes >= 0 && validRevision(input.AppliedConfigRevision) && validRevision(input.AppliedRulesRevision) && (input.LastError == "" || input.LastError == "configuration_sync_failed") && (input.TrafficError == "" || input.TrafficError == "report_failed") && storageErrors[input.StorageError]
+	valid = valid && input.UsersStatusVersion >= 0 && input.UsersStatusVersion <= 1 && (input.UsersStatusVersion == 1 || input.AppliedUsersRevision == "" && input.UsersError == "") && validRevision(input.AppliedUsersRevision) && (input.UsersError == "" || input.UsersError == "users_fetch_failed" || input.UsersError == "users_apply_failed")
 	for _, v := range []string{input.XrayrVersion, input.CoreVersion} {
 		valid = valid && len(v) > 0 && len(v) <= 64 && !strings.ContainsFunc(v, unicode.IsControl)
 	}
@@ -154,4 +155,8 @@ func (s *Server) managedRuntime(c *gin.Context) {
 }
 func runtimeFresh(r *store.NodeRuntime) bool {
 	return r != nil && time.Since(r.LastSeenAt) < time.Duration(max(180, r.ReportInterval*3))*time.Second
+}
+
+func listenerOnline(r *store.NodeRuntime) bool {
+	return runtimeFresh(r) && r.ListenerReady && (r.State == "running" || r.State == "degraded")
 }

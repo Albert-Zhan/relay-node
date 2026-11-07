@@ -35,6 +35,8 @@ type Controller struct {
 	auditDropPending         int64
 	auditDropSeen            map[string]int64
 	trafficQueue             *trafficqueue.Queue
+	appliedUsersRevision     string
+	usersError               string
 	appliedConfigRevision    string
 	appliedRulesRevision     string
 	syncError                string
@@ -197,6 +199,9 @@ func (c *Controller) Start() error {
 	c.running = true
 	if !c.suspended {
 		c.appliedConfigRevision = c.nodeInfo.ConfigRevision
+		if revision := c.fetchedUsersRevision(); revision != "" {
+			c.appliedUsersRevision = revision
+		}
 	}
 	if revision := c.fetchedRulesRevision(); revision != "" {
 		c.appliedRulesRevision = revision
@@ -301,7 +306,11 @@ func (c *Controller) Close() error {
 func (c *Controller) nodeInfoMonitor() (err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	applyingUsers := false
 	defer func() {
+		if applyingUsers && err != nil {
+			c.usersError = "users_apply_failed"
+		}
 		if err != nil {
 			if client, ok := c.apiClient.(api.CacheInvalidator); ok {
 				client.InvalidateCache()
@@ -330,6 +339,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 	}
 	users, err := withoutStateLock(c, c.apiClient.GetUserList)
 	if err != nil {
+		c.usersError = "users_fetch_failed"
 		var unavailable *api.NodeUnavailableError
 		if errors.As(err, &unavailable) {
 			return errors.Join(err, c.suspendNode())
@@ -338,7 +348,9 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 			return err
 		}
 		users = c.userList
+		c.usersError = ""
 	}
+	applyingUsers = true
 	if err := validateNode(node, users); err != nil {
 		return err
 	}
@@ -376,8 +388,11 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 	} else if err := c.syncUsers(users); err != nil {
 		return err
 	}
+	applyingUsers = false
 	if c.prepared && !c.suspended {
 		c.appliedConfigRevision = c.nodeInfo.ConfigRevision
+		c.appliedUsersRevision = c.fetchedUsersRevision()
+		c.usersError = ""
 	}
 	if !c.config.DisableGetRule {
 		rules, err := withoutStateLock(c, c.apiClient.GetNodeRule)

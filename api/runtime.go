@@ -6,11 +6,16 @@ import "time"
 type ManagedTrafficClient interface {
 	ReportTrafficBatch(string, []UserTraffic) error
 }
+type UsersRevisionClient interface{ FetchedUsersRevision() string }
+
 type RuntimeClient interface {
 	ReportRuntime(RuntimeStatus) error
 	FetchedRulesRevision() string
 }
 type RuntimeStatus struct {
+	UsersStatusVersion   int        `json:"users_status_version,omitempty"`
+	AppliedUsersRevision string     `json:"applied_users_revision,omitempty"`
+	UsersError           string     `json:"users_error,omitempty"`
 	AuditStatusVersion   int        `json:"audit_status_version,omitempty"`
 	AuditPendingEvents   int64      `json:"audit_pending_events,omitempty"`
 	AuditPendingHits     int64      `json:"audit_pending_hits,omitempty"`

@@ -24,6 +24,9 @@ export function NodeRuntime({ node }: { node: Node }) {
   const configOK =
     !!r.applied_config_revision &&
     r.applied_config_revision === node.desired_config_revision;
+  const usersOK =
+    !!r.applied_users_revision &&
+    r.applied_users_revision === node.desired_users_revision;
   const rulesOK =
     !!r.applied_rules_revision &&
     r.applied_rules_revision === node.desired_rules_revision;
@@ -44,6 +47,20 @@ export function NodeRuntime({ node }: { node: Node }) {
             : r.last_error
               ? "应用失败 / 保留旧配置"
               : "等待应用"}
+        </p>
+        <p>
+          用户权限：
+          {r.users_status_version !== 1
+            ? "当前后端未上报"
+            : !node.runtime_fresh
+              ? "状态已过期"
+              : r.users_error
+                ? r.users_error === "users_fetch_failed"
+                  ? "拉取失败 / 保留原状态"
+                  : "应用失败 / 等待重试"
+                : usersOK
+                  ? "已应用"
+                  : "等待应用"}
         </p>
         <p>
           访问规则：

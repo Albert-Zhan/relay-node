@@ -316,6 +316,7 @@ func (c *Controller) protocolUsers(users *[]api.UserInfo, node *api.NodeInfo) ([
 // working panel connection after a configuration switch fails.
 type Snapshot struct {
 	appliedRulesRevision string
+	appliedUsersRevision string
 	client               api.API
 	config               *Config
 	node                 *api.NodeInfo
@@ -329,7 +330,7 @@ type Snapshot struct {
 func (c *Controller) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return Snapshot{client: c.apiClient, config: c.config, appliedRulesRevision: c.appliedRulesRevision,
+	return Snapshot{client: c.apiClient, config: c.config, appliedRulesRevision: c.appliedRulesRevision, appliedUsersRevision: c.appliedUsersRevision,
 		node: c.nodeInfo, users: append([]api.UserInfo{}, (*c.userList)...),
 		plans: c.plans, rules: append([]api.DetectRule{}, c.rules...), suspended: c.suspended, waitingCertificate: c.waitingCertificate}
 }
@@ -338,6 +339,7 @@ func Restore(server *core.Instance, s Snapshot) *Controller {
 	c := New(server, s.client, s.config)
 	c.nodeInfo, c.userList, c.plans, c.rules = s.node, &s.users, s.plans, s.rules
 	c.appliedRulesRevision = s.appliedRulesRevision
+	c.appliedUsersRevision = s.appliedUsersRevision
 	c.suspended = s.suspended
 	c.waitingCertificate = s.waitingCertificate
 	c.Tag = c.buildNodeTag()

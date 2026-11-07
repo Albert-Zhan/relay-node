@@ -411,6 +411,8 @@ test("node runtime distinguishes applied configuration and an update failure", a
       listener_ready: true,
       applied_config_revision: detail.node.desired_config_revision,
       applied_rules_revision: detail.node.desired_rules_revision,
+      users_status_version: 1,
+      applied_users_revision: detail.node.desired_users_revision,
       xrayr_version: "browser-test",
       core_version: "test",
       report_interval: 1,
@@ -437,6 +439,7 @@ test("node runtime distinguishes applied configuration and an update failure", a
     await row.getByText("监听已启动", { exact: true }).click();
     await expect(row).toContainText("节点配置：已应用");
     await expect(row).toContainText("访问规则：已应用");
+    await expect(row).toContainText("用户权限：已应用");
     await expect(row).toContainText("待报流量：42 B / 1 批");
     await expect(row).toContainText("审计事件：3 条待报 / 1 条未落盘");
     await expect(row).toContainText("累计省略命中：7 次");
@@ -445,6 +448,7 @@ test("node runtime distinguishes applied configuration and an update failure", a
       observed_at: status.observed_at + 1,
       state: "degraded",
       applied_config_revision: "0".repeat(64),
+      users_error: "users_apply_failed",
       last_error: "configuration_sync_failed",
     };
     expect(

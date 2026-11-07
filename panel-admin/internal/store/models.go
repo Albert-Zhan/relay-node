@@ -122,6 +122,9 @@ type TrafficReceipt struct {
 	CreatedAt   time.Time
 }
 type NodeRuntime struct {
+	UsersStatusVersion   int        `json:"users_status_version"`
+	AppliedUsersRevision string     `json:"applied_users_revision"`
+	UsersError           string     `json:"users_error"`
 	AuditStatusVersion   int        `gorm:"-" json:"audit_status_version,omitempty"`
 	AuditPendingEvents   int64      `gorm:"-" json:"audit_pending_events,omitempty"`
 	AuditPendingHits     int64      `gorm:"-" json:"audit_pending_hits,omitempty"`

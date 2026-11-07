@@ -55,3 +55,19 @@ func TestCertificateTransportAuthenticationAndRedirect(t *testing.T) {
 		t.Fatal("plain HTTP allowed")
 	}
 }
+
+func TestUsersStatusCapabilityValidation(t *testing.T) {
+	c := New(&api.Config{NodeID: 7})
+	response := &NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(`{"offset_port_node":443,"security":"none"}`)}
+	for _, version := range []int{0, 1, 2, -1} {
+		response.Extensions = jsontext.Value(fmt.Sprintf(`{"xrayr":{"version":1,"users_status_version":%d}}`, version))
+		node, err := c.ParseSSPanelNodeInfo(response)
+		if version == 0 || version == 1 {
+			if err != nil || node.UsersStatusVersion != version {
+				t.Fatal(version, err)
+			}
+		} else if err == nil {
+			t.Fatal("unsupported users capability accepted")
+		}
+	}
+}
