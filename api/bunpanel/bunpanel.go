@@ -206,7 +206,7 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 
 	userListResponse := new([]User)
 
-	if err := json.Unmarshal(response.Datas, userListResponse); err != nil {
+	if err := api.DecodeUserArray(response.Datas, userListResponse); err != nil {
 		return nil, fmt.Errorf("unmarshal %s failed: %s", reflect.TypeOf(userListResponse), err)
 	}
 	userList, err := c.ParseUserListResponse(userListResponse)

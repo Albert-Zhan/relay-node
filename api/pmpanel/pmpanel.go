@@ -190,7 +190,7 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 	}
 
 	var userListResponse *[]UserResponse
-	if err := json.Unmarshal(response.Data, &userListResponse); err != nil {
+	if err := api.DecodeUserArray(response.Data, &userListResponse); err != nil {
 		return nil, fmt.Errorf("unmarshal %s failed: %s", reflect.TypeOf(userListResponse), err)
 	}
 	userList, err := c.ParseUserListResponse(userListResponse)

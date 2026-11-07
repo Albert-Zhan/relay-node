@@ -148,7 +148,13 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 	}
 
 	var users []*user
-	reslutJson.Get("data.users").Scan(&users)
+	raw, err := reslutJson.Get("data.users").MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	if err := api.DecodeUserArray(raw, &users); err != nil {
+		return nil, err
+	}
 
 	userList := make([]api.UserInfo, len(users))
 	for i := 0; i < len(users); i++ {

@@ -491,7 +491,7 @@ func (c *APIClient) ParseV2rayUserListResponse(userInfoResponse *json.RawMessage
 	var speedLimit uint64 = 0
 
 	vmessUserList := new([]*VMessUser)
-	if err := json.Unmarshal(*userInfoResponse, vmessUserList); err != nil {
+	if err := api.DecodeUserArray(*userInfoResponse, vmessUserList); err != nil {
 		return nil, fmt.Errorf("unmarshal %s failed: %s", reflect.TypeOf(*userInfoResponse), err)
 	}
 
@@ -519,7 +519,7 @@ func (c *APIClient) ParseTrojanUserListResponse(userInfoResponse *json.RawMessag
 	var speedLimit uint64 = 0
 
 	trojanUserList := new([]*TrojanUser)
-	if err := json.Unmarshal(*userInfoResponse, trojanUserList); err != nil {
+	if err := api.DecodeUserArray(*userInfoResponse, trojanUserList); err != nil {
 		return nil, fmt.Errorf("unmarshal %s failed: %s", reflect.TypeOf(*userInfoResponse), err)
 	}
 
@@ -547,7 +547,7 @@ func (c *APIClient) ParseSSUserListResponse(userInfoResponse *json.RawMessage) (
 	var speedLimit uint64 = 0
 
 	ssUserList := new([]*SSUser)
-	if err := json.Unmarshal(*userInfoResponse, ssUserList); err != nil {
+	if err := api.DecodeUserArray(*userInfoResponse, ssUserList); err != nil {
 		return nil, fmt.Errorf("unmarshal %s failed: %s", reflect.TypeOf(*userInfoResponse), err)
 	}
 

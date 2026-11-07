@@ -229,7 +229,7 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 
 	userListResponse := new([]UserResponse)
 
-	if err := json.Unmarshal(response.Data, userListResponse); err != nil {
+	if err := api.DecodeUserArray(response.Data, userListResponse); err != nil {
 		return nil, fmt.Errorf("unmarshal %s failed: %s", reflect.TypeOf(userListResponse), err)
 	}
 	userList, err := c.ParseUserListResponse(userListResponse)
@@ -506,7 +506,7 @@ func (c *APIClient) ParseSSNodeResponse(nodeInfoResponse *NodeInfoResponse) (*ap
 
 	userListResponse := new([]UserResponse)
 
-	if err := json.Unmarshal(response.Data, userListResponse); err != nil {
+	if err := api.DecodeUserArray(response.Data, userListResponse); err != nil {
 		return nil, fmt.Errorf("unmarshal %s failed: %s", reflect.TypeOf(userListResponse), err)
 	}
 

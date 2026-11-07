@@ -215,7 +215,15 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 	if err != nil {
 		return nil, err
 	}
-	numOfUsers := len(response.Get("data").MustArray())
+	data, err := response.Get("data").Encode()
+	if err != nil {
+		return nil, err
+	}
+	var rows []json.RawMessage
+	if err := api.DecodeUserArray(data, &rows); err != nil {
+		return nil, err
+	}
+	numOfUsers := len(rows)
 	userList := make([]api.UserInfo, numOfUsers)
 	for i := 0; i < numOfUsers; i++ {
 		user := api.UserInfo{}

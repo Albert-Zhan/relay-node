@@ -217,7 +217,7 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 		return nil, err
 	}
 	b, _ := usersResp.Get("users").Encode()
-	if err := json.Unmarshal(b, &users); err != nil {
+	if err := api.DecodeUserArray(b, &users); err != nil {
 		return nil, fmt.Errorf("decode users: %w", err)
 	}
 	if users == nil {
