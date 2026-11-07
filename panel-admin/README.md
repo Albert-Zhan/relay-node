@@ -2,7 +2,7 @@
 
 面向 XrayR 节点的管理后台，集中管理节点协议、用户、配额、限速和来源 IP 限制，并查看流量与操作记录。
 
-后端使用 Go / Gin / GORM / go-redis v9，前端使用 React / TypeScript / Vite。MySQL 保存配置与计量，Redis 保存会话、登录限流和近期在线 IP。应用提供 SSPanel WebAPI 兼容接口，使用独立数据库。
+后端使用 Go / Gin / GORM / go-redis v9，Cobra 管理启动命令、Viper 解析启动配置；前端使用 React / TypeScript / Vite。MySQL 保存配置与计量，Redis 保存会话、登录限流和近期在线 IP。应用提供 SSPanel WebAPI 兼容接口，使用独立数据库。
 
 [部署与备份](docs/deployment.md) · [接口规范](docs/api.md) · [开发与测试](CONTRIBUTING.md) · [独立仓库配置](docs/repository.md)
 
@@ -54,6 +54,25 @@ docker compose logs --tail=100 panel
 默认只在宿主机 `127.0.0.1:8080` 发布面板，MySQL / Redis 不发布端口。本机试用保持 `PANEL_PUBLIC_URL=http://127.0.0.1:8080`，浏览器使用这个地址。远程部署请按[部署说明](docs/deployment.md)配置 HTTPS 反向代理。
 
 登录后依次创建节点 → 创建用户并分配节点 → 复制节点接入配置 → 启动 XrayR。不要对已使用的数据卷执行 `docker compose down -v`。
+
+## 启动命令与配置
+
+默认使用工作目录下的 `.env`，也可只通过进程环境变量运行。既有 Docker / Compose 用法继续有效，配置无需迁移。
+
+```bash
+./dist/panel                    # 等价于 serve
+./dist/panel serve
+./dist/panel --help
+./dist/panel version
+./dist/panel config check       # 离线校验，不连接数据库或启动证书任务
+./dist/panel serve --config /etc/panel-admin/panel.env
+```
+
+需要 YAML 时，参考 [config.example.yaml](config.example.yaml)，复制为 `config.yaml` 并填写已有连接信息与主密钥，再执行 `./dist/panel config check -c config.yaml`、`./dist/panel serve -c config.yaml`。显式指定的文件必须存在；只读取选定的一个文件，不会同时叠加另一份 `.env`。
+
+优先级为 **显式命令行参数 > 进程环境变量 > 配置文件 > 默认值**。`--listen`、`--public-url`、`--web-dir` 可覆盖对应设置；密码与主密钥使用文件或环境变量。配置在启动时解析、校验后传入服务，修改基础配置需重启。
+
+`serve` 同时启动 HTTP 服务与证书续期 worker，退出时统一关闭；节点、用户及证书配置仍存 MySQL，按原有同步流程生效。详细格式、路径与校验范围见[部署说明](docs/deployment.md#启动配置与命令)。
 
 ## 节点接入
 

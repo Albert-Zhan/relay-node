@@ -65,7 +65,9 @@ jobs:
       - name: Browser integration
         run: bash scripts/test-browser.sh
       - name: Build administration image
-        run: docker build --tag panel-admin:ci .
+        run: |
+          docker build --build-arg VERSION=ci --tag panel-admin:ci .
+          test "$(docker run --rm panel-admin:ci version)" = "Panel Admin ci"
       - name: Validate renamed Compose file
         run: docker compose -f docker-compose.yml config --quiet
         env:

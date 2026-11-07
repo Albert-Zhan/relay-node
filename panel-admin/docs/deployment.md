@@ -10,9 +10,46 @@
 
 先生成 `.env` 再执行 Compose，初始化步骤见[快速部署](../README.md#docker-部署)。检查解析结果使用 `docker compose config --quiet`，不要把含有凭据的完整 `docker compose config` 输出贴到问题反馈中。
 
+## 启动配置与命令
+
+命令由 Cobra 解析，配置由独立的 Viper 实例加载后转换为经过校验的 `Config`。没有全局可变配置实例或自动热更新。
+
+| 命令 | 行为 |
+| --- | --- |
+| `panel` / `panel serve` | 读取配置、连接数据服务、执行迁移与首次管理员初始化，启动 HTTP 和证书 worker |
+| `panel init-env` | 在工作目录生成 `.env`，权限 0600；已有文件不覆盖 |
+| `panel init-env -o /path/panel.env` | 将随机凭据写入指定 `.env` 文件，父目录需已存在 |
+| `panel config check` | 离线检查配置格式、类型、主密钥、监听端口、URL、DSN 和可信代理 |
+| `panel version` / `panel --version` | 输出构建版本，不读取配置或连接数据服务 |
+| `panel --help` / `panel serve --help` | 显示命令与参数 |
+
+`--config` / `-c` 用于 `serve`（包括默认启动）和 `config check`，支持 `.env`、`.yaml`、`.yml`。不传时只尝试工作目录下 `.env`，不存在时允许纯环境变量启动；显式指定的文件不存在、格式错误或大于 1 MiB 时拒绝启动。文件解析错误不会回退到其他配置文件。
+
+```bash
+./dist/panel serve --config /etc/panel-admin/panel.env
+./dist/panel config check -c /etc/panel-admin/config.yaml
+./dist/panel serve -c /etc/panel-admin/config.yaml --listen 127.0.0.1:8081
+```
+
+加载顺序为 **显式命令行参数 > 进程环境变量 > 选定的配置文件 > 默认值**。未实际传入的 flag 不覆盖环境变量。可覆盖的非敏感参数为 `--listen`、`--public-url`、`--web-dir`；连接凭据和主密钥不提供命令行参数。已设置为空的环境变量同样覆盖文件，必填项为空会报错，不会偷偷使用文件中的其他凭据。
+
+配置只在启动时读取；工作进程使用校验后的配置值。修改监听、数据库、Redis、入口域名或代理等基础设置需重启。节点、用户和证书的业务设置保存在 MySQL，不受启动文件加载器影响；证书 worker 随 `serve` 自动启停。
+
+`config check` 不连接 MySQL / Redis，不执行迁移、不创建管理员、不验证前端文件是否存在，也不签发证书；通过不代表数据服务可连接。初次数据库仍需合法管理员密码，已有管理员时允许不提供该密码。MySQL 中的主密钥指纹只在正常启动连接数据库时验证。
+
+## YAML 配置
+
+YAML 是可选格式，默认部署继续使用 `.env`。参考 [config.example.yaml](../config.example.yaml)，键为下表环境变量去掉 `PANEL_` 后的小写名称，例如 `PANEL_MYSQL_DSN` 对应 `mysql_dsn`。`trusted_proxies` 使用字符串列表；其他字段为字符串，尤其应将 `master_key` 加引号。
+
+YAML 拒绝未知字段和不匹配的类型；配置文件中的 `$VAR`、`${VAR}` 均为字面值，不做插值。不要直接用占位符示例启动，也不要为既有数据库重新生成主密钥，必须沿用原值。
+
+显式指定 YAML 时不再读取 `.env`；环境变量仍可覆盖 YAML 中的对应字段。`--config` 只改变读取的文件，不改变工作目录，`web_dir` 等相对路径仍按工作目录解析。systemd / 其他部署建议使用固定工作目录或绝对的前端目录。Compose 仍从宿主机 `.env` 插值，并用 `environment` 显式传入容器，默认无需将配置文件挂载进容器。
+
+本地 `config.yaml` / `config.yml` 已加入 Git 与 Docker 忽略规则；自定义文件名的配置也应放在受保护位置。凭据配置与数据库一起备份。
+
 ## 环境变量
 
-`.env` 使用 `KEY=value` 或双引号字符串；程序不会执行 shell 表达式，已有进程环境变量优先。Docker 使用 Compose 将所需值显式传入各服务。
+`.env` 使用 `KEY=value` 或双引号字符串，支持注释和空行；程序不会执行 shell 表达式或展开环境变量，已有进程环境变量优先。该兼容格式不是完整 Shell / dotenv 语法：不使用 `export`、单引号包裹或行尾注释，已识别的重复配置项会报错。Compose 专用及其他无关字段不会导入应用配置，加载过程不改写进程环境。Docker 使用 Compose 将所需值显式传入各服务。
 
 | 配置 | 用途 / 默认 |
 | --- | --- |

@@ -11,7 +11,8 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /panel ./cmd/panel
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /panel ./cmd/panel
 
 FROM alpine:3.23
 RUN apk add --no-cache ca-certificates tzdata && addgroup -S panel && adduser -S -G panel panel

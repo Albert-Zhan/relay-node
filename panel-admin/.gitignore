@@ -9,3 +9,7 @@
 *.log
 *.tsbuildinfo
 __pycache__/
+
+# Local YAML startup configuration may contain database credentials and the master key.
+/config.yaml
+/config.yml

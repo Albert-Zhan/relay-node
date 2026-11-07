@@ -9,3 +9,6 @@ web/playwright-report
 dist
 *.log
 **/__pycache__
+
+config.yaml
+config.yml

@@ -1,13 +1,23 @@
+// Package config resolves startup settings once, then passes validated values to the app.
 package config
 
 import (
-	"bufio"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"net"
+	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/go-sql-driver/mysql"
+	"github.com/go-viper/mapstructure/v2"
+	"github.com/redis/go-redis/v9"
+	"github.com/spf13/pflag"
+	"github.com/spf13/viper"
 )
 
 type Config struct {
@@ -18,72 +28,160 @@ type Config struct {
 	SecureCookie                                               bool
 }
 
-// LoadEnv accepts simple KEY=value or quoted values without executing shell
-// expressions. Existing process variables always take precedence.
-func LoadEnv(path string) error {
-	f, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	s := bufio.NewScanner(f)
-	for s.Scan() {
-		line := strings.TrimSpace(s.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, value, ok := strings.Cut(line, "=")
-		if !ok {
-			return errors.New("invalid environment file")
-		}
-		key = strings.TrimSpace(key)
-		value = strings.TrimSpace(value)
-		if strings.HasPrefix(value, "\"") {
-			var err error
-			value, err = strconv.Unquote(value)
-			if err != nil {
-				return errors.New("invalid quoted environment value")
-			}
-		}
-		if _, exists := os.LookupEnv(key); !exists {
-			if err := os.Setenv(key, value); err != nil {
-				return err
-			}
-		}
-	}
-	return s.Err()
+// Options selects a single file. An empty File loads an optional .env from the
+// working directory. Explicit files must exist. No process environment is mutated.
+type Options struct {
+	File  string
+	Flags *pflag.FlagSet
 }
 
-func Load() (Config, error) {
-	get := func(key, fallback string) string {
-		if v := os.Getenv(key); v != "" {
-			return v
+type values struct {
+	Listen         string   `mapstructure:"listen"`
+	PublicURL      string   `mapstructure:"public_url"`
+	MySQLDSN       string   `mapstructure:"mysql_dsn"`
+	RedisURL       string   `mapstructure:"redis_url"`
+	RedisPrefix    string   `mapstructure:"redis_prefix"`
+	WebDir         string   `mapstructure:"web_dir"`
+	AdminName      string   `mapstructure:"admin_name"`
+	AdminPassword  string   `mapstructure:"admin_password"`
+	MasterKey      string   `mapstructure:"master_key"`
+	TrustedProxies []string `mapstructure:"trusted_proxies"`
+}
+
+var defaults = map[string]string{
+	"listen": "127.0.0.1:8080", "public_url": "http://127.0.0.1:8080",
+	"redis_prefix": "panel-admin", "web_dir": "web/dist", "admin_name": "admin",
+}
+var keys = []string{"listen", "public_url", "mysql_dsn", "redis_url", "redis_prefix", "web_dir", "admin_name", "admin_password", "master_key", "trusted_proxies"}
+
+func Load(opts Options) (Config, error) {
+	var empty Config
+	registry := viper.NewCodecRegistry()
+	if err := registry.RegisterCodec("env", literalEnvCodec{}); err != nil {
+		return empty, errors.New("configuration decoder unavailable")
+	}
+	v := viper.NewWithOptions(viper.WithCodecRegistry(registry))
+	// Empty required secrets must override files and fail validation, rather than
+	// accidentally falling back to a different credential from disk.
+	v.AllowEmptyEnv(true)
+	for _, key := range keys {
+		if err := v.BindEnv(key, "PANEL_"+strings.ToUpper(key)); err != nil {
+			return empty, errors.New("configuration environment binding failed")
 		}
-		return fallback
 	}
-	c := Config{Listen: get("PANEL_LISTEN", "127.0.0.1:8080"), PublicURL: strings.TrimRight(get("PANEL_PUBLIC_URL", "http://127.0.0.1:8080"), "/"), MySQLDSN: os.Getenv("PANEL_MYSQL_DSN"), RedisURL: os.Getenv("PANEL_REDIS_URL"), RedisPrefix: get("PANEL_REDIS_PREFIX", "panel-admin"), WebDir: get("PANEL_WEB_DIR", "web/dist"), AdminName: get("PANEL_ADMIN_NAME", "admin"), AdminPassword: os.Getenv("PANEL_ADMIN_PASSWORD")}
-	u, err := url.Parse(c.PublicURL)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-		return c, errors.New("PANEL_PUBLIC_URL must be an HTTP(S) origin")
+	for key, value := range defaults {
+		v.SetDefault(key, value)
 	}
-	c.SecureCookie = u.Scheme == "https"
-	c.MasterKey, err = hex.DecodeString(os.Getenv("PANEL_MASTER_KEY"))
+	v.SetDefault("trusted_proxies", []string{})
+	if opts.Flags != nil {
+		for _, key := range []string{"listen", "public_url", "web_dir"} {
+			if flag := opts.Flags.Lookup(strings.ReplaceAll(key, "_", "-")); flag != nil {
+				if err := v.BindPFlag(key, flag); err != nil {
+					return empty, errors.New("configuration flag binding failed")
+				}
+			}
+		}
+	}
+	name := opts.File
+	if name == "" {
+		name = ".env"
+	}
+	format := "env"
+	if strings.EqualFold(filepath.Ext(name), ".yaml") || strings.EqualFold(filepath.Ext(name), ".yml") {
+		format = "yaml"
+	} else if filepath.Base(name) != ".env" && !strings.EqualFold(filepath.Ext(name), ".env") {
+		return empty, errors.New("configuration file must use .env, .yaml or .yml")
+	}
+	info, err := os.Stat(name)
+	if errors.Is(err, os.ErrNotExist) && opts.File == "" {
+		// Containers can run entirely from explicitly supplied environment variables.
+	} else if err != nil {
+		return empty, fmt.Errorf("cannot read configuration file %q", name)
+	} else {
+		if !info.Mode().IsRegular() || info.Size() > 1<<20 {
+			return empty, errors.New("configuration must be a regular file no larger than 1 MiB")
+		}
+		v.SetConfigFile(name)
+		v.SetConfigType(format)
+		if err := v.ReadInConfig(); err != nil {
+			return empty, fmt.Errorf("cannot parse %s configuration file %q", format, name)
+		}
+	}
+	var raw values
+	if err := v.UnmarshalExact(&raw, func(c *mapstructure.DecoderConfig) { c.WeaklyTypedInput = false }); err != nil {
+		return empty, errors.New("configuration contains unknown keys or invalid field types")
+	}
+	// Preserve the former fallback behavior for empty optional string settings.
+	if raw.Listen == "" {
+		raw.Listen = defaults["listen"]
+	}
+	if raw.PublicURL == "" {
+		raw.PublicURL = defaults["public_url"]
+	}
+	if raw.RedisPrefix == "" {
+		raw.RedisPrefix = defaults["redis_prefix"]
+	}
+	if raw.WebDir == "" {
+		raw.WebDir = defaults["web_dir"]
+	}
+	if raw.AdminName == "" {
+		raw.AdminName = defaults["admin_name"]
+	}
+	c := Config{Listen: raw.Listen, PublicURL: strings.TrimRight(raw.PublicURL, "/"), MySQLDSN: raw.MySQLDSN, RedisURL: raw.RedisURL, RedisPrefix: raw.RedisPrefix, WebDir: raw.WebDir, AdminName: raw.AdminName, AdminPassword: raw.AdminPassword, TrustedProxies: raw.TrustedProxies}
+	c.MasterKey, err = hex.DecodeString(raw.MasterKey)
 	if err != nil || len(c.MasterKey) != 32 {
-		return c, errors.New("PANEL_MASTER_KEY must contain 64 hexadecimal characters; generate it with init-env")
+		return empty, errors.New("PANEL_MASTER_KEY / master_key must contain 64 hexadecimal characters; generate it with init-env")
 	}
-	if c.MySQLDSN == "" || c.RedisURL == "" {
-		return c, errors.New("PANEL_MYSQL_DSN and PANEL_REDIS_URL are required")
-	}
-	if len(c.AdminName) > 64 {
-		return c, errors.New("administrator name is too long")
-	}
-	for _, p := range strings.Split(os.Getenv("PANEL_TRUSTED_PROXIES"), ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			c.TrustedProxies = append(c.TrustedProxies, p)
-		}
+	if err = c.Validate(); err != nil {
+		return empty, err
 	}
 	return c, nil
+}
+
+// Validate is shared by service startup and the offline config check command.
+func (c *Config) Validate() error {
+	_, port, err := net.SplitHostPort(c.Listen)
+	n, numberErr := strconv.Atoi(port)
+	if err != nil || numberErr != nil || n < 1 || n > 65535 {
+		return errors.New("PANEL_LISTEN / listen must be a host:port with a port from 1 to 65535")
+	}
+	u, err := url.Parse(c.PublicURL)
+	if err != nil || u.Host == "" || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("PANEL_PUBLIC_URL / public_url must be an HTTP(S) origin")
+	}
+	c.SecureCookie = u.Scheme == "https"
+	if len(c.MasterKey) != 32 {
+		return errors.New("PANEL_MASTER_KEY / master_key must contain 32 decoded bytes")
+	}
+	dsn, err := mysql.ParseDSN(c.MySQLDSN)
+	if err != nil || dsn.DBName == "" {
+		return errors.New("PANEL_MYSQL_DSN / mysql_dsn must be a valid MySQL DSN with a database name")
+	}
+	if _, err := redis.ParseURL(c.RedisURL); err != nil {
+		return errors.New("PANEL_REDIS_URL / redis_url must be a valid redis:// or rediss:// URL")
+	}
+	if strings.TrimSpace(c.RedisPrefix) == "" || strings.TrimSpace(c.WebDir) == "" {
+		return errors.New("redis_prefix and web_dir must not be blank")
+	}
+	if strings.TrimSpace(c.AdminName) == "" || len(c.AdminName) > 64 {
+		return errors.New("administrator name must contain 1–64 bytes")
+	}
+	if c.AdminPassword != "" && (len(c.AdminPassword) < 12 || len(c.AdminPassword) > 72) {
+		return errors.New("initial administrator password must contain 12–72 bytes when provided")
+	}
+	proxies := make([]string, 0, len(c.TrustedProxies))
+	for _, value := range c.TrustedProxies {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if _, err := netip.ParseAddr(value); err != nil {
+			if _, err = netip.ParsePrefix(value); err != nil {
+				return errors.New("trusted_proxies must contain only IP addresses or CIDRs")
+			}
+		}
+		proxies = append(proxies, value)
+	}
+	c.TrustedProxies = proxies
+	return nil
 }

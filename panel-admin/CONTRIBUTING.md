@@ -14,7 +14,8 @@ go run ./cmd/panel init-env
 
 ```bash
 # 终端一
-go run ./cmd/panel
+go run ./cmd/panel config check
+go run ./cmd/panel serve
 # 终端二
 cd web
 npm ci
@@ -28,8 +29,13 @@ npm --prefix web ci
 npm --prefix web run build
 go build -trimpath -o dist/panel ./cmd/panel
 # 将 PANEL_PUBLIC_URL 改为 Go 服务的对外 origin
-./dist/panel
+./dist/panel config check
+./dist/panel serve
 ```
+
+启动配置支持 `.env` 和显式 YAML；优先级、路径与离线检查范围见[部署说明](docs/deployment.md#启动配置与命令)。诊断命令不启动数据服务或证书 worker。
+
+版本命令默认输出 `dev`；发行构建可用 `go build -trimpath -ldflags="-X main.version=vX.Y.Z" -o dist/panel ./cmd/panel` 注入版本。Docker 对应 `--build-arg VERSION=vX.Y.Z`；独立仓库的镜像发布工作流自动使用 Release tag。
 
 ## 自动检查
 
@@ -37,7 +43,7 @@ go build -trimpath -o dist/panel ./cmd/panel
 bash scripts/check.sh
 ```
 
-脚本检查 gofmt、module 整洁、vet、race 测试、后端构建及 TypeScript / Vite 构建。未配置测试数据服务时，数据库集成用例会跳过，不表示完成接口集成验证。
+脚本检查 gofmt、module 整洁、vet、race 测试、后端构建、实际 CLI 的帮助 / 版本 / 配置生成 / 离线校验，以及 TypeScript / Vite 构建。未配置测试数据服务时，数据库集成用例会跳过，不表示完成接口集成验证。
 
 只使用独立的测试实例；Go 集成测试会创建并删除随机命名的数据库，测试账户需要 CREATE / DROP DATABASE 权限。Redis 测试使用独立前缀。
 
