@@ -22,7 +22,10 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
-mkdir -p "$XRAYR_CONFIG_DIR"
+# Keep the private state directory owned by the host test user. The root
+# container writes 0600 SQLite files; host ownership permits cleanup afterward.
+mkdir -p "$XRAYR_CONFIG_DIR/data"
+chmod 700 "$XRAYR_CONFIG_DIR/data"
 "${compose[@]}" config --quiet
 docker compose -f release/compose.yml config --quiet
 docker run --rm "$image" version
