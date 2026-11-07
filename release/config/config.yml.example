@@ -1,150 +1,82 @@
+# 完整字段与部署步骤：docs/configuration.md、docs/deployment.md、docs/sspanel.md
+# 将面板地址、密钥、节点 ID、协议和证书路径替换为实际值后再启动。
 Log:
-  Level: warning # Log level: none, error, warning, info, debug
-  AccessPath: # /etc/XrayR/access.Log
-  ErrorPath: # /etc/XrayR/error.log
-DnsConfigPath: # /etc/XrayR/dns.json # Path to dns config, check https://xtls.github.io/config/dns.html for help
-RouteConfigPath: # /etc/XrayR/route.json # Path to route config, check https://xtls.github.io/config/routing.html for help
-InboundConfigPath: # /etc/XrayR/custom_inbound.json # Path to custom inbound config, check https://xtls.github.io/config/inbound.html for help
-OutboundConfigPath: # /etc/XrayR/custom_outbound.json # Path to custom outbound config, check https://xtls.github.io/config/outbound.html for help
+  Level: warning
+  AccessPath: ""
+  ErrorPath: ""
+
+# 可选 Xray JSON 文件；留空不读取。显式路径建议使用绝对路径。
+DnsConfigPath: ""
+RouteConfigPath: ""
+InboundConfigPath: ""
+OutboundConfigPath: ""
+
 ConnectionConfig:
-  Handshake: 4 # Handshake time limit, Second
-  ConnIdle: 30 # Connection idle time limit, Second
-  UplinkOnly: 2 # Time limit when the connection downstream is closed, Second
-  DownlinkOnly: 4 # Time limit when the connection is closed after the uplink is closed, Second
-  BufferSize: 64 # The internal cache size of each connection, kB
+  Handshake: 4       # 秒
+  ConnIdle: 30       # 秒
+  UplinkOnly: 2      # 秒
+  DownlinkOnly: 4    # 秒
+  BufferSize: 64     # KiB
+
 Nodes:
-  - PanelType: "SSpanel" # Panel type: SSpanel, NewV2board, PMpanel, Proxypanel, V2RaySocks, GoV2Panel, BunPanel
+  - PanelType: SSpanel
     ApiConfig:
-      ApiHost: "http://127.0.0.1:667"
-      ApiKey: "123"
-      NodeID: 41
-      NodeType: V2ray # Node type: V2ray, Vmess, Vless, Shadowsocks, Trojan, Shadowsocks-Plugin
-      Timeout: 30 # Timeout for the api request
-      EnableVless: false # Enable Vless for V2ray Type
-      VlessFlow: "xtls-rprx-vision" # Only support vless
-      SpeedLimit: 0 # Mbps, Local settings will replace remote settings, 0 means disable
-      DeviceLimit: 0 # Local settings will replace remote settings, 0 means disable
-      RuleListPath: # /etc/XrayR/rulelist Path to local rulelist file
-      DisableCustomConfig: false # disable custom config for sspanel
+      ApiHost: https://panel.example.com # 面板根地址，不追加 /mod_mu
+      ApiKey: CHANGE_ME                 # SSPanel WebAPI 的 muKey
+      NodeID: 1
+      NodeType: Vless                   # 与面板节点及客户端订阅的协议一致
+      Timeout: 5                       # 单次面板请求超时，秒
+      EnableVless: false               # 仅以 V2ray 类型兼容 VLESS 时需要
+      VlessFlow: ""                    # 现代 SSPanel 使用 custom_config.flow
+      SpeedLimit: 0                    # Mbps；0 不覆盖面板，非清除面板限制
+      DeviceLimit: 0                   # 不同来源 IP 数；0 不覆盖面板
+      RuleListPath: ""                 # 可选，每行一个 Go 正则
+      DisableCustomConfig: false       # true 使用旧版 SSPanel server 字符串
+
     ControllerConfig:
-      ListenIP: 0.0.0.0 # IP address you want to listen
-      SendIP: 0.0.0.0 # IP address you want to send pacakage
-      AllowPrivateIP: false # Explicitly allow private/loopback proxy destinations when needed
-      UpdatePeriodic: 60 # Time to update the nodeinfo, how many sec.
-      EnableDNS: false # Use custom DNS config, Please ensure that you set the dns.json well
-      DNSType: AsIs # AsIs, UseIP, UseIPv4, UseIPv6, DNS strategy
-      EnableProxyProtocol: false # Only works for WebSocket and TCP
-      AutoSpeedLimitConfig:
-        Limit: 0 # Warned speed. Set to 0 to disable AutoSpeedLimit (mbps)
-        WarnTimes: 0 # After (WarnTimes) consecutive warnings, the user will be limited. Set to 0 to punish overspeed user immediately.
-        LimitSpeed: 0 # The speedlimit of a limited user (unit: mbps)
-        LimitDuration: 0 # How many minutes will the limiting last (unit: minute)
-      GlobalDeviceLimitConfig:
-        Namespace: default-panel # Use a distinct namespace for each panel
-        FailClosed: false # Reject new connections on Redis errors when true
-        LeaseLossPolicy: allow # allow or disconnect after a verified renewal denial
-        LeaseLossGrace: 0 # Grace period in seconds; checked on the renewal schedule
-        Enable: false # Enable the global device limit of a user
-        RedisNetwork: tcp # Redis protocol, tcp or unix
-        RedisAddr: 127.0.0.1:6379 # Redis server address, or unix socket path
-        RedisUsername: # Redis username
-        RedisPassword: YOUR PASSWORD # Redis password
-        RedisDB: 0 # Redis DB
-        Timeout: 5 # Timeout for redis request
-        Expiry: 60 # Expiry time (second)
-      EnableFallback: false # Only support for Trojan and Vless
-      FallBackConfigs:  # Support multiple fallbacks
-        - SNI: # TLS SNI(Server Name Indication), Empty for any
-          Alpn: # Alpn, Empty for any
-          Path: # HTTP PATH, Empty for any
-          Dest: 80 # Required, Destination of fallback, check https://xtls.github.io/config/features/fallback.html for details.
-          ProxyProtocolVer: 0 # Send PROXY protocol version, 0 for disable
-      DisableLocalREALITYConfig: false  # disable local reality config
-      EnableREALITY: false # Enable REALITY
-      REALITYConfigs:
-        Show: true # Show REALITY debug
-        Dest: www.amazon.com:443 # Required, Same as fallback
-        ProxyProtocolVer: 0 # Send PROXY protocol version, 0 for disable
-        ServerNames: # Required, list of available serverNames for the client, * wildcard is not supported at the moment.
-          - www.amazon.com
-        PrivateKey: YOUR_PRIVATE_KEY # Required, execute './XrayR x25519' to generate.
-        MinClientVer: # Optional, minimum version of Xray client, format is x.y.z.
-        MaxClientVer: # Optional, maximum version of Xray client, format is x.y.z.
-        MaxTimeDiff: 0 # Optional, maximum allowed time difference, unit is in milliseconds.
-        ShortIds: # Required, list of available shortIds for the client, can be used to differentiate between different clients.
-          - ""
-          - 0123456789abcdef
+      ListenIP: 0.0.0.0                 # 实际端口由面板下发
+      SendIP: 0.0.0.0
+      AllowPrivateIP: false            # 是否允许默认出站访问私网 / 回环
+      UpdatePeriodic: 60               # 同步 / 上报为秒，证书检查为分钟
+      EnableDNS: false
+      DNSType: AsIs
+      EnableProxyProtocol: false
+      DisableSniffing: false
+      DisableGetRule: false
+      DisableUploadTraffic: false      # true 丢弃该轮待上报量，不是暂停后补发
+
+      # TLS 节点使用；启动前提供有效配对文件。REALITY 的配置见 docs/sspanel.md。
       CertConfig:
-        CertMode: dns # Option about how to get certificate: none, file, http, tls, dns. Choose "none" will forcedly disable the tls config.
-        CertDomain: "node1.test.com" # Domain to cert
-        CertFile: /etc/XrayR/cert/node1.test.com.cert # Provided if the CertMode is file
-        KeyFile: /etc/XrayR/cert/node1.test.com.key
-        Provider: alidns # DNS cert provider, Get the full support list here: https://go-acme.github.io/lego/dns/
-        Email: test@me.com
-        DNSEnv: # DNS ENV option used by DNS provider
-          ALICLOUD_ACCESS_KEY: aaa
-          ALICLOUD_SECRET_KEY: bbb
+        CertMode: file
+        CertDomain: node.example.com
+        CertFile: /etc/XrayR/cert/node.crt
+        KeyFile: /etc/XrayR/cert/node.key
+        RejectUnknownSni: false
 
-#  - PanelType: "SSpanel" # Panel type: SSpanel, V2board, NewV2board, PMpanel, Proxypanel, V2RaySocks, GoV2Panel
-#    ApiConfig:
-#      ApiHost: "http://127.0.0.1:668"
-#      ApiKey: "123"
-#      NodeID: 41
-#      NodeType: V2ray # Node type: V2ray, Shadowsocks, Trojan, Shadowsocks-Plugin
-#      Timeout: 30 # Timeout for the api request
-#      EnableVless: false # Enable Vless for V2ray Type
-#      VlessFlow: "xtls-rprx-vision" # Only support vless
-#      SpeedLimit: 0 # Mbps, Local settings will replace remote settings, 0 means disable
-#      DeviceLimit: 0 # Local settings will replace remote settings, 0 means disable
-#      RuleListPath: # /etc/XrayR/rulelist Path to local rulelist file
-#    ControllerConfig:
-#      ListenIP: 0.0.0.0 # IP address you want to listen
-#      SendIP: 0.0.0.0 # IP address you want to send pacakage
-#      UpdatePeriodic: 60 # Time to update the nodeinfo, how many sec.
-#      EnableDNS: false # Use custom DNS config, Please ensure that you set the dns.json well
-#      DNSType: AsIs # AsIs, UseIP, UseIPv4, UseIPv6, DNS strategy
-#      EnableProxyProtocol: false # Only works for WebSocket and TCP
-#      AutoSpeedLimitConfig:
-#        Limit: 0 # Warned speed. Set to 0 to disable AutoSpeedLimit (mbps)
-#        WarnTimes: 0 # After (WarnTimes) consecutive warnings, the user will be limited. Set to 0 to punish overspeed user immediately.
-#        LimitSpeed: 0 # The speedlimit of a limited user (unit: mbps)
-#        LimitDuration: 0 # How many minutes will the limiting last (unit: minute)
-#      GlobalDeviceLimitConfig:
-#        Enable: false # Enable the global device limit of a user
-#        RedisAddr: 127.0.0.1:6379 # The redis server address
-#        RedisPassword: YOUR PASSWORD # Redis password
-#        RedisDB: 0 # Redis DB
-#        Timeout: 5 # Timeout for redis request
-#        Expiry: 60 # Expiry time (second)
-#      EnableFallback: false # Only support for Trojan and Vless
-#      FallBackConfigs:  # Support multiple fallbacks
-#        - SNI: # TLS SNI(Server Name Indication), Empty for any
-#          Alpn: # Alpn, Empty for any
-#          Path: # HTTP PATH, Empty for any
-#          Dest: 80 # Required, Destination of fallback, check https://xtls.github.io/config/features/fallback.html for details.
-#          ProxyProtocolVer: 0 # Send PROXY protocol version, 0 for disable
-#      EnableREALITY: true # Enable REALITY
-#      REALITYConfigs:
-#        Show: true # Show REALITY debug
-#        Dest: www.amazon.com:443 # Required, Same as fallback
-#        ProxyProtocolVer: 0 # Send PROXY protocol version, 0 for disable
-#        ServerNames: # Required, list of available serverNames for the client, * wildcard is not supported at the moment.
-#          - www.amazon.com
-#        PrivateKey: YOUR_PRIVATE_KEY # Required, execute './XrayR x25519' to generate.
-#        MinClientVer: # Optional, minimum version of Xray client, format is x.y.z.
-#        MaxClientVer: # Optional, maximum version of Xray client, format is x.y.z.
-#        MaxTimeDiff: 0 # Optional, maximum allowed time difference, unit is in milliseconds.
-#        ShortIds: # Required, list of available shortIds for the client, can be used to differentiate between different clients.
-#          - ""
-#          - 0123456789abcdef
-#      CertConfig:
-#        CertMode: dns # Option about how to get certificate: none, file, http, tls, dns. Choose "none" will forcedly disable the tls config.
-#        CertDomain: "node1.test.com" # Domain to cert
-#        CertFile: /etc/XrayR/cert/node1.test.com.cert # Provided if the CertMode is file
-#        KeyFile: /etc/XrayR/cert/node1.test.com.key
-#        Provider: alidns # DNS cert provider, Get the full support list here: https://go-acme.github.io/lego/dns/
-#        Email: test@me.com
-#        DNSEnv: # DNS ENV option used by DNS provider
-#          ALICLOUD_ACCESS_KEY: aaa
-#          ALICLOUD_SECRET_KEY: bbb
+      AutoSpeedLimitConfig:
+        Limit: 0                       # Mbps；<= 0 关闭自动限速
+        WarnTimes: 2                   # 连续 WarnTimes + 1 次超限才触发
+        LimitSpeed: 10                 # 触发后的 Mbps
+        LimitDuration: 15              # 分钟
 
+      GlobalDeviceLimitConfig:
+        Enable: false
+        Namespace: ""                  # 空时使用 ApiHost；同面板跨节点保持一致
+        RedisNetwork: tcp
+        RedisAddr: 127.0.0.1:6379
+        RedisUsername: ""
+        RedisPassword: ""
+        RedisDB: 0
+        Timeout: 2                     # 必须 > 0，秒
+        Expiry: 60                     # 必须 >= 3，秒
+        FailClosed: false              # Redis 出错时是否拒绝新连接
+        LeaseLossPolicy: allow         # allow 或 disconnect，仅针对明确拒绝续租
+        LeaseLossGrace: 0              # 宽限秒数，在后续续租检查时执行
+
+      EnableFallback: false
+      FallBackConfigs: []
+      DisableLocalREALITYConfig: false
+      EnableREALITY: false
+
+# 多节点：在 Nodes 下增加同级对象，每个节点填写自己的 ApiConfig 和 ControllerConfig。
+# 不要复制相同监听地址和端口。完整 REALITY、DNS 签发和回落说明见 docs/。

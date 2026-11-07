@@ -13,6 +13,7 @@ go.work
 main
 XrayR
 XrayR*
+!release/XrayR.service
 access.log
 error.log
 .lego

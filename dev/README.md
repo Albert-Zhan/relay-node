@@ -1,118 +1,69 @@
-# Local development
+# 本地开发环境
 
-This setup runs XrayR against a small local NewV2board-compatible mock, so a
-real panel is not required.
+[项目首页](../README.md) · [维护指南](../CONTRIBUTING.md)
 
-## Layout
+使用内置 NewV2board 兼容模拟面板，不需要安装真实面板。以下命令从仓库根目录运行，适用于 Linux Bash；PowerShell 可使用相同 Go 命令，curl 使用 `curl.exe`。
 
-```text
-dev/
-  config.yml             Local XrayR configuration
-  traffic.json           Example traffic-report payload
-tools/
-  mockpanel/
-    main.go               Mock panel HTTP server
-```
+## 启动
 
-## Start
+终端一启动模拟面板：
 
-Open two PowerShell terminals in the repository root.
-
-Terminal 1 starts the mock panel:
-
-```powershell
+```bash
 go run ./tools/mockpanel
 ```
 
-Terminal 2 starts XrayR:
+终端二启动 XrayR：
 
-```powershell
+```bash
+go run . -c ./dev/config.yml --check
 go run . -c ./dev/config.yml
 ```
 
-The mock panel listens at `127.0.0.1:9897`. XrayR creates a VLESS TCP REALITY
-inbound at `127.0.0.1:10086` with this development user:
+模拟面板监听 `127.0.0.1:9897`，XrayR 监听 `127.0.0.1:10086`。配置里的固定密钥、token 和 UUID 仅供本地开发，不用于生产部署。REALITY 目标连接可能仍需访问外网，本地模拟并不等于完全离线的真实转发。
 
-```text
-Address:     127.0.0.1
-Port:        10086
-UUID:        11111111-1111-4111-8111-111111111111
-Flow:        xtls-rprx-vision
-Network:     tcp
-Security:    reality
-Server name: www.microsoft.com
-Public key:  dQMYcCT1g0DIPHIANhy4aUgk8WAMv5iYnPRgXw_mew0
-Short ID:    0123456789abcdef
-Fingerprint: chrome
-```
+| 客户端字段 | 开发值 |
+| --- | --- |
+| Address / Port | `127.0.0.1:10086` |
+| UUID | `11111111-1111-4111-8111-111111111111` |
+| Flow / Network | `xtls-rprx-vision` / `tcp` |
+| Security / Server name | `reality` / `www.microsoft.com` |
+| Public key | `dQMYcCT1g0DIPHIANhy4aUgk8WAMv5iYnPRgXw_mew0` |
+| Short ID / Fingerprint | `0123456789abcdef` / `chrome` |
 
-Flags can override the mock defaults:
+模拟面板参数可调整为：
 
-```powershell
+```bash
 go run ./tools/mockpanel -listen 127.0.0.1:9897 -node-id 1 -token dev-token
 ```
 
-## Check the panel API with curl
+更改这些值时，同时更新 `dev/config.yml`。
 
-Use `curl.exe` in PowerShell to avoid its `curl` alias behavior.
+## 检查模拟 API
 
-```powershell
-curl.exe "http://127.0.0.1:9897/healthz"
-curl.exe "http://127.0.0.1:9897/api/v1/server/UniProxy/config?node_id=1&node_type=vless&token=dev-token"
-curl.exe "http://127.0.0.1:9897/api/v1/server/UniProxy/user?node_id=1&node_type=vless&token=dev-token"
-curl.exe -X POST -H "Content-Type: application/json" --data-binary "@dev/traffic.json" "http://127.0.0.1:9897/api/v1/server/UniProxy/push?node_id=1&node_type=vless&token=dev-token"
+```bash
+curl http://127.0.0.1:9897/healthz
+curl 'http://127.0.0.1:9897/api/v1/server/UniProxy/config?node_id=1&node_type=vless&token=dev-token'
+curl 'http://127.0.0.1:9897/api/v1/server/UniProxy/user?node_id=1&node_type=vless&token=dev-token'
+curl -X POST -H 'Content-Type: application/json' --data-binary @dev/traffic.json 'http://127.0.0.1:9897/api/v1/server/UniProxy/push?node_id=1&node_type=vless&token=dev-token'
 ```
 
-## Debug
+`/healthz` 属于模拟面板，不是 XrayR 的健康接口。模拟面板只实现此配置所需的基本请求，不替代真实 SSPanel 的集成验证。
 
-For GoLand, debug the repository root package and set program arguments to:
+## 调试与测试
 
-```text
--c ./dev/config.yml
-```
+GoLand 调试根包，参数为 `-c ./dev/config.yml`。安装 Delve 后也可运行：
 
-With Delve installed:
-
-```powershell
+```bash
 dlv debug . -- -c ./dev/config.yml
 ```
 
-Useful breakpoint locations include `api/newV2board/v2board.go` for panel
-requests and `service/controller/controller.go` for startup, refresh, traffic,
-and online-user reporting.
+断点可设在 `api/newV2board/v2board.go` 和 `service/controller/controller.go`。通过代理客户端产生真实流量后，模拟面板会在 push 日志中显示上报。
 
-To produce real traffic, connect an Xray-compatible client to the VLESS inbound,
-let that client expose a local SOCKS5 port such as `127.0.0.1:10808`, and run:
-
-```powershell
-curl.exe --proxy socks5h://127.0.0.1:10808 https://example.com
-```
-
-The mock panel logs traffic reported to the `push` endpoint.
-
-
-## Regression checks
-
-Run from the repository root (Bash / Git Bash):
+默认回归测试不需要手动启动此模拟面板：
 
 ```bash
 bash scripts/test.sh
+go test -tags=dns_light -timeout 3m ./...
 ```
 
-Default tests create isolated local HTTP/TCP servers and an in-memory Redis.
-They do not need the manually started mock, panel credentials or ACME services.
-Go's race detector requires a supported native target and C compiler; use
-`XRAYR_RACE=0 bash scripts/test.sh` when unavailable.
-
-The legacy external-panel and live-certificate demonstrations use the
-`integration` build tag and require their own explicit test configuration. Do not
-run the entire legacy integration suite as an unattended CI job.
-
-Local configuration checking:
-
-```powershell
-go run . -c ./dev/config.yml --check
-```
-
-The development REALITY key and user are public fixtures for loopback testing.
-Replace them before deploying a node. The mock omits tokens from request logs.
+测试自行创建本地 HTTP/TCP、内存 Redis 和临时证书。历史真实面板 / ACME 演示使用 `integration` 标签，需专用环境；不要放入默认 CI。

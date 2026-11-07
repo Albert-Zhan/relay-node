@@ -1,5 +1,7 @@
 # 漏洞检查与基线
 
+[项目首页](../README.md) · [操作文档](../docs/README.md)
+
 执行 `bash scripts/test.sh` 构建后，运行 `bash scripts/security.sh`。脚本安装固定的 govulncheck v1.9.0，也可通过 `GOVULNCHECK=/path/to/govulncheck` 使用已安装的相同版本。
 
 扫描实际构建的二进制，避免完整云 DNS SDK 源码调用图的高内存开销。扫描器失败或被终止时，脚本立即失败，不会把不完整输出视为通过。扫描结果必须包含二进制符号扫描配置和 SBOM。CI 上传 `dist/security/govulncheck.json` 供检查。
