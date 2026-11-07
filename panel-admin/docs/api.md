@@ -66,10 +66,10 @@ JSON 编解码使用 Go JSON v2。请求字段名区分大小写，重复字段�
 | --- | --- | --- |
 | GET | `/mod_mu/nodes/:id/info` | key；返回 sort、server、node_speedlimit、custom_config |
 | GET | `/mod_mu/users` | key、node_id；有效且已分配用户数组 |
-| GET | `/mod_mu/func/detect_rules` | key；当前为空数组 |
+| GET | `/mod_mu/func/detect_rules` | key；按节点下发启用规则，扩展客户端携带 node_id、audit_version=1 |
 | POST | `/mod_mu/users/traffic` | key、node_id；`{"data":[{"user_id":1,"u":100,"d":200}]}` |
 | POST | `/mod_mu/users/aliveip` | key、node_id；`{"data":[{"user_id":1,"ip":"203.0.113.20"}]}` |
-| POST | `/mod_mu/users/detectlog` | key、node_id；兼容确认，当前不存储审计规则命中内容 |
+| POST | `/mod_mu/users/detectlog` | key、node_id；保存规则命中，扩展事件支持去重 |
 
 正常响应 `{ret:1,data:...}`。配置、用户、规则接口带 ETag，If-None-Match 命中返回 304。空用户列表返回 `[]`，避免保留已撤销用户。
 
@@ -150,3 +150,5 @@ revision=0 表示首次等待签发。未绑定时不输出此扩展；证书版
 独立接口使用 `Authorization: Bearer <该节点 ApiKey>`，不接收 query 密钥或任意证书 ID；同时检查节点来源白名单及启用状态。生产必须 HTTPS，只有 loopback HTTP 开发访问或明确受信 HTTPS 终止代理可例外。响应 `Cache-Control: no-store`，证书私钥仅在这一受限下载接口返回。指纹是叶子证书 DER 的 SHA-256 小写十六进制；not_after 为 RFC3339 UTC。
 
 applied 必须匹配该证书的真实历史版本与指纹，实际应用版本不能倒退；waiting / failed 不清除已成功版本。绑定变更后旧证书 ACK 无法更改新绑定。XrayR 安装完成才上报 applied，上传成功或下载成功本身均不代表应用成功。
+
+访问规则管理、测试、命中查询与清理，以及扩展事件字段见[访问审计](detection.md)。流量限制仍为最多 5000 行、每方向累计 1 TiB；当前 XrayR 每批最多 500 行并按字节上限拆分，逐批确认。流量重试的 legacy 幂等限制未改变。

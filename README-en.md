@@ -6,6 +6,8 @@ An SSPanel node backend powered by Xray-core. Configure the panel URL, API key a
 
 The backend follows the official SSPanel master WebAPI and also works with [Panel Admin](https://github.com/Albert-Zhan/xrayR/tree/dev/panel-admin), the independent administration app in this repository.
 
+Panel Admin can distribute destination rules for exact/suffix domains, IPs, CIDRs and regular expressions, with block or log-only actions and aggregated match reports. Empty or invalid rules are rejected. Traffic is acknowledged in bounded chunks; legacy traffic retries are not idempotent. See the [destination audit guide (Chinese)](panel-admin/docs/detection.md) for setup and limitations.
+
 ## Protocols
 
 | Protocol | Transport and security |

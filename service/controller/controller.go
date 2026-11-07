@@ -8,18 +8,16 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/protobuf/proto"
-
+	"github.com/XrayR-project/XrayR/api"
+	"github.com/XrayR-project/XrayR/app/mydispatcher"
+	"github.com/XrayR-project/XrayR/common/mylego"
 	log "github.com/sirupsen/logrus"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/inbound"
 	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/features/policy"
 	"github.com/xtls/xray-core/features/stats"
-
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/app/mydispatcher"
-	"github.com/XrayR-project/XrayR/common/mylego"
+	"google.golang.org/protobuf/proto"
 )
 
 type LimitInfo struct {
@@ -361,19 +359,30 @@ func (c *Controller) userInfoMonitor() error {
 		err = c.apiClient.ReportNodeOnlineUsers(online)
 	}
 	errs = append(errs, err)
-	detected, err := c.GetDetectResult(c.Tag)
+	err = nil
+	if len(c.pendingDetect) < 4096 {
+		var detected *[]api.DetectResult
+		detected, err = c.GetDetectResult(c.Tag)
+		if err == nil {
+			for _, result := range *detected {
+				c.pendingDetect[result] = true
+			}
+		}
+	}
 	if err == nil {
-		for _, result := range *detected {
-			c.pendingDetect[result] = true
-		}
-		results := make([]api.DetectResult, 0, len(c.pendingDetect))
-		for result := range c.pendingDetect {
-			results = append(results, result)
-		}
-		if len(results) > 0 {
-			err = c.apiClient.ReportIllegal(&results)
-			if err == nil {
-				clear(c.pendingDetect)
+		for len(c.pendingDetect) > 0 {
+			results := make([]api.DetectResult, 0, 200)
+			for result := range c.pendingDetect {
+				results = append(results, result)
+				if len(results) == 200 {
+					break
+				}
+			}
+			if err = c.apiClient.ReportIllegal(&results); err != nil {
+				break
+			}
+			for _, result := range results {
+				delete(c.pendingDetect, result)
 			}
 		}
 	}

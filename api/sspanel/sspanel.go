@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-resty/resty/v2"
-
 	"github.com/XrayR-project/XrayR/api"
+	"github.com/XrayR-project/XrayR/common/audit"
+	"github.com/go-resty/resty/v2"
 )
 
 // APIClient create a api client to the panel.
@@ -237,11 +237,13 @@ func (c *APIClient) GetNodeRule() (result *[]api.DetectRule, err error) {
 	if c.initErr != nil {
 		return nil, c.initErr
 	}
-	ruleList := c.LocalRuleList
+	ruleList := append([]api.DetectRule{}, c.LocalRuleList...)
 	path := "/mod_mu/func/detect_rules"
 	res, err := c.client.R().
 		SetResult(&Response{}).
 		SetHeader("If-None-Match", c.eTags["rules"]).
+		SetQueryParam("node_id", strconv.Itoa(c.NodeID)).
+		SetQueryParam("audit_version", "1").
 		ForceContentType("application/json").
 		Get(path)
 
@@ -270,7 +272,27 @@ func (c *APIClient) GetNodeRule() (result *[]api.DetectRule, err error) {
 		return nil, fmt.Errorf("decode %s: %w", reflect.TypeOf(ruleListResponse), err)
 	}
 
+	if len(*ruleListResponse)+len(ruleList) > audit.MaxRules {
+		return nil, fmt.Errorf("too many audit rules")
+	}
 	for _, r := range *ruleListResponse {
+		if r.ID < 0 {
+			return nil, fmt.Errorf("invalid panel rule ID")
+		}
+		if r.MatchType != "" {
+			matcher, e := audit.Compile(r.MatchType, r.Value, r.Action)
+			if e != nil {
+				return nil, fmt.Errorf("invalid panel rule %d: %w", r.ID, e)
+			}
+			ruleList = append(ruleList, api.DetectRule{ID: r.ID, Matcher: matcher, Action: r.Action})
+			continue
+		}
+		if r.Type != nil && *r.Type != 1 {
+			return nil, fmt.Errorf("panel rule %d uses unsupported payload/hex type", r.ID)
+		}
+		if strings.TrimSpace(r.Content) == "" || len(r.Content) > audit.MaxValue {
+			return nil, fmt.Errorf("invalid empty or oversized panel rule %d", r.ID)
+		}
 		pattern, err := regexp.Compile(r.Content)
 		if err != nil {
 			return nil, fmt.Errorf("invalid panel rule: %w", err)
@@ -290,8 +312,9 @@ func (c *APIClient) ReportIllegal(detectResultList *[]api.DetectResult) (err err
 	data := make([]IllegalItem, len(*detectResultList))
 	for i, r := range *detectResultList {
 		data[i] = IllegalItem{
-			ID:  r.RuleID,
-			UID: r.UID,
+			ID:      r.RuleID,
+			UID:     r.UID,
+			EventID: r.EventID, Destination: r.Destination, Action: r.Action, Count: r.Count, FirstSeen: r.FirstSeen, LastSeen: r.LastSeen,
 		}
 	}
 	postData := &PostData{Data: data}

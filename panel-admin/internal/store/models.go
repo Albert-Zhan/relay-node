@@ -80,3 +80,31 @@ type SchemaMigration struct {
 	Checksum  string
 	AppliedAt time.Time
 }
+
+// Detection logs describe destination rule matches, separate from admin Audits.
+type DetectionRule struct {
+	ID        uint64     `json:"id"`
+	Name      string     `json:"name"`
+	MatchType string     `json:"match_type"`
+	Value     string     `json:"value"`
+	Action    string     `json:"action"`
+	Enabled   bool       `json:"enabled"`
+	NodeID    uint64     `json:"node_id"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	DeletedAt *time.Time `json:"-"`
+}
+type DetectionLog struct {
+	ID          uint64    `json:"id"`
+	NodeID      uint64    `json:"node_id"`
+	UserID      uint64    `json:"user_id"`
+	RuleID      uint64    `json:"rule_id"`
+	EventID     string    `json:"event_id"`
+	RuleName    string    `json:"rule_name"`
+	Destination string    `json:"destination"`
+	Action      string    `json:"action"`
+	Count       int64     `json:"count"`
+	FirstSeen   time.Time `json:"first_seen"`
+	LastSeen    time.Time `json:"last_seen"`
+	CreatedAt   time.Time `json:"created_at"`
+}

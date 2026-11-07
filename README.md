@@ -6,6 +6,8 @@
 
 对接 SSPanel 官方 master WebAPI，也可使用仓库内独立开发的 [Panel Admin](https://github.com/Albert-Zhan/xrayR/tree/dev/panel-admin)。
 
+访问规则支持 panel-admin 下发的域名、IP/CIDR、正则与拦截/仅记录动作，并上报聚合命中日志。配置与边界见[访问审计](panel-admin/docs/detection.md)。
+
 ## 协议支持
 
 | 协议 | 传输与安全 |

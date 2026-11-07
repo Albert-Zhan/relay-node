@@ -1,3 +1,4 @@
+import { Detection } from "./Detection";
 import { Certificates, type Certificate } from "./Certificates";
 import { Field } from "./FormField";
 import { NodeProtocolFields } from "./NodeProtocolFields";
@@ -36,6 +37,7 @@ const routes = [
   ["certificates", "证书管理", "shield"],
   ["users", "用户管理", "users"],
   ["online", "在线 IP", "globe"],
+  ["detection", "访问审计", "shield"],
   ["audits", "操作日志", "history"],
   ["settings", "设置", "settings"],
 ] as const;
@@ -592,6 +594,7 @@ export default function App() {
                       certificates: "集中签发、续期和分发节点 TLS 证书。",
                       users: "分配节点访问权限，设置配额、有效期与限制。",
                       online: "查看节点最近上报的用户来源 IP。",
+                      detection: "管理目标访问规则，查看节点上报的命中记录。",
                       audits: "追踪管理员的配置变更与关键操作。",
                       settings: "管理登录凭据与部署信息。",
                     } as Record<string, string>
@@ -650,6 +653,7 @@ export default function App() {
           {route === "online" && (
             <OnlinePage revision={revision} nodes={nodeOptions} />
           )}
+          {route === "detection" && <Detection revision={revision} nodes={nodeOptions} />}
           {route === "audits" && <Audits revision={revision} />}
           {route === "settings" && (
             <SettingsPage
@@ -1931,6 +1935,9 @@ function OnlinePage({ revision, nodes }: { revision: number; nodes: Node[] }) {
   );
 }
 const actionLabels: Record<string, string> = {
+  "detection.save": "保存访问规则",
+  "detection.delete": "删除访问规则",
+  "detection.cleanup": "清理命中日志",
   "admin.login": "管理员登录",
   "admin.password": "修改管理员密码",
   "node.create": "创建节点",

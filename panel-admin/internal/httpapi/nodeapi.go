@@ -3,7 +3,6 @@ package httpapi
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"net/netip"
@@ -23,25 +22,10 @@ func (s *Server) registerNodeAPI() {
 	nodes := s.Router.Group("/mod_mu", s.nodeAuth)
 	nodes.GET("/nodes/:id/info", s.nodeInfo)
 	nodes.GET("/users", s.nodeUsers)
-	nodes.GET("/func/detect_rules", func(c *gin.Context) { etag(c, []any{}) })
+	nodes.GET("/func/detect_rules", s.nodeDetectionRules)
 	nodes.POST("/users/traffic", s.nodeTraffic)
 	nodes.POST("/users/aliveip", s.nodeOnline)
-	nodes.POST("/users/detectlog", func(c *gin.Context) {
-		if !s.matchNode(c) {
-			return
-		}
-		var body struct {
-			Data []jsontext.Value `json:"data"`
-		}
-		if !bind(c, &body) {
-			return
-		}
-		if len(body.Data) > 5000 {
-			nodeError(c, 400, "Invalid data.")
-			return
-		}
-		nodeOK(c, nil)
-	})
+	nodes.POST("/users/detectlog", s.nodeDetectionLogs)
 }
 func nodeOK(c *gin.Context, data any) { writeJSON(c, 200, gin.H{"ret": 1, "data": data}) }
 func nodeError(c *gin.Context, status int, message string) {

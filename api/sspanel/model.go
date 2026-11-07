@@ -90,13 +90,23 @@ type UserTraffic struct {
 }
 
 type RuleItem struct {
-	ID      int    `json:"id"`
-	Content string `json:"regex"`
+	ID        int    `json:"id"`
+	Content   string `json:"regex"`
+	Type      *int   `json:"type"`
+	MatchType string `json:"match_type"`
+	Value     string `json:"value"`
+	Action    string `json:"action"`
 }
 
 type IllegalItem struct {
-	ID  int `json:"list_id"`
-	UID int `json:"user_id"`
+	ID          int    `json:"list_id"`
+	UID         int    `json:"user_id"`
+	EventID     string `json:"event_id,omitempty"`
+	Destination string `json:"destination,omitempty"`
+	Action      string `json:"action,omitempty"`
+	Count       int64  `json:"count,omitempty"`
+	FirstSeen   int64  `json:"first_seen,omitempty"`
+	LastSeen    int64  `json:"last_seen,omitempty"`
 }
 
 type REALITYConfig struct {

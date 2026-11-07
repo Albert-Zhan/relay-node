@@ -323,3 +323,51 @@ test("certificate upload and TLS node binding", async ({ page }) => {
   await page.getByRole("link", { name: "证书管理", exact: true }).click();
   await expect(certRow).toContainText("0 / 1 已应用");
 });
+
+test("administrator tests and manages destination rules", async ({ page }) => {
+  await page.goto("/");
+  await page
+    .getByLabel("用户名", { exact: true })
+    .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
+  await page
+    .getByLabel("密码", { exact: true })
+    .fill(process.env.PANEL_TEST_ADMIN_PASSWORD || "browser-test-password");
+  await page.getByRole("button", { name: "登录管理后台" }).click();
+  await page.getByRole("link", { name: "访问审计", exact: true }).click();
+  await page.getByRole("button", { name: "新建规则", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("规则名称", { exact: true }).fill("E2E Audit Rule");
+  await dialog.getByLabel("匹配内容", { exact: true }).fill("example.com");
+  await dialog.getByLabel("命中动作").selectOption("log");
+  await dialog
+    .getByLabel("测试目标", { exact: true })
+    .fill("tcp:sub.example.com:443");
+  await dialog.getByRole("button", { name: "测试匹配" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("匹配成功");
+  await dialog.getByRole("button", { name: "保存规则" }).click();
+  await expect(dialog).not.toBeVisible();
+  const row = page.getByRole("row").filter({ hasText: "E2E Audit Rule" });
+  await expect(row).toContainText("仅记录");
+  await page.screenshot({
+    path: "test-results/destination-rules.png",
+    fullPage: true,
+  });
+  await row.getByRole("button", { name: "已启用", exact: true }).click();
+  await expect(row.getByRole("button", { name: "已停用" })).toBeVisible();
+  await row.getByRole("button", { name: "编辑", exact: true }).click();
+  await dialog.getByLabel("匹配方式").selectOption("regex");
+  await dialog.getByLabel("匹配内容", { exact: true }).fill("[");
+  await dialog.getByRole("button", { name: "保存规则" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await row.getByRole("button", { name: "删除", exact: true }).click();
+  await page.getByRole("button", { name: "确认删除规则" }).click();
+  await expect(row).not.toBeVisible();
+  await page.getByRole("button", { name: "命中日志", exact: true }).click();
+  await expect(page.getByLabel("筛选命中节点")).toBeVisible();
+  await expect(page.getByLabel("日志保留天数")).toHaveValue("30");
+  await page.screenshot({
+    path: "test-results/destination-logs.png",
+    fullPage: true,
+  });
+});

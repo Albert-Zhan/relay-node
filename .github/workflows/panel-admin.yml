@@ -5,6 +5,9 @@ on:
     paths:
       - 'panel-admin/**'
       - 'api/**'
+      - 'common/audit/**'
+      - 'common/rule/**'
+      - 'app/mydispatcher/**'
       - 'panel/**'
       - 'service/controller/**'
       - 'go.mod'
@@ -15,6 +18,9 @@ on:
     paths:
       - 'panel-admin/**'
       - 'api/**'
+      - 'common/audit/**'
+      - 'common/rule/**'
+      - 'app/mydispatcher/**'
       - 'panel/**'
       - 'service/controller/**'
       - 'go.mod'

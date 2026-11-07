@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json/jsontext"
 	"regexp"
+
+	"github.com/XrayR-project/XrayR/common/audit"
 )
 
 const (
@@ -79,11 +81,19 @@ type ClientInfo struct {
 type DetectRule struct {
 	ID      int
 	Pattern *regexp.Regexp
+	Matcher *audit.Matcher
+	Action  string
 }
 
 type DetectResult struct {
-	UID    int
-	RuleID int
+	UID         int
+	RuleID      int
+	EventID     string
+	Destination string
+	Action      string
+	Count       int64
+	FirstSeen   int64
+	LastSeen    int64
 }
 
 type REALITYConfig struct {

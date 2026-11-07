@@ -6,6 +6,8 @@ import (
 	"os"
 	"regexp"
 	"strings"
+
+	"github.com/XrayR-project/XrayR/common/audit"
 )
 
 // ReadLocalRules validates the entire file before returning any rules.
@@ -27,6 +29,9 @@ func ReadLocalRules(path string) ([]DetectRule, error) {
 		text := strings.TrimSpace(scanner.Text())
 		if text == "" || strings.HasPrefix(text, "#") {
 			continue
+		}
+		if len(text) > audit.MaxValue || len(rules) >= audit.MaxRules {
+			return nil, fmt.Errorf("rule file exceeds limits at line %d", line)
 		}
 		pattern, err := regexp.Compile(text)
 		if err != nil {

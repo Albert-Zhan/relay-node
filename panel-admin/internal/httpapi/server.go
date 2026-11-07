@@ -109,6 +109,13 @@ func New(cfg config.Config, s *store.Store, r *redis.Client) (*Server, error) {
 	admin.GET("/users/:id/connections", app.userConnections)
 	admin.GET("/online", app.online)
 	admin.GET("/audits", app.audits)
+	admin.GET("/detection/rules", app.listDetectionRules)
+	admin.POST("/detection/rules", app.saveDetectionRule)
+	admin.PUT("/detection/rules/:id", app.saveDetectionRule)
+	admin.DELETE("/detection/rules/:id", app.deleteDetectionRule)
+	admin.POST("/detection/test", app.testDetectionRule)
+	admin.GET("/detection/logs", app.listDetectionLogs)
+	admin.POST("/detection/logs/cleanup", app.cleanupDetectionLogs)
 	app.registerNodeAPI()
 	router.NoRoute(app.static)
 	return app, nil

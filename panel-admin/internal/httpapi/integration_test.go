@@ -154,6 +154,52 @@ func TestIntegration(t *testing.T) {
 	v = check(request("POST", "/api/admin/users", userBody, nil), 200)
 	uid := uint64(v["id"].(float64))
 	up := fmt.Sprintf("/api/admin/users/%d", uid)
+
+	// Audit rule CRUD, per-node delivery, ETag, validation and retry deduplication.
+	ruleBody := map[string]any{"name": "Block test", "match_type": "domain_suffix", "value": "example.org", "action": "block", "enabled": true, "node_id": nid}
+	ruleDetail := check(request("POST", "/api/admin/detection/rules", ruleBody, nil), 200)
+	rid := uint64(ruleDetail["id"].(float64))
+	rp := fmt.Sprintf("/api/admin/detection/rules/%d", rid)
+	check(request("POST", "/api/admin/detection/rules", map[string]any{"name": "Bad", "match_type": "regex", "value": "", "action": "block", "enabled": true}, nil), 400)
+	feed := nodePath("func/detect_rules") + "&audit_version=1"
+	feedOut := request("GET", feed, nil, nil)
+	check(feedOut, 200)
+	if !strings.Contains(feedOut.Body.String(), "example.org") {
+		t.Fatal("rule not delivered")
+	}
+	check(request("GET", feed, nil, map[string]string{"If-None-Match": feedOut.Header().Get("ETag")}), 304)
+	legacy := check(request("GET", nodePath("func/detect_rules"), nil, nil), 200)
+	if len(legacy["data"].([]any)) != 0 {
+		t.Fatal("structured rule leaked to legacy client")
+	}
+	wrongNode := strings.Replace(feed, fmt.Sprintf("node_id=%d", nid), fmt.Sprintf("node_id=%d", nid+1), 1)
+	check(request("GET", wrongNode, nil, nil), 403)
+	check(request("POST", "/api/admin/detection/test", map[string]any{"match_type": "domain_suffix", "value": "example.org", "action": "block", "destination": "tcp:sub.example.org:443"}, nil), 200)
+	hit := map[string]any{"list_id": rid, "user_id": uid, "event_id": "12345678-1234-4321-8123-123456789abc", "destination": "tcp:sub.example.org:443", "action": "block", "count": 3, "first_seen": time.Now().Unix(), "last_seen": time.Now().Unix()}
+	report := map[string]any{"data": []any{hit}}
+	check(request("POST", nodePath("users/detectlog"), report, nil), 200)
+	check(request("POST", nodePath("users/detectlog"), report, nil), 200)
+	logsPath := fmt.Sprintf("/api/admin/detection/logs?node_id=%d&user_id=%d", nid, uid)
+	logsView := check(request("GET", logsPath, nil, nil), 200)
+	if logsView["total"] != float64(1) || logsView["items"].([]any)[0].(map[string]any)["count"] != float64(3) {
+		t.Fatal("hit retry counted twice", logsView)
+	}
+	ruleBody["enabled"] = false
+	check(request("PUT", rp, ruleBody, nil), 200)
+	nextFeed := request("GET", feed, nil, map[string]string{"If-None-Match": feedOut.Header().Get("ETag")})
+	v = check(nextFeed, 200)
+	if len(v["data"].([]any)) != 0 {
+		t.Fatal("disabled rule retained")
+	}
+	// Soft deletion keeps late reports and historic rule names valid.
+	check(request("DELETE", rp, nil, nil), 200)
+	hit["event_id"] = "22345678-1234-4321-8123-123456789abc"
+	check(request("POST", nodePath("users/detectlog"), report, nil), 200)
+	db.DB.Model(&store.DetectionLog{}).Where("node_id = ?", nid).Update("created_at", time.Now().AddDate(0, 0, -40))
+	cleaned := check(request("POST", "/api/admin/detection/logs/cleanup", map[string]any{"days": 30}, nil), 200)
+	if cleaned["deleted"] != float64(2) {
+		t.Fatal("cleanup did not remove old rows", cleaned)
+	}
 	getUsers := func() *httptest.ResponseRecorder { return request("GET", nodePath("users"), nil, nil) }
 	users := getUsers()
 	v = check(users, 200)
