@@ -30,6 +30,10 @@ type nodeInput struct {
 	Settings      protocol.Settings `json:"settings"`
 }
 type nodeView struct {
+	Runtime               *store.NodeRuntime `json:"runtime"`
+	DesiredConfigRevision string             `json:"desired_config_revision"`
+	DesiredRulesRevision  string             `json:"desired_rules_revision"`
+	RuntimeFresh          bool               `json:"runtime_fresh"`
 	store.Node
 	Settings    protocol.Settings `json:"settings"`
 	TrafficRate float64           `json:"traffic_rate"`
@@ -65,6 +69,22 @@ func (s *Server) nodeView(node store.Node) (nodeView, error) {
 	if err = json.Unmarshal([]byte(node.AllowedIPs), &view.Allowed); err != nil {
 		return view, err
 	}
+	var runtime store.NodeRuntime
+	if err = s.Store.DB.First(&runtime, "node_id = ?", node.ID).Error; err == nil {
+		view.Runtime = &runtime
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return view, err
+	}
+	_, view.DesiredConfigRevision, err = s.nodeRuntimeData(node, view)
+	if err != nil {
+		return view, err
+	}
+	view.DesiredRulesRevision, err = s.currentRulesRevision(node.ID)
+	if err != nil {
+		return view, err
+	}
+	view.RuntimeFresh = runtimeFresh(view.Runtime)
+	view.Online = node.Enabled && view.RuntimeFresh && runtime.ListenerReady && (runtime.State == "running" || runtime.State == "degraded")
 	return view, nil
 }
 
@@ -354,7 +374,7 @@ func (s *Server) rotateUserCredentials(c *gin.Context) {
 func (s *Server) dashboard(c *gin.Context) {
 	db := s.Store.DB.WithContext(c.Request.Context())
 	var nodes, onlineNodes, users, enabledUsers int64
-	queries := []*gorm.DB{db.Model(&store.Node{}).Where("deleted_at IS NULL").Count(&nodes), db.Model(&store.Node{}).Where("deleted_at IS NULL AND enabled = ? AND last_seen_at > ?", true, time.Now().UTC().Add(-10*time.Minute)).Count(&onlineNodes), db.Model(&store.User{}).Where("deleted_at IS NULL").Count(&users), db.Model(&store.User{}).Where("deleted_at IS NULL AND enabled = ? AND (expires_at IS NULL OR expires_at > ?) AND (quota = 0 OR upload + download < quota)", true, time.Now().UTC()).Count(&enabledUsers)}
+	queries := []*gorm.DB{db.Model(&store.Node{}).Where("deleted_at IS NULL").Count(&nodes), db.Model(&store.Node{}).Joins("JOIN node_runtimes r ON r.node_id = nodes.id").Where("nodes.deleted_at IS NULL AND nodes.enabled = ? AND r.listener_ready = ? AND r.state IN ? AND r.last_seen_at > DATE_SUB(UTC_TIMESTAMP(6), INTERVAL GREATEST(180,r.report_interval*3) SECOND)", true, true, []string{"running", "degraded"}).Count(&onlineNodes), db.Model(&store.User{}).Where("deleted_at IS NULL").Count(&users), db.Model(&store.User{}).Where("deleted_at IS NULL AND enabled = ? AND (expires_at IS NULL OR expires_at > ?) AND (quota = 0 OR upload + download < quota)", true, time.Now().UTC()).Count(&enabledUsers)}
 	for _, q := range queries {
 		if q.Error != nil {
 			fail(c, q.Error)

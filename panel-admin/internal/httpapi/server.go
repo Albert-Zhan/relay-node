@@ -116,6 +116,8 @@ func New(cfg config.Config, s *store.Store, r *redis.Client) (*Server, error) {
 	admin.POST("/detection/test", app.testDetectionRule)
 	admin.GET("/detection/logs", app.listDetectionLogs)
 	admin.POST("/detection/logs/cleanup", app.cleanupDetectionLogs)
+	managed.POST("/traffic", app.managedTraffic)
+	managed.POST("/status", app.managedRuntime)
 	app.registerNodeAPI()
 	router.NoRoute(app.static)
 	return app, nil

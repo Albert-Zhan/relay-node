@@ -2,6 +2,7 @@ package panel
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 
@@ -52,6 +53,13 @@ func (f *FileConfig) RuntimeConfig(directory string) (*Config, error) {
 		nodes = []Connection{f.Connection}
 	}
 	c := &Config{CoreConfig: f.CoreConfig}
+	if c.StateDir == "" {
+		c.StateDir = os.Getenv("XRAYR_STATE_DIR")
+		if c.StateDir == "" {
+			c.StateDir = "data"
+		}
+	}
+	c.StateDir = resolve(c.StateDir)
 	c.DnsConfigPath, c.RouteConfigPath = resolve(c.DnsConfigPath), resolve(c.RouteConfigPath)
 	c.InboundConfigPath, c.OutboundConfigPath = resolve(c.InboundConfigPath), resolve(c.OutboundConfigPath)
 	if c.LogConfig != nil {

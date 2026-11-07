@@ -65,7 +65,18 @@ export type Settings = {
     fingerprint: string;
   };
 };
+export type NodeRuntime = {
+ state: string; listener_ready: boolean; last_seen_at: string;
+ applied_config_revision: string; applied_rules_revision: string; rules_disabled: boolean;
+ xrayr_version: string; core_version: string; pending_batches: number; pending_bytes: number;
+ unsaved_bytes: number; storage_bytes: number; oldest_pending_at: string | null;
+ last_error: string; traffic_error: string; storage_error: string;
+};
 export type Node = {
+ runtime: NodeRuntime | null;
+ runtime_fresh: boolean;
+ desired_config_revision: string;
+ desired_rules_revision: string;
   certificate_id: number;
   certificate_status: {status:string;applied_revision:number;certificate_id:number} | null;
   id: number;

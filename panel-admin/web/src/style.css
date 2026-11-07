@@ -1546,3 +1546,7 @@ dialog::backdrop {
 
 .detection-tools { flex-wrap: wrap; gap: 12px; }
 .detection-tools input { max-width: 260px; }
+
+.node-runtime { margin-top: 8px; font-size: 12px; max-width: 300px; }
+.node-runtime summary { cursor: pointer; }
+.node-runtime p { margin: 8px 0; line-height: 1.6; }

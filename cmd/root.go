@@ -12,14 +12,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/XrayR-project/XrayR/api"
+	"github.com/XrayR-project/XrayR/panel"
 	"github.com/fsnotify/fsnotify"
 	"github.com/go-viper/mapstructure/v2"
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"go.yaml.in/yaml/v3"
-
-	"github.com/XrayR-project/XrayR/panel"
 )
 
 var (
@@ -168,4 +168,4 @@ func run() (err error) {
 	}
 }
 
-func Execute() error { return rootCmd.Execute() }
+func Execute() error { api.RuntimeVersion = version; return rootCmd.Execute() }

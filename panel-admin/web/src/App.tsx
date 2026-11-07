@@ -1,3 +1,4 @@
+import { NodeRuntime } from "./NodeRuntime";
 import { Detection } from "./Detection";
 import { Certificates, type Certificate } from "./Certificates";
 import { Field } from "./FormField";
@@ -970,7 +971,7 @@ function Overview({ revision }: { revision: number }) {
           <p>
             节点成功拉取用户后更新心跳。
             <br />
-            超过 10 分钟未同步将显示离线。
+            运行状态过期后不再计入可用节点；查看节点详情可区分接口访问与监听状态。
           </p>
           <a className="button primary" href="#/nodes">
             前往节点管理
@@ -1070,7 +1071,7 @@ function Nodes({
                 <th>协议 / 传输</th>
                 <th>状态</th>
                 <th>流量 / 配额</th>
-                <th>最近同步</th>
+                <th>最近接口访问</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -1111,13 +1112,7 @@ function Nodes({
                       <i />
                       {node.enabled ? "已启用" : "已停用"}
                     </button>
-                    <small className="undertext">
-                      {node.online
-                        ? "● 在线"
-                        : node.last_seen_at
-                          ? "○ 离线"
-                          : "○ 未接入"}
-                    </small>
+                    <NodeRuntime node={node} />
                   </td>
                   <td>
                     <strong className="table-number">

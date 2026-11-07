@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"encoding/json/v2"
 	"fmt"
@@ -90,6 +91,9 @@ func TestIntegration(t *testing.T) {
 		}
 		req := httptest.NewRequest(method, path, &buf)
 		req.RemoteAddr = "192.0.2.10:1234"
+		if strings.HasPrefix(path, "/api/node/") {
+			req.TLS = &tls.ConnectionState{}
+		}
 		req.Header.Set("Content-Type", "application/json")
 		if cookie != nil {
 			req.AddCookie(cookie)
@@ -199,6 +203,83 @@ func TestIntegration(t *testing.T) {
 	cleaned := check(request("POST", "/api/admin/detection/logs/cleanup", map[string]any{"days": 30}, nil), 200)
 	if cleaned["deleted"] != float64(2) {
 		t.Fatal("cleanup did not remove old rows", cleaned)
+	}
+
+	// New traffic transport: atomic receipt + accounting, hash conflict and concurrent replay.
+	batchID := "32345678-1234-4321-8123-123456789abc"
+	batch := map[string]any{"batch_id": batchID, "data": []store.Traffic{{UserID: uid, Upload: 2}}}
+	auth := map[string]string{"Authorization": "Bearer " + nodeKey}
+	check(request("POST", "/api/node/v1/traffic", batch, nil), 401)
+	check(request("POST", "/api/node/v1/traffic", batch, auth), 200)
+	check(request("POST", "/api/node/v1/traffic", batch, auth), 200)
+	var charged store.User
+	db.DB.First(&charged, uid)
+	if charged.Upload != 3 {
+		t.Fatal("idempotent batch double-billed", charged.Upload)
+	}
+	batch["data"] = []store.Traffic{{UserID: uid, Upload: 3}}
+	check(request("POST", "/api/node/v1/traffic", batch, auth), 409)
+	var concurrent sync.WaitGroup
+	batchErrors := make(chan error, 8)
+	for range 8 {
+		concurrent.Add(1)
+		go func() {
+			defer concurrent.Done()
+			batchErrors <- db.ApplyTrafficBatch(context.Background(), nid, "42345678-1234-4321-8123-123456789abc", []store.Traffic{{UserID: uid, Upload: 1}})
+		}()
+	}
+	concurrent.Wait()
+	close(batchErrors)
+	for e := range batchErrors {
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	db.DB.First(&charged, uid)
+	if charged.Upload != 5 {
+		t.Fatal("concurrent batch double-billed", charged.Upload)
+	}
+	if err := db.ApplyTrafficBatch(context.Background(), nid, "52345678-1234-4321-8123-123456789abc", []store.Traffic{{UserID: uid, Upload: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	db.DB.First(&charged, uid)
+	if charged.Upload != 6 {
+		t.Fatal("billing carry not retained", charged.Upload)
+	}
+	if err := db.ApplyTrafficBatch(context.Background(), nid, "62345678-1234-4321-8123-123456789abc", []store.Traffic{{UserID: uid, Upload: 1}, {UserID: uid + 999, Upload: 1}}); err == nil {
+		t.Fatal("unassigned user accepted")
+	}
+	var receipts int64
+	db.DB.Model(&store.TrafficReceipt{}).Where("node_id = ? AND batch_id = ?", nid, "62345678-1234-4321-8123-123456789abc").Count(&receipts)
+	if receipts != 0 {
+		t.Fatal("failed batch receipt persisted")
+	}
+	// Reset just the fixture accounting, including carry, for existing billing assertions.
+	db.DB.Model(&store.User{}).Where("id = ?", uid).Updates(map[string]any{"upload": 0, "download": 0})
+	db.DB.Model(&store.Node{}).Where("id = ?", nid).Updates(map[string]any{"upload": 0, "download": 0})
+	db.DB.Where("node_id = ?", nid).Delete(&store.TrafficRemainder{})
+	db.DB.Where("node_id = ?", nid).Delete(&store.DailyUsage{})
+	// Runtime ACKs are separate from fetching a node configuration.
+	desired := check(request("GET", np, nil, nil), 200)["node"].(map[string]any)
+	runtimeBody := map[string]any{"observed_at": time.Now().Unix(), "state": "running", "listener_ready": true, "applied_config_revision": desired["desired_config_revision"], "applied_rules_revision": desired["desired_rules_revision"], "xrayr_version": "test", "core_version": "test", "report_interval": 1, "pending_batches": 2, "pending_bytes": 123}
+	check(request("POST", "/api/node/v1/status", runtimeBody, auth), 200)
+	verified := check(request("GET", np, nil, nil), 200)["node"].(map[string]any)
+	if verified["online"] != true || verified["runtime"].(map[string]any)["pending_bytes"] != float64(123) {
+		t.Fatal("runtime not exposed", verified)
+	}
+	oldTime := runtimeBody["observed_at"].(int64)
+	runtimeBody["observed_at"] = oldTime - 1
+	runtimeBody["state"] = "stopped"
+	runtimeBody["listener_ready"] = false
+	check(request("POST", "/api/node/v1/status", runtimeBody, auth), 200)
+	verified = check(request("GET", np, nil, nil), 200)["node"].(map[string]any)
+	if verified["online"] != true {
+		t.Fatal("late old status replaced current observation")
+	}
+	db.DB.Model(&store.NodeRuntime{}).Where("node_id = ?", nid).Update("last_seen_at", time.Now().Add(-time.Hour))
+	verified = check(request("GET", np, nil, nil), 200)["node"].(map[string]any)
+	if verified["online"] != false || verified["runtime_fresh"] != false {
+		t.Fatal("expired runtime treated as online")
 	}
 	getUsers := func() *httptest.ResponseRecorder { return request("GET", nodePath("users"), nil, nil) }
 	users := getUsers()

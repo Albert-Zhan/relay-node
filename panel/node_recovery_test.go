@@ -10,9 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/xtls/xray-core/features/outbound"
-
 	"github.com/XrayR-project/XrayR/app/mydispatcher"
+	"github.com/xtls/xray-core/features/outbound"
 )
 
 type failingRemoval struct {
@@ -176,14 +175,19 @@ func TestNodePortConflictRestoresAndRetries(t *testing.T) {
 	if state.userRequests.Load() < before+2 {
 		t.Fatal("node update was not retried")
 	}
-	conn, err := dialVLESS(t, port, echo.Addr().(*net.TCPAddr).Port)
-	if err != nil {
-		t.Fatalf("old node was not restored: %v", err)
-	}
-	conn.Close()
+	// A fetch counter marks the start of a poll, before listener rollback has
+	// finished. Wait for actual forwarding instead of racing that transition.
+	eventually(t, func() bool {
+		conn, err := dialVLESS(t, port, echo.Addr().(*net.TCPAddr).Port)
+		if err != nil {
+			return false
+		}
+		conn.Close()
+		return true
+	})
 	occupied.Close()
 	waitListening(t, next)
-	conn, err = dialVLESS(t, next, echo.Addr().(*net.TCPAddr).Port)
+	conn, err := dialVLESS(t, next, echo.Addr().(*net.TCPAddr).Port)
 	if err != nil {
 		t.Fatalf("desired node did not recover: %v", err)
 	}

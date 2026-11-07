@@ -4,14 +4,14 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/XrayR-project/XrayR/api"
+	"github.com/XrayR-project/XrayR/api/sspanel"
+	"github.com/XrayR-project/XrayR/common/trafficqueue"
+	"github.com/XrayR-project/XrayR/service/controller"
 	log "github.com/sirupsen/logrus"
 	"github.com/xtls/xray-core/features/dns"
 	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/transport/internet"
-
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/api/sspanel"
-	"github.com/XrayR-project/XrayR/service/controller"
 )
 
 func newClient(node *NodesConfig) api.API {
@@ -81,6 +81,17 @@ func (p *Panel) start() error {
 	if err := p.prepare(nil); err != nil {
 		return err
 	}
+	if p.panelConfig.StateDir != "" {
+		q, err := trafficqueue.Open(p.panelConfig.StateDir, int64(p.panelConfig.TrafficQueueLimitMiB)<<20)
+		if err != nil {
+			p.close()
+			return fmt.Errorf("open traffic queue: %w", err)
+		}
+		p.trafficQueue = q
+		for _, s := range p.Service {
+			s.(*controller.Controller).SetTrafficQueue(q)
+		}
+	}
 	p.activateDialer()
 	if err := p.Server.Start(); err != nil {
 		p.close()
@@ -116,6 +127,10 @@ func (p *Panel) close() error {
 		p.pending[c.Identity()] = append(p.pending[c.Identity()], c.PendingTraffic()...)
 	}
 	p.Service = nil
+	if p.trafficQueue != nil {
+		errs = append(errs, p.trafficQueue.Close())
+		p.trafficQueue = nil
+	}
 	if p.Server != nil {
 		errs = append(errs, p.Server.Close())
 		p.Server = nil
@@ -130,6 +145,9 @@ func (p *Panel) close() error {
 func (p *Panel) Reload(config *Config) error {
 	p.access.Lock()
 	defer p.access.Unlock()
+	if p.Running && config.StateDir != p.panelConfig.StateDir {
+		return fmt.Errorf("changing StateDir requires a restart and explicit queue migration")
+	}
 	candidate := New(config)
 	if err := candidate.Prepare(); err != nil {
 		p.activateDialer()
@@ -169,5 +187,6 @@ func (p *Panel) activateDialer() {
 
 func (p *Panel) adopt(other *Panel) {
 	p.panelConfig, p.Server, p.Service = other.panelConfig, other.Server, other.Service
+	p.trafficQueue = other.trafficQueue
 	p.Running, p.prepared, p.pending = other.Running, other.prepared, other.pending
 }

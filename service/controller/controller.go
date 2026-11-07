@@ -11,6 +11,7 @@ import (
 	"github.com/XrayR-project/XrayR/api"
 	"github.com/XrayR-project/XrayR/app/mydispatcher"
 	"github.com/XrayR-project/XrayR/common/mylego"
+	"github.com/XrayR-project/XrayR/common/trafficqueue"
 	log "github.com/sirupsen/logrus"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/inbound"
@@ -29,6 +30,12 @@ type LimitInfo struct {
 // Controller serializes node updates, reports and certificate renewal in one
 // cancellable worker. mu also protects snapshots taken by reload and shutdown.
 type Controller struct {
+	trafficQueue             *trafficqueue.Queue
+	appliedConfigRevision    string
+	appliedRulesRevision     string
+	syncError                string
+	trafficError             string
+	storageError             string
 	pendingCertificateStatus *api.CertificateStatus
 	waitingCertificate       bool
 	lifecycle                sync.Mutex
@@ -138,6 +145,9 @@ func (c *Controller) Prepare() error {
 	if err := c.validateUsers(users, node); err != nil {
 		return err
 	}
+	if c.prepared && !c.suspended {
+		c.appliedConfigRevision = c.nodeInfo.ConfigRevision
+	}
 	if !c.config.DisableGetRule {
 		rules, err := c.apiClient.GetNodeRule()
 		if err != nil {
@@ -184,6 +194,12 @@ func (c *Controller) Start() error {
 		return err
 	}
 	c.running = true
+	if !c.suspended {
+		c.appliedConfigRevision = c.nodeInfo.ConfigRevision
+	}
+	if revision := c.fetchedRulesRevision(); revision != "" {
+		c.appliedRulesRevision = revision
+	}
 	c.trafficSample = time.Now()
 	c.wg.Add(1)
 	go c.run()
@@ -195,19 +211,35 @@ func (c *Controller) run() {
 	ticker := time.NewTicker(time.Duration(c.config.UpdatePeriodic) * time.Second)
 	defer ticker.Stop()
 	lastCert := time.Now()
+	c.reportRuntime()
 	for {
 		select {
 		case <-c.ctx.Done():
 			return
 		case <-ticker.C:
-			for _, execute := range []func() error{c.nodeInfoMonitor, c.userInfoMonitor} {
+			for i, execute := range []func() error{c.nodeInfoMonitor, c.userInfoMonitor} {
 				if c.ctx.Err() != nil {
 					return
 				}
-				if err := execute(); err != nil {
+				err := execute()
+				c.mu.Lock()
+				if i == 0 {
+					c.syncError = ""
+					if err != nil {
+						c.syncError = "configuration_sync_failed"
+					}
+				} else {
+					c.trafficError = ""
+					if err != nil {
+						c.trafficError = "report_failed"
+					}
+				}
+				c.mu.Unlock()
+				if err != nil {
 					c.logger.WithError(err).Warn("Periodic update failed; will retry")
 				}
 			}
+			c.reportRuntime()
 			if time.Since(lastCert) >= time.Duration(c.config.UpdatePeriodic)*time.Minute {
 				if c.ctx.Err() != nil {
 					return
@@ -243,6 +275,7 @@ func (c *Controller) Close() error {
 	c.collectTraffic()
 	errs = append(errs, c.flushTraffic())
 	errs = append(errs, c.DeleteInboundLimiter(c.Tag))
+	c.reportRuntimeLocked()
 	return errors.Join(errs...)
 }
 
@@ -325,6 +358,9 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 	} else if err := c.syncUsers(users); err != nil {
 		return err
 	}
+	if c.prepared && !c.suspended {
+		c.appliedConfigRevision = c.nodeInfo.ConfigRevision
+	}
 	if !c.config.DisableGetRule {
 		rules, err := c.apiClient.GetNodeRule()
 		if err != nil {
@@ -340,6 +376,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 			return err
 		}
 		c.rules = *rules // An empty list explicitly removes old rules.
+		c.appliedRulesRevision = c.fetchedRulesRevision()
 	}
 	return nil
 }

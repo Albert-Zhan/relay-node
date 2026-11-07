@@ -17,11 +17,11 @@ import (
 func (c *APIClient) certificateRequest(method, path string, body any, out any) error {
 	u, err := url.Parse(c.APIHost)
 	if err != nil || u.Host == "" {
-		return errors.New("invalid managed certificate API host")
+		return errors.New("invalid managed node API host")
 	}
 	ip := net.ParseIP(u.Hostname())
 	if u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || ip != nil && ip.IsLoopback())) {
-		return errors.New("managed certificates require HTTPS (loopback HTTP is only for local development)")
+		return errors.New("managed node APIs require HTTPS (loopback HTTP is only for local development)")
 	}
 	u.Path = path
 	u.RawQuery = ""
@@ -30,7 +30,7 @@ func (c *APIClient) certificateRequest(method, path string, body any, out any) e
 	if body != nil {
 		data, err = json.Marshal(body)
 		if err != nil {
-			return errors.New("invalid certificate status")
+			return errors.New("invalid managed node request")
 		}
 	}
 	ctx := c.certificateContext
@@ -39,7 +39,7 @@ func (c *APIClient) certificateRequest(method, path string, body any, out any) e
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(data))
 	if err != nil {
-		return errors.New("invalid certificate request")
+		return errors.New("invalid managed node request")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Key)
 	req.Header.Set("Content-Type", "application/json")
@@ -50,21 +50,21 @@ func (c *APIClient) certificateRequest(method, path string, body any, out any) e
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return errors.New("managed certificate panel request failed")
+		return errors.New("managed node panel request failed")
 	}
 	defer res.Body.Close()
-	if res.StatusCode == 409 {
+	if res.StatusCode == 409 && method == http.MethodGet && path == "/api/node/v1/certificate" {
 		return &api.CertificatePendingError{}
 	}
 	if res.StatusCode != 200 {
-		return fmt.Errorf("managed certificate API returned HTTP %d", res.StatusCode)
+		return fmt.Errorf("managed node API returned HTTP %d", res.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, (256<<10)+1))
 	if err != nil || len(raw) > 256<<10 {
-		return errors.New("managed certificate response exceeds limit or cannot be read")
+		return errors.New("managed node response exceeds limit or cannot be read")
 	}
 	if json.Unmarshal(raw, out) != nil {
-		return errors.New("invalid managed certificate response")
+		return errors.New("invalid managed node response")
 	}
 	return nil
 }

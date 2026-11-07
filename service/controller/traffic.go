@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/XrayR-project/XrayR/api"
+	"github.com/XrayR-project/XrayR/common/trafficqueue"
 )
 
 // collectTraffic drains counters atomically into an in-memory pending queue.
@@ -57,6 +58,9 @@ func (c *Controller) collectTrafficAt(now time.Time) {
 }
 
 func (c *Controller) flushTraffic() error {
+	if c.trafficQueue != nil {
+		return c.flushDurableTraffic()
+	}
 	if len(c.pending) == 0 {
 		return nil
 	}
@@ -128,7 +132,7 @@ func (c *Controller) AdoptTraffic(batch []api.UserTraffic) {
 }
 
 func (c *Controller) Identity() string {
-	return c.clientInfo.APIHost + "|" + c.clientInfo.NodeType + "|" + fmt.Sprint(c.clientInfo.NodeID)
+	return trafficqueue.Identity(c.clientInfo.APIHost, c.clientInfo.NodeID)
 }
 
 func (c *Controller) updateAutoLimit(user api.UserInfo, up, down int64, elapsed time.Duration, now time.Time) {

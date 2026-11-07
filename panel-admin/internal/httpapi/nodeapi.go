@@ -130,19 +130,10 @@ func (s *Server) nodeInfo(c *gin.Context) {
 		nodeError(c, 503, "Service unavailable.")
 		return
 	}
-	sort, custom := protocol.Runtime(node.Protocol, view.Settings)
-	data := gin.H{"sort": sort, "server": node.Address, "node_speedlimit": node.SpeedLimit, "custom_config": custom, "type": "Panel Admin", "version": "2026.11", "api_version": "sspanel-master-v1"}
-	if view.CertificateID != 0 {
-		var profile store.Certificate
-		if s.Store.DB.WithContext(c.Request.Context()).First(&profile, view.CertificateID).Error != nil {
-			nodeError(c, 503, "Certificate unavailable.")
-			return
-		}
-		host := view.Settings.ServerName
-		if host == "" {
-			host = node.Address
-		}
-		data["extensions"] = gin.H{"xrayr": gin.H{"version": 1, "certificate": gin.H{"source": "panel", "id": profile.ID, "revision": profile.Revision, "server_name": host}}}
+	data, _, err := s.nodeRuntimeData(node, view)
+	if err != nil {
+		nodeError(c, 503, "Node configuration unavailable.")
+		return
 	}
 	etag(c, data)
 }

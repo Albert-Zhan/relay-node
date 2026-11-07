@@ -81,10 +81,10 @@ test("administrator manages node access and user limits", async ({ page }) => {
   await expect(page.getByRole("dialog")).not.toBeVisible();
   await page.getByRole("link", { name: "操作日志" }).click();
   await expect(
-    page.getByRole("cell", { name: "创建用户", exact: true }),
+    page.getByRole("cell", { name: "创建用户", exact: true }).first(),
   ).toBeVisible();
   await expect(
-    page.getByRole("cell", { name: "更新节点", exact: true }),
+    page.getByRole("cell", { name: "更新节点", exact: true }).first(),
   ).toBeVisible();
   await page.getByRole("link", { name: "概览" }).click();
   await expect(
@@ -370,4 +370,86 @@ test("administrator tests and manages destination rules", async ({ page }) => {
     path: "test-results/destination-logs.png",
     fullPage: true,
   });
+});
+
+test("node runtime distinguishes applied configuration and an update failure", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByLabel("用户名", { exact: true })
+    .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
+  await page
+    .getByLabel("密码", { exact: true })
+    .fill(process.env.PANEL_TEST_ADMIN_PASSWORD || "browser-test-password");
+  await page.getByRole("button", { name: "登录管理后台" }).click();
+  await expect(
+    page.getByRole("heading", { name: "概览", exact: true }),
+  ).toBeVisible();
+  const session = await (await page.request.get("/api/admin/session")).json();
+  const headers = { "X-CSRF-Token": session.csrf_token };
+  const created = await page.request.post("/api/admin/nodes", {
+    headers,
+    data: {
+      name: "E2E Runtime",
+      address: "127.0.0.1",
+      protocol: "vmess",
+      enabled: true,
+      traffic_rate: 1,
+      settings: { port: 18444, transport: "tcp", security: "none" },
+    },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { id } = await created.json();
+  try {
+    const detail = await (
+      await page.request.get(`/api/admin/nodes/${id}`)
+    ).json();
+    const status = {
+      observed_at: Math.floor(Date.now() / 1000),
+      state: "running",
+      listener_ready: true,
+      applied_config_revision: detail.node.desired_config_revision,
+      applied_rules_revision: detail.node.desired_rules_revision,
+      xrayr_version: "browser-test",
+      core_version: "test",
+      report_interval: 1,
+      pending_batches: 1,
+      pending_bytes: 42,
+    };
+    const auth = { Authorization: `Bearer ${detail.api_key}` };
+    expect(
+      (
+        await page.request.post("/api/node/v1/status", {
+          headers: auth,
+          data: status,
+        })
+      ).ok(),
+    ).toBeTruthy();
+    await page.getByRole("link", { name: "节点管理", exact: true }).click();
+    const row = page.getByRole("row").filter({ hasText: "E2E Runtime" });
+    await row.getByText("监听已启动", { exact: true }).click();
+    await expect(row).toContainText("节点配置：已应用");
+    await expect(row).toContainText("访问规则：已应用");
+    await expect(row).toContainText("待报流量：42 B / 1 批");
+    const failed = {
+      ...status,
+      observed_at: status.observed_at + 1,
+      state: "degraded",
+      applied_config_revision: "0".repeat(64),
+      last_error: "configuration_sync_failed",
+    };
+    expect(
+      (
+        await page.request.post("/api/node/v1/status", {
+          headers: auth,
+          data: failed,
+        })
+      ).ok(),
+    ).toBeTruthy();
+    await page.getByRole("button", { name: "刷新", exact: true }).click();
+    await expect(row).toContainText("应用失败 / 保留旧配置");
+  } finally {
+    await page.request.delete(`/api/admin/nodes/${id}`, { headers });
+  }
 });

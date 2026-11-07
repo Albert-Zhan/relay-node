@@ -161,12 +161,21 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	if len(response.Extensions) > 0 && string(response.Extensions) != "null" {
 		var extensions struct {
 			XrayR *struct {
-				Version     int                       `json:"version"`
-				Certificate *api.CertificateReference `json:"certificate"`
+				Version        int                       `json:"version"`
+				Certificate    *api.CertificateReference `json:"certificate"`
+				TrafficVersion int                       `json:"traffic_version"`
+				StatusVersion  int                       `json:"status_version"`
+				ConfigRevision string                    `json:"config_revision"`
 			} `json:"xrayr"`
 		}
 		if json.Unmarshal(response.Extensions, &extensions) != nil {
 			return nil, configurationError("invalid node extensions")
+		}
+		if ext := extensions.XrayR; ext != nil {
+			if ext.Version != 1 || ext.TrafficVersion < 0 || ext.TrafficVersion > 1 || ext.StatusVersion < 0 || ext.StatusVersion > 1 {
+				return nil, configurationError("unsupported runtime extension")
+			}
+			node.TrafficVersion, node.StatusVersion, node.ConfigRevision = ext.TrafficVersion, ext.StatusVersion, ext.ConfigRevision
 		}
 		if ext := extensions.XrayR; ext != nil && ext.Certificate != nil {
 			if ext.Version != 1 || ext.Certificate.Source != "panel" || ext.Certificate.ID == 0 || ext.Certificate.ServerName == "" {

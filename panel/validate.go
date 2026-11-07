@@ -12,6 +12,12 @@ func (c *Config) Validate() error {
 	if c == nil {
 		return fmt.Errorf("configuration is nil")
 	}
+	if c.TrafficQueueLimitMiB == 0 {
+		c.TrafficQueueLimitMiB = 256
+	}
+	if c.TrafficQueueLimitMiB < 16 || c.TrafficQueueLimitMiB > 4096 {
+		return fmt.Errorf("TrafficQueueLimitMiB must be 16–4096")
+	}
 	if c.LogConfig == nil {
 		c.LogConfig = getDefaultLogConfig()
 	}
@@ -50,8 +56,8 @@ func (c *Config) Validate() error {
 		if defaults.DisableIVCheck {
 			return fmt.Errorf("node %d: DisableIVCheck is no longer supported by Xray-core", i)
 		}
-		if defaults.UpdatePeriodic <= 0 {
-			return fmt.Errorf("node %d: UpdatePeriodic must be positive", i)
+		if defaults.UpdatePeriodic <= 0 || defaults.UpdatePeriodic > 86400 {
+			return fmt.Errorf("node %d: UpdatePeriodic must be between 1 and 86400 seconds", i)
 		}
 		if cfg.Timeout < 0 {
 			return fmt.Errorf("node %d: request timeout cannot be negative", i)

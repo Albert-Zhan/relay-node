@@ -6,6 +6,11 @@ import (
 	"os"
 	"sync"
 
+	"github.com/XrayR-project/XrayR/api"
+	"github.com/XrayR-project/XrayR/app/mydispatcher"
+	_ "github.com/XrayR-project/XrayR/cmd/distro/all"
+	"github.com/XrayR-project/XrayR/common/trafficqueue"
+	"github.com/XrayR-project/XrayR/service"
 	"github.com/r3labs/diff/v2"
 	"github.com/xtls/xray-core/app/dispatcher"
 	"github.com/xtls/xray-core/app/proxyman"
@@ -13,22 +18,18 @@ import (
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/infra/conf"
-
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/app/mydispatcher"
-	_ "github.com/XrayR-project/XrayR/cmd/distro/all"
-	"github.com/XrayR-project/XrayR/service"
 )
 
 // Panel Structure
 type Panel struct {
-	access      sync.Mutex
-	panelConfig *Config
-	Server      *core.Instance
-	Service     []service.Service
-	Running     bool
-	prepared    bool
-	pending     map[string][]api.UserTraffic
+	trafficQueue *trafficqueue.Queue
+	access       sync.Mutex
+	panelConfig  *Config
+	Server       *core.Instance
+	Service      []service.Service
+	Running      bool
+	prepared     bool
+	pending      map[string][]api.UserTraffic
 }
 
 func New(panelConfig *Config) *Panel {

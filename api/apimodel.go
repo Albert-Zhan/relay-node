@@ -23,6 +23,9 @@ type Config struct {
 }
 
 type NodeInfo struct {
+	TrafficVersion      int
+	StatusVersion       int
+	ConfigRevision      string
 	Certificate         *CertificateReference
 	AcceptProxyProtocol bool
 	DisableUDP          bool
@@ -65,10 +68,10 @@ type OnlineUser struct {
 }
 
 type UserTraffic struct {
-	UID      int
-	Email    string
-	Upload   int64
-	Download int64
+	UID      int    `json:"user_id"`
+	Email    string `json:"-"`
+	Upload   int64  `json:"u"`
+	Download int64  `json:"d"`
 }
 
 type ClientInfo struct {

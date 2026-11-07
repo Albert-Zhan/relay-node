@@ -1,0 +1,89 @@
+import type { Node } from "./api";
+const states: Record<string, string> = {
+  running: "监听已启动",
+  degraded: "服务同步异常",
+  suspended: "已暂停",
+  waiting_certificate: "等待证书",
+  stopped: "已停止",
+};
+function bytes(n: number) {
+  return n >= 1024 ** 3
+    ? `${(n / 1024 ** 3).toFixed(2)} GiB`
+    : n >= 1024 ** 2
+      ? `${(n / 1024 ** 2).toFixed(2)} MiB`
+      : `${n} B`;
+}
+export function NodeRuntime({ node }: { node: Node }) {
+  const r = node.runtime;
+  if (!r)
+    return (
+      <small className="undertext">
+        {node.last_seen_at ? "接口已访问 · 运行状态未上报" : "尚未接入"}
+      </small>
+    );
+  const configOK =
+    !!r.applied_config_revision &&
+    r.applied_config_revision === node.desired_config_revision;
+  const rulesOK =
+    !!r.applied_rules_revision &&
+    r.applied_rules_revision === node.desired_rules_revision;
+  return (
+    <details className="node-runtime">
+      <summary>
+        {node.runtime_fresh ? states[r.state] || "状态未知" : "运行状态已过期"}
+      </summary>
+      <div>
+        <p>
+          {r.listener_ready ? "节点报告监听已绑定" : "节点未报告可用监听"} ·
+          不替代外部连通性探测
+        </p>
+        <p>
+          节点配置：
+          {configOK
+            ? "已应用"
+            : r.last_error
+              ? "应用失败 / 保留旧配置"
+              : "等待应用"}
+        </p>
+        <p>
+          访问规则：
+          {r.rules_disabled
+            ? "同步已禁用"
+            : rulesOK
+              ? "已应用"
+              : r.last_error
+                ? "同步异常"
+                : "等待应用"}
+        </p>
+        <p>
+          XrayR {r.xrayr_version} · Xray {r.core_version}
+        </p>
+        <p>
+          待报流量：{bytes(r.pending_bytes)} / {r.pending_batches} 批
+        </p>
+        {r.oldest_pending_at && (
+          <p>
+            最早积压：
+            {new Date(r.oldest_pending_at).toLocaleString("zh-CN", {
+              hour12: false,
+            })}
+          </p>
+        )}
+        <p>队列正文占用：{bytes(r.storage_bytes)}</p>
+        {r.unsaved_bytes > 0 && (
+          <p className="error-box">尚未落盘：{bytes(r.unsaved_bytes)}</p>
+        )}
+        {r.storage_error && (
+          <p className="error-box">本地队列读写异常，请检查磁盘容量和权限。</p>
+        )}
+        {r.traffic_error && (
+          <p className="error-box">最近上报失败，待报数据将继续重试。</p>
+        )}
+        <p>
+          最近上报：
+          {new Date(r.last_seen_at).toLocaleString("zh-CN", { hour12: false })}
+        </p>
+      </div>
+    </details>
+  );
+}

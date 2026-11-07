@@ -4,10 +4,9 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/XrayR-project/XrayR/api"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/core"
-
-	"github.com/XrayR-project/XrayR/api"
 )
 
 type handlerPlan struct {
@@ -307,20 +306,21 @@ func (c *Controller) protocolUsers(users *[]api.UserInfo, node *api.NodeInfo) ([
 // Snapshot holds already validated state for rollback without requiring a
 // working panel connection after a configuration switch fails.
 type Snapshot struct {
-	client             api.API
-	config             *Config
-	node               *api.NodeInfo
-	users              []api.UserInfo
-	plans              []handlerPlan
-	rules              []api.DetectRule
-	suspended          bool
-	waitingCertificate bool
+	appliedRulesRevision string
+	client               api.API
+	config               *Config
+	node                 *api.NodeInfo
+	users                []api.UserInfo
+	plans                []handlerPlan
+	rules                []api.DetectRule
+	suspended            bool
+	waitingCertificate   bool
 }
 
 func (c *Controller) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return Snapshot{client: c.apiClient, config: c.config,
+	return Snapshot{client: c.apiClient, config: c.config, appliedRulesRevision: c.appliedRulesRevision,
 		node: c.nodeInfo, users: append([]api.UserInfo{}, (*c.userList)...),
 		plans: c.plans, rules: append([]api.DetectRule{}, c.rules...), suspended: c.suspended, waitingCertificate: c.waitingCertificate}
 }
@@ -328,6 +328,7 @@ func (c *Controller) Snapshot() Snapshot {
 func Restore(server *core.Instance, s Snapshot) *Controller {
 	c := New(server, s.client, s.config)
 	c.nodeInfo, c.userList, c.plans, c.rules = s.node, &s.users, s.plans, s.rules
+	c.appliedRulesRevision = s.appliedRulesRevision
 	c.suspended = s.suspended
 	c.waitingCertificate = s.waitingCertificate
 	c.Tag = c.buildNodeTag()

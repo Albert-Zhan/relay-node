@@ -1,0 +1,108 @@
+package controller
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/XrayR-project/XrayR/api"
+	"github.com/XrayR-project/XrayR/common/trafficqueue"
+)
+
+func (c *Controller) SetTrafficQueue(q *trafficqueue.Queue) { c.trafficQueue = q }
+func trafficChunk(rows []api.UserTraffic) ([]api.UserTraffic, error) {
+	result := make([]api.UserTraffic, 0, 500)
+	var up, down int64
+	for _, row := range rows {
+		if row.Upload < 0 || row.Download < 0 {
+			return nil, fmt.Errorf("negative pending traffic")
+		}
+		row.Upload = min(row.Upload, (1<<40)-up)
+		row.Download = min(row.Download, (1<<40)-down)
+		result = append(result, row)
+		up += row.Upload
+		down += row.Download
+		if len(result) == 500 || up == 1<<40 || down == 1<<40 {
+			break
+		}
+	}
+	return result, nil
+}
+func (c *Controller) stagePendingTraffic() error {
+	for len(c.pending) > 0 {
+		rows, err := trafficChunk(c.pendingTraffic())
+		if err != nil {
+			return err
+		}
+		mode := "legacy"
+		if c.nodeInfo != nil && c.nodeInfo.TrafficVersion == 1 {
+			mode = "v1"
+		}
+		if err = c.trafficQueue.Enqueue(c.Identity(), mode, rows); err != nil {
+			return err
+		}
+		for _, row := range rows {
+			rest := c.pending[row.UID]
+			rest.Upload -= row.Upload
+			rest.Download -= row.Download
+			if rest.Upload == 0 && rest.Download == 0 {
+				delete(c.pending, row.UID)
+			} else {
+				c.pending[row.UID] = rest
+			}
+		}
+	}
+	return nil
+}
+func (c *Controller) flushDurableTraffic() error {
+	if c.config.DisableUploadTraffic {
+		if err := c.trafficQueue.Purge(c.Identity()); err != nil {
+			c.storageError = "traffic_queue_write_failed"
+			return err
+		}
+		clear(c.pending)
+		c.storageError = ""
+		return nil
+	}
+	stageErr := c.stagePendingTraffic()
+	c.storageError = ""
+	if stageErr != nil {
+		c.storageError = "traffic_queue_write_failed"
+	}
+	sent := 0
+	for range 20 {
+		batch, err := c.trafficQueue.Peek(c.Identity())
+		if err != nil {
+			c.storageError = "traffic_queue_read_failed"
+			return errors.Join(stageErr, err)
+		}
+		if batch == nil {
+			break
+		}
+		if batch.Mode == "v1" {
+			client, ok := c.apiClient.(api.ManagedTrafficClient)
+			if !ok {
+				return errors.New("managed traffic transport unavailable")
+			}
+			err = client.ReportTrafficBatch(batch.ID, batch.Rows)
+		} else {
+			err = c.apiClient.ReportUserTraffic(&batch.Rows)
+		}
+		if err != nil {
+			return errors.Join(stageErr, err)
+		}
+		if err = c.trafficQueue.Ack(c.Identity(), batch.ID); err != nil {
+			c.storageError = "traffic_queue_ack_failed"
+			return errors.Join(stageErr, err)
+		}
+		sent++
+	}
+	// Acknowledgements may have freed enough capacity to save the previously
+	// unstaged counters, including during a graceful shutdown.
+	if stageErr != nil && sent > 0 {
+		stageErr = c.stagePendingTraffic()
+		if stageErr == nil {
+			c.storageError = ""
+		}
+	}
+	return stageErr
+}
