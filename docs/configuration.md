@@ -141,3 +141,7 @@ Redis 的 `Timeout` 为秒且必须 >0，`Expiry` 至少 3 秒。还可设置 `R
 显式的相对 DNS、路由、自定义出入站、日志、本地规则及文件证书路径都相对于主配置目录，不依赖启动工作目录。默认文件证书也遵循该规则。ACME 存储使用配置目录的 `cert/`。核心 GeoIP / GeoSite 资源也从主配置目录读取；路由引用 `geoip:` / `geosite:` 时，将匹配规则的 `geoip.dat` / `geosite.dat` 放在这里，Docker 部署对应宿主机挂载的配置目录。
 
 主配置保存会触发重载并中断旧连接；外部 JSON 和规则文件不独立监听，修改后需保存主配置或重启。文件证书由证书周期任务检查，配对验证通过后重建节点。详细语义见[使用说明](usage.md)。
+
+## 流量状态目录
+
+`StateDir` 默认使用配置目录的 `data/`（可由 `XRAYR_STATE_DIR` 环境变量提供默认路径）；`TrafficQueueLimitMiB` 默认 256，范围 16–4096。相对目录相对于主配置文件，运行账户需有写权限。`Backend.UpdatePeriodic` 范围为 1–86400 秒。详见[可靠计量、队列与运行状态](reliability.md)。

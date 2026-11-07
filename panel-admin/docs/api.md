@@ -151,4 +151,21 @@ revision=0 表示首次等待签发。未绑定时不输出此扩展；证书版
 
 applied 必须匹配该证书的真实历史版本与指纹，实际应用版本不能倒退；waiting / failed 不清除已成功版本。绑定变更后旧证书 ACK 无法更改新绑定。XrayR 安装完成才上报 applied，上传成功或下载成功本身均不代表应用成功。
 
-访问规则管理、测试、命中查询与清理，以及扩展事件字段见[访问审计](detection.md)。流量限制仍为最多 5000 行、每方向累计 1 TiB；当前 XrayR 每批最多 500 行并按字节上限拆分，逐批确认。流量重试的 legacy 幂等限制未改变。
+访问规则管理、测试、命中查询与清理，以及扩展事件字段见[访问审计](detection.md)。流量限制仍为最多 5000 行、每方向累计 1 TiB；当前 XrayR 每批最多 500 行并按字节上限拆分，逐批确认。旧接口的幂等限制未改变；新版节点优先使用下述可靠计量扩展。
+
+## 可靠计量与运行状态扩展
+
+节点响应 `extensions.xrayr` 新增 `traffic_version: 1`、`status_version: 1` 和 `config_revision`。配置修订值为面板生成的规范配置摘要，不包含运行状态和接口访问时间。应用旧版面板时，后端不猜测这些能力。
+
+以下接口复用证书接口的 HTTPS、Bearer 节点密钥和来源白名单校验；生产不允许明文 HTTP，节点身份从密钥确定：
+
+| 方法 | 路径 | 正文 / 返回 |
+| --- | --- | --- |
+| POST | `/api/node/v1/traffic` | `{batch_id,data:[{user_id,u,d}]}`；返回 `{ok:true,batch_id}` |
+| POST | `/api/node/v1/status` | 运行状态；返回 `{ok:true}` |
+
+新流量接口每批最多 500 行、每方向最多 1 TiB。`batch_id` 为固定的 UUID 字符串，相同节点与 ID 的重复请求仅确认已有结果；改变正文返回 409。入账、计费余数和回执在同一事务中更新。旧 `/mod_mu/users/traffic` 仍无幂等保证，但同样使用累计计费余数。
+
+状态字段为 `observed_at/state/listener_ready/applied_config_revision/applied_rules_revision/rules_disabled/xrayr_version/core_version/report_interval/pending_batches/pending_bytes/unsaved_bytes/oldest_pending_at/storage_bytes/last_error/traffic_error/storage_error`。`observed_at` 为 Unix 秒，`oldest_pending_at` 为可空 RFC3339 时间。错误字段使用受控分类，不接收任意错误正文；`report_interval` 为 1–86400 秒。状态记录的节点 ID 与接收时间由服务器设置，节点传入的身份字段不能改变归属。
+
+管理员节点响应新增 `runtime/runtime_fresh/desired_config_revision/desired_rules_revision`。在线状态依据新鲜的监听上报，接口拉取时间单独保留。计量、备份、容量与故障语义见[可靠性说明](reliability.md)。

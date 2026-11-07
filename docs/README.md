@@ -16,6 +16,7 @@ NodeID: 1
 4. [使用说明](usage.md)：初始化、校验、重载、停止和计量语义。
 5. [旧版迁移](migration.md)：升级前的配置变更与回退准备。
 6. [证书管理](certificates.md)：Panel Admin 托管、自动续期、本地文件兼容与更新语义。
-7. [故障排查](troubleshooting.md)：定位接口、监听、证书与流量问题。
+7. [流量可靠性](reliability.md)：SQLite 队列、幂等计量、容量与运行状态。
+8. [故障排查](troubleshooting.md)：定位接口、监听、证书与流量问题。
 
 仓库和发行包都包含[最小配置](../release/config/config.yml.example)与[可选后端参考](../release/config/config.full.yml.example)。开发者另见[维护指南（在线）](https://github.com/Albert-Zhan/xrayR/blob/dev/CONTRIBUTING.md)、[模拟面板（在线）](https://github.com/Albert-Zhan/xrayR/blob/dev/dev/README.md)和[安全基线](../security/README.md)。

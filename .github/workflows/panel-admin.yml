@@ -5,6 +5,7 @@ on:
     paths:
       - 'panel-admin/**'
       - 'api/**'
+      - 'common/trafficqueue/**'
       - 'common/audit/**'
       - 'common/rule/**'
       - 'app/mydispatcher/**'
@@ -18,6 +19,7 @@ on:
     paths:
       - 'panel-admin/**'
       - 'api/**'
+      - 'common/trafficqueue/**'
       - 'common/audit/**'
       - 'common/rule/**'
       - 'app/mydispatcher/**'

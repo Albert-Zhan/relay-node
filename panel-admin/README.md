@@ -4,7 +4,7 @@
 
 后端使用 Go / Gin / GORM / go-redis v9，Cobra 管理启动命令、Viper 解析启动配置；前端使用 React / TypeScript / Vite。MySQL 保存配置与计量，Redis 保存会话、登录限流和近期在线 IP。应用提供 SSPanel WebAPI 兼容接口，使用独立数据库。
 
-[访问审计](docs/detection.md) · [部署与备份](docs/deployment.md) · [接口规范](docs/api.md) · [开发与测试](CONTRIBUTING.md) · [独立仓库配置](docs/repository.md)
+[可靠计量与状态](docs/reliability.md) · [访问审计](docs/detection.md) · [部署与备份](docs/deployment.md) · [接口规范](docs/api.md) · [开发与测试](CONTRIBUTING.md) · [独立仓库配置](docs/repository.md)
 
 ## 当前功能
 
@@ -12,7 +12,8 @@
 - 节点增删改、启停、限速、流量配额与倍率、独立接入密钥及来源 IP / CIDR 白名单。
 - 用户增删改、节点分配、配额、有效期、限速、来源 IP 数上限、凭据轮换。
 - 复制三字段 XrayR 接入配置，按节点导出用户的 Xray 客户端出站配置。
-- 流量统计、最近七天趋势、近期在线 IP、管理员操作日志。
+- 流量统计、累计倍率余数、幂等批次入账、最近七天趋势、近期在线 IP、管理员操作日志。
+- 节点监听自检、配置/规则应用版本与待报流量状态。
 - 目标域名 / IP / CIDR / 正则访问规则，拦截或仅记录、节点范围、规则测试与命中日志。
 - 普通 TLS 证书上传、DNS 自动签发与续期、节点绑定、版本和应用状态。
 - `/mod_mu` 节点配置、用户、流量与在线 IP 接口，支持 ETag / 304。

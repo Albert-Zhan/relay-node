@@ -28,3 +28,8 @@ certs
 *.out
 release/config/geoip.dat
 release/config/geosite.dat
+
+**/data
+**/*.db
+**/*.db-wal
+**/*.db-shm

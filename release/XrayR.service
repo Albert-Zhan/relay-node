@@ -9,6 +9,9 @@ Type=simple
 User=xrayr
 Group=xrayr
 WorkingDirectory=/etc/XrayR
+StateDirectory=xrayr
+StateDirectoryMode=0700
+Environment=XRAYR_STATE_DIR=/var/lib/xrayr
 ExecStart=/usr/local/bin/XrayR --config /etc/XrayR/config.yml
 Restart=on-failure
 RestartSec=5s

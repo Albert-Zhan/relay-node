@@ -85,7 +85,7 @@ Compose uses Linux host networking and persists configuration and certificates i
 | [Troubleshooting](docs/troubleshooting.md) | Panel API, certificates, listeners and traffic diagnostics |
 | [Migration](docs/migration.md) | Upgrading an older configuration |
 
-Detailed operator guides are currently in Chinese. The panel must be reachable on first startup. Traffic retries are queued in memory; reloads and listener reconstruction interrupt existing connections. See the usage guide for the operational behavior.
+Detailed operator guides are currently in Chinese. The panel must be reachable on first startup. Traffic batches are persisted locally in SQLite. Panel Admin provides idempotent accounting and applied-configuration/runtime reporting; reloads and listener reconstruction interrupt existing connections. See the usage guide for the operational behavior.
 
 ## Development and maintenance
 

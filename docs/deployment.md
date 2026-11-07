@@ -156,4 +156,4 @@ sudo systemctl stop XrayR
 sudo systemctl start XrayR
 ```
 
-备份不包含内存中尚未上报的流量。配置重载会中断连接；正常停止也不保证在面板持续不可用时保存未确认记录。Xray-core 编译在本程序内，升级核心需要升级整个 XrayR 构建产物。
+同时备份停止后的状态目录（默认配置目录的 data/，systemd 示例为 /var/lib/xrayr）；备份不包含尚未采集或尚未落盘的流量。配置重载会中断连接；已落盘批次可在面板恢复后补报，容量不足时未落盘数据仍有风险。Xray-core 编译在本程序内，升级核心需要升级整个 XrayR 构建产物。

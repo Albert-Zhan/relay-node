@@ -29,6 +29,7 @@ done
 if [[ "$ready" != 1 ]]; then echo 'Test panel did not become ready' >&2; exit 1; fi
 npm --prefix web run test:e2e
 if [[ "$#" == 2 ]]; then
+  python3 scripts/reliability-interop.py --panel-url "$PANEL_TEST_BASE_URL" --xrayr "$1" --client "$2"
   python3 scripts/detection-interop.py --panel-url "$PANEL_TEST_BASE_URL" --xrayr "$1" --client "$2"
   python3 scripts/interop.py --panel-url "$PANEL_TEST_BASE_URL" --xrayr "$1" --client "$2"
 fi

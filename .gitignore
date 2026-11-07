@@ -26,3 +26,8 @@ config.yml
 /node/
 /.env
 /.env.*
+
+# Node-local durable traffic state
+**/data/
+*.db-wal
+*.db-shm
