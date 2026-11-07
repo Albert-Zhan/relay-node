@@ -97,10 +97,15 @@ func (c *Controller) addUsers(users []*protocol.User, tag string) error {
 	}
 	var added []string
 	rollback := func(cause error) error {
+		var errs []error
 		for _, email := range added {
-			userManager.RemoveUser(context.Background(), email)
+			errs = append(errs, userManager.RemoveUser(context.Background(), email))
 		}
-		return cause
+		cleanupErr := errors.Join(errs...)
+		if cleanupErr != nil {
+			c.nodeDirty = true
+		}
+		return errors.Join(cause, cleanupErr)
 	}
 	for _, item := range users {
 		if item == nil {

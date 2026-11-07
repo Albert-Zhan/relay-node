@@ -206,7 +206,6 @@ func (c *Controller) syncUsers(users *[]api.UserInfo) error {
 	var removed, installed []api.UserInfo
 	rollback := func(cause error) error {
 		var errs []error
-		errs = append(errs, cause)
 		for _, u := range installed {
 			errs = append(errs, c.removeUsers([]string{c.buildUserTag(&u)}, c.Tag))
 		}
@@ -214,7 +213,13 @@ func (c *Controller) syncUsers(users *[]api.UserInfo) error {
 			one := []api.UserInfo{u}
 			errs = append(errs, c.addNewUser(&one, c.nodeInfo))
 		}
-		return errors.Join(errs...)
+		restoreErr := errors.Join(errs...)
+		if restoreErr != nil {
+			// The cached list no longer describes the core. Repair it before
+			// fetching panel state, including when the panel answers 304.
+			c.nodeDirty = true
+		}
+		return errors.Join(cause, restoreErr)
 	}
 	for _, u := range deleted {
 		if err := c.removeUsers([]string{c.buildUserTag(&u)}, c.Tag); err != nil {
@@ -237,6 +242,8 @@ func (c *Controller) syncUsers(users *[]api.UserInfo) error {
 	}
 	c.dispatcher.Limiter.RemoveUsers(c.Tag, keys)
 	if err := c.UpdateInboundLimiter(c.Tag, &added); err != nil {
+		// Core rollback alone cannot restore removed limiter accounts.
+		c.nodeDirty = true
 		return rollback(err)
 	}
 	for _, u := range added {
