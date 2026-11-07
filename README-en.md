@@ -1,18 +1,29 @@
-# XrayR for SSPanel
+# XrayR
 
-[中文](README.md) · [Documentation](docs/README.md)
+[中文](README.md)
 
-[Panel Admin](https://github.com/Albert-Zhan/xrayR/tree/dev/panel-admin) is an independent Go / React administration app for nodes, users and limits, with a compatible node API. Deployment instructions are in its README.
+An SSPanel node backend powered by Xray-core. Configure the panel URL, API key and node ID; the panel supplies the protocol, listening port, transport, users and limits. XrayR runs the proxy listeners and reports traffic and online IPs.
 
-An SSPanel-only node backend built on Xray-core. The panel supplies the protocol, listening port, transport and users; XrayR enforces limits and reports traffic and online IPs.
+The backend follows the official SSPanel master WebAPI and also works with [Panel Admin](https://github.com/Albert-Zhan/xrayR/tree/dev/panel-admin), the independent administration app in this repository.
 
-This branch follows the official SSPanel `master` WebAPI. Its new configuration format replaces the old multi-panel schema. Read the [migration guide](docs/migration.md) before upgrading.
+## Protocols
 
-Supported node sorts are SS2022 (`1`, AES-128/AES-256), VMess (`11`) and Trojan (`14`). Traditional multi-port Shadowsocks (`0`) and TUIC (`2`) are deferred and produce explicit startup errors. Removed `h2/http` transports produce migration guidance. Panel Admin provides custom VLESS support over TCP/RAW, WebSocket, gRPC, HTTPUpgrade and XHTTP, with TLS / REALITY, Vision and optional VLESS Encryption. These extensions require matching client exports; see [the panel guide](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/README.md).
+| Protocol | Transport and security |
+| --- | --- |
+| SS2022 | AES-128 / AES-256, multi-user TCP / UDP |
+| VMess | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP; optional TLS |
+| Trojan | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP; TLS |
+| VLESS extension | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP; TLS / REALITY, Vision and optional VLESS Encryption |
 
-## Quick start
+REALITY supports TCP/RAW, gRPC and XHTTP. Standard Vision requires TCP/RAW with TLS or REALITY. With VLESS Encryption enabled, Vision also works over the other supported transports. VLESS client exports support XUDP and the Vision UDP443 variant.
 
-Build with the toolchain declared in [go.mod](https://github.com/Albert-Zhan/xrayR/blob/dev/go.mod):
+VLESS/REALITY, XHTTP modes and VLESS Encryption use this project's custom panel extensions. Panel, backend and client settings must match; see [SSPanel integration](docs/sspanel.md). Panel Admin includes the corresponding forms and client exports.
+
+Traditional multi-port Shadowsocks and TUIC are not supported. Removed `h2/http` transports and `security: xtls` produce configuration guidance at startup.
+
+## Build and run
+
+Build with the Go toolchain declared in [go.mod](https://github.com/Albert-Zhan/xrayR/blob/dev/go.mod). Go is not required on the node after building.
 
 ```bash
 git clone --branch dev https://github.com/Albert-Zhan/xrayR.git
@@ -29,19 +40,48 @@ ApiKey: CHANGE_ME
 NodeID: 1
 ```
 
-Configure the protocol, backend listening port and transport in SSPanel. TLS listeners load `certs/<NodeID>/fullchain.pem` and `privkey.pem` beside the configuration file by default. SS2022 and plain VMess need no certificate.
+| Field | Description |
+| --- | --- |
+| `ApiHost` | Panel root HTTP(S) URL; do not use a subscription URL or an admin page |
+| `ApiKey` | SSPanel WebAPI `muKey`, or the node's individual access key in Panel Admin |
+| `NodeID` | Positive node ID from the panel |
+
+Configure the protocol, listening port and transport in the panel, then run:
 
 ```bash
 ./dist/XrayR -c config.yml --check
 ./dist/XrayR -c config.yml
 ```
 
-`--check` validates local configuration and base core settings without contacting the panel. Normal startup validates the panel node, users and required certificates.
+`--check` validates local configuration and base core settings without contacting the panel or opening listeners. Normal startup fetches and validates the panel configuration, users and required certificates.
 
-Use `XrayR init --full --output backend.yml` for an optional backend reference. Existing files are never overwritten. Multiple nodes use a `Nodes` list of the same three connection fields.
+Ordinary TLS listeners load `certs/<NodeID>/fullchain.pem` and `privkey.pem` beside the configuration file by default. REALITY, SS2022 and listeners without TLS do not require these files.
 
-See [deployment](docs/deployment.md), [configuration](docs/configuration.md), [SSPanel integration](docs/sspanel.md), [usage](docs/usage.md), [troubleshooting](docs/troubleshooting.md) and the [security baseline](security/README.md). Most detailed documentation is currently in Chinese.
+Multiple nodes use a `Nodes` list. Run `XrayR init --full --output backend.yml` for the optional backend settings. Initialization never overwrites an existing configuration file; see [configuration](docs/configuration.md).
 
-The traffic retry queue is in memory. Reloading or rebuilding listeners interrupts existing connections. Verify real forwarding and panel accounting before deployment.
+## Deployment and configuration
 
-Licensed under [MPL-2.0](LICENSE). Thanks to XrayR, Xray-core, SSPanel-UIM and their dependency maintainers.
+| Guide | Contents |
+| --- | --- |
+| [Deployment](docs/deployment.md) | Release archives, source builds, systemd, Docker, upgrades and rollback |
+| [Configuration](docs/configuration.md) | Multiple nodes, Backend, certificates, DNS, routing and relative paths |
+| [SSPanel integration](docs/sspanel.md) | WebAPI, node types, protocol parameters and custom extensions |
+| [Usage](docs/usage.md) | Commands, reloads, pause/resume, accounting and retries |
+| [Troubleshooting](docs/troubleshooting.md) | Panel API, certificates, listeners and traffic diagnostics |
+| [Migration](docs/migration.md) | Upgrading an older configuration |
+
+Detailed operator guides are currently in Chinese. The panel must be reachable on first startup. Traffic retries are queued in memory; reloads and listener reconstruction interrupt existing connections. See the usage guide for the operational behavior.
+
+## Development and maintenance
+
+```bash
+bash scripts/test.sh
+go test -tags=dns_light -timeout 3m ./...
+bash scripts/security.sh
+```
+
+The [maintenance guide](https://github.com/Albert-Zhan/xrayR/blob/dev/CONTRIBUTING.md) covers code structure, tests and releases. Use the [local mock panel](https://github.com/Albert-Zhan/xrayR/blob/dev/dev/README.md) for interactive debugging. The [security baseline](security/README.md) describes dependency scanning and accepted findings.
+
+`panel-admin/` has its own Go module, frontend dependencies and deployment process. Its checks are documented in the [Panel Admin README](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/README.md).
+
+Licensed under [MPL-2.0](LICENSE). Thanks to the maintainers of XrayR, Xray-core, SSPanel-UIM and their dependencies.

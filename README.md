@@ -1,27 +1,29 @@
-# XrayR for SSPanel
+# XrayR
 
-[English](README-en.md) · [文档目录](docs/README.md)
+[English](README-en.md)
 
-[Panel Admin 管理后台](https://github.com/Albert-Zhan/xrayR/tree/dev/panel-admin)：独立的 Go / React 管理面板，可管理节点、用户和限制，并通过兼容接口对接本后端。部署与配置见其 README。
+基于 Xray-core 的 SSPanel 节点后端。节点只需填写面板地址、API 密钥和节点 ID；协议、监听端口、传输、用户和限制由面板下发，后端负责运行代理服务并上报流量与在线 IP。
 
-基于 Xray-core 的 SSPanel 节点后端。填写面板地址、WebAPI 密钥和节点 ID，程序从面板读取协议、监听端口、传输、用户与限速，并回报流量和在线 IP。
+对接 SSPanel 官方 master WebAPI，也可使用仓库内独立开发的 [Panel Admin](https://github.com/Albert-Zhan/xrayR/tree/dev/panel-admin)。
 
-本分支仅支持 SSPanel，按官方 `master` WebAPI 实现。这次重构使用新的配置格式，旧配置请按[迁移说明](docs/migration.md)调整。
+## 协议支持
 
-| SSPanel 节点类型 | 本版支持情况 |
+| 协议 | 传输与安全 |
 | --- | --- |
-| SS2022，`sort=1` | AES-128 / AES-256，多用户 TCP / UDP |
-| VMess，`sort=11` | TCP、WebSocket、gRPC、HTTPUpgrade；按面板选择 TLS |
-| VLESS 扩展，`sort=11` | TCP/RAW、WS、gRPC、HTTPUpgrade、XHTTP；TLS / REALITY、Vision、可选 VLESS Encryption |
-| Trojan，`sort=14` | TCP、WebSocket、gRPC，TLS |
-| 传统 SS，`sort=0` | 多端口支持暂缓，启动时明确报错 |
-| TUIC，`sort=2` | 暂缓，启动时明确报错 |
+| SS2022 | AES-128 / AES-256，多用户 TCP / UDP |
+| VMess | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；可选 TLS |
+| Trojan | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；TLS |
+| VLESS 扩展 | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；TLS / REALITY、Vision、可选 VLESS Encryption |
 
-旧 `h2/http` 传输会给出迁移提示并拒绝启动。VLESS / REALITY、XHTTP 是额外兼容能力，需要面板订阅端也支持，见[SSPanel 对接](docs/sspanel.md)。
+REALITY 支持 TCP/RAW、gRPC 和 XHTTP。普通 Vision 使用 TCP/RAW + TLS/REALITY；启用 VLESS Encryption 后也可用于其他已支持传输。VLESS 客户端导出支持 XUDP 和 Vision UDP443 变体。
 
-## 快速运行
+VLESS / REALITY、XHTTP 模式和 VLESS Encryption 使用本项目的自定义面板扩展，面板、后端和客户端配置需匹配，见 [SSPanel 对接](docs/sspanel.md)。Panel Admin 已提供相应表单和客户端导出。
 
-使用 [go.mod](https://github.com/Albert-Zhan/xrayR/blob/dev/go.mod) 声明的工具链构建：
+传统 SS 多端口、TUIC 暂未支持。旧 `h2/http` 传输和 `security: xtls` 不支持，启动时会提示调整配置。
+
+## 构建与运行
+
+构建环境使用 [go.mod](https://github.com/Albert-Zhan/xrayR/blob/dev/go.mod) 指定的 Go 工具链，运行节点无需安装 Go。
 
 ```bash
 git clone --branch dev https://github.com/Albert-Zhan/xrayR.git
@@ -30,7 +32,7 @@ bash scripts/build.sh
 ./dist/XrayR init
 ```
 
-编辑生成的 `config.yml`，只需填写：
+编辑生成的 `config.yml`：
 
 ```yaml
 ApiHost: https://panel.example.com
@@ -38,28 +40,48 @@ ApiKey: CHANGE_ME
 NodeID: 1
 ```
 
-SSPanel 中配置节点协议、实际监听端口和传输。TLS 节点默认从配置文件旁的 `certs/<NodeID>/fullchain.pem` 与 `privkey.pem` 读取证书；SS2022 和普通非 TLS VMess 不需要这些文件。
+| 字段 | 说明 |
+| --- | --- |
+| `ApiHost` | 面板根地址，必须是 HTTP(S) URL，不填写订阅或后台页面地址 |
+| `ApiKey` | SSPanel 的 WebAPI `muKey`；Panel Admin 使用该节点的独立接入密钥 |
+| `NodeID` | 面板中的节点 ID，必须是正整数 |
+
+在面板中设置协议、监听端口和传输，再运行：
 
 ```bash
 ./dist/XrayR -c config.yml --check
 ./dist/XrayR -c config.yml
 ```
 
-`--check` 仅检查本地配置和基础核心设置，不访问面板。正常启动才校验面板下发的节点、用户、协议和证书。
+`--check` 检查本地配置和基础核心设置，不访问面板、不启动监听。正常启动时再读取并校验面板配置、用户和证书。
 
-## 使用与维护
+普通 TLS 节点默认读取配置文件旁的 `certs/<NodeID>/fullchain.pem` 和 `privkey.pem`。REALITY、SS2022 和未启用 TLS 的节点不需要这组证书。
+
+多个节点使用 `Nodes` 列表；可选后端设置可通过 `XrayR init --full --output backend.yml` 查看。已有配置文件不会被初始化命令覆盖，详见[配置参考](docs/configuration.md)。
+
+## 部署与配置
 
 | 文档 | 内容 |
 | --- | --- |
-| [部署说明](docs/deployment.md) | 源码、发行包、systemd、Docker、更新与回退 |
-| [配置参考](docs/configuration.md) | 三字段配置、多节点、可选 Backend、证书与相对路径 |
-| [SSPanel 对接](docs/sspanel.md) | WebAPI 开启方式、协议 JSON、支持边界 |
-| [使用说明](docs/usage.md) | 命令、重载、上报、连接与节点停用 |
-| [旧版迁移](docs/migration.md) | 新旧配置对应关系和升级顺序 |
-| [故障排查](docs/troubleshooting.md) | 接口、证书、监听和计量诊断 |
+| [部署说明](docs/deployment.md) | 发行包、源码构建、systemd、Docker、更新与回退 |
+| [配置参考](docs/configuration.md) | 多节点、Backend、证书、DNS、路由和相对路径 |
+| [SSPanel 对接](docs/sspanel.md) | WebAPI、节点类型、协议参数与自定义扩展 |
+| [使用说明](docs/usage.md) | 命令、重载、停用恢复、计量与重试 |
+| [故障排查](docs/troubleshooting.md) | 接口、证书、监听和流量诊断 |
+| [配置迁移](docs/migration.md) | 从旧配置升级的步骤 |
 
-开发测试见[维护指南](https://github.com/Albert-Zhan/xrayR/blob/dev/CONTRIBUTING.md)和[本地模拟面板](https://github.com/Albert-Zhan/xrayR/blob/dev/dev/README.md)。[安全基线](security/README.md)记录已知依赖风险。
+首次启动需要面板可访问。流量重试队列保存在内存中；重载和入站重建会中断现有连接，详见使用说明。
 
-首次启动需要面板可访问；流量重试队列在内存中。配置重载和节点重建会中断连接。上线前应完成真实客户端转发与面板计量验证。
+## 开发与维护
 
-本项目使用 [MPL-2.0](LICENSE)。感谢 XrayR、Xray-core、SSPanel-UIM 及相关依赖的维护者。
+```bash
+bash scripts/test.sh
+go test -tags=dns_light -timeout 3m ./...
+bash scripts/security.sh
+```
+
+[维护指南](https://github.com/Albert-Zhan/xrayR/blob/dev/CONTRIBUTING.md)介绍代码结构、测试和发布流程；[本地模拟面板](https://github.com/Albert-Zhan/xrayR/blob/dev/dev/README.md)用于交互调试；[安全基线](security/README.md)记录依赖扫描及已知风险的处理方式。
+
+`panel-admin/` 使用独立的 Go module、前端依赖和部署流程，其验证命令见 [Panel Admin README](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/README.md)。
+
+本项目采用 [MPL-2.0](LICENSE)。感谢 XrayR、Xray-core、SSPanel-UIM 及相关依赖的维护者。
