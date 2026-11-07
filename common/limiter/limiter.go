@@ -113,9 +113,10 @@ func (l *Limiter) AddInboundLimiter(tag string, nodeLimit uint64, users *[]api.U
 		info.redis = redis.NewClient(&redis.Options{
 			Network: cfg.RedisNetwork, Addr: cfg.RedisAddr,
 			Username: cfg.RedisUsername, Password: cfg.RedisPassword, DB: cfg.RedisDB,
-			DialTimeout:  time.Duration(cfg.Timeout) * time.Second,
-			ReadTimeout:  time.Duration(cfg.Timeout) * time.Second,
-			WriteTimeout: time.Duration(cfg.Timeout) * time.Second,
+			DialTimeout:           time.Duration(cfg.Timeout) * time.Second,
+			ReadTimeout:           time.Duration(cfg.Timeout) * time.Second,
+			WriteTimeout:          time.Duration(cfg.Timeout) * time.Second,
+			ContextTimeoutEnabled: true,
 		})
 		ctx, cancel := context.WithCancel(context.Background())
 		info.cancel, info.done = cancel, make(chan struct{})
