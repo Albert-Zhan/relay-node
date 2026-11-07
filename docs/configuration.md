@@ -47,7 +47,7 @@ Backend:
 | `ListenIP` | `0.0.0.0`，节点监听地址 |
 | `SendIP` | `0.0.0.0`，默认出站源地址 |
 | `RequestTimeout` | `5` 秒，单次面板请求超时 |
-| `UpdatePeriodic` | `60`；面板同步、上报按秒，证书检查按分钟；省略或 `0` 用默认值，负数无效 |
+| `UpdatePeriodic` | `60`；面板同步、上报与托管证书版本检查按秒，本地证书检查按分钟；省略或 `0` 用默认值，负数无效 |
 | `AllowPrivateIP` | `false`，是否允许默认出站访问私网和回环；本地演示需显式开启 |
 | `EnableDNS` / `DNSType` | `false` / `AsIs`，默认出站 DNS 策略 |
 | `DisableSniffing` | `false`，关闭核心嗅探 |
@@ -76,12 +76,14 @@ RouteConfigPath: route.json
 
 ## TLS 证书
 
-TLS 节点默认读取主配置旁：
+Panel Admin 托管模式的签发与续期由面板后台执行；以下 `Backend.CertConfig` 用于没有证书扩展的节点。显式扩展优先于进程级本地证书配置。
+
+未下发证书扩展的 TLS 节点默认读取主配置旁：
 
 - `certs/<NodeID>/fullchain.pem`
 - `certs/<NodeID>/privkey.pem`
 
-例如 `/etc/XrayR/config.yml` 的节点 `1` 使用 `/etc/XrayR/certs/1/`。未启用 TLS 的节点不读取这些文件。提供配对证书和私钥，并使运行用户有读取权限；面板不能仅凭域名向后端提供有效证书。
+例如 `/etc/XrayR/config.yml` 的节点 `1` 使用 `/etc/XrayR/certs/1/`。未启用 TLS 的节点不读取这些文件。提供配对证书和私钥，并使运行用户有读取权限；需要实际有效的证书和私钥。Panel Admin 可通过显式证书扩展接管普通 TLS 证书，下载后使用独立本地缓存；未下发扩展时不会改变本地文件策略，详见[证书管理](certificates.md)。
 
 自定义位置：
 

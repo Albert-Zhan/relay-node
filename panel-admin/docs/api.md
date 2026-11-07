@@ -117,3 +117,36 @@ VLESS Encryption 的 `vless_private_key` 是 Base64URL 的 64 字节 ML-KEM-768 
 客户端出站使用 `packetEncoding: xudp`。设置 `allow_udp443: true` 时，Vision 客户端 Flow 为 `xtls-rprx-vision-udp443`；节点仍使用 `xtls-rprx-vision`，该选项不改变服务器准入协议。
 
 更改密钥会改变配置 ETag，XrayR 在下一轮同步重建相应入站；用户 UUID 轮换也会更新用户 ETag。旧客户端需要重新导出配置。VLESS Encryption 与后端 fallback 不能同时启用。
+
+## 托管证书扩展 v1
+
+管理接口：`GET /certificates` 返回最多 500 张证书元数据与节点应用状态；`POST /certificates` 创建；`PUT /certificates/:id` 更新名称 / 凭据或上传新版本；`DELETE /certificates/:id` 删除未绑定证书；`POST /certificates/:id/check` 安排 DNS 证书续期检查（202）。这些接口均使用管理 Cookie / CSRF。
+
+DNS 创建输入：
+
+```json
+{"name":"Node TLS","source":"dns","domains":["node.example.com"],"provider":"cloudflare","email":"admin@example.com","staging":false,"credentials":{"api_token":"..."}}
+```
+
+上传输入使用 `source: "upload"`、`domains`、`fullchain`、`private_key`，不填写 provider。更新时域名、来源、服务商、邮箱和 CA 环境保持原值；留空凭据保留原凭据，上传的两个 PEM 都留空时保留原证书。列表永不返回 DNS 凭据、ACME 账户或私钥。来源和操作说明见[证书管理](certificates.md)。
+
+节点管理输入新增可选 `certificate_id`，省略 / 0 表示使用本地证书，PUT 时应带回当前绑定以保留。仅普通 TLS 允许绑定，域名需覆盖 settings.server_name（缺省时为 address）。节点详情与列表返回 certificate_id、certificate_status；status 包含实际 applied_revision、fingerprint、status、reported_at。更改或删除绑定会重置状态。
+
+已绑定节点的 `/mod_mu/nodes/:id/info` 在 **data** 中新增：
+
+```json
+{"extensions":{"xrayr":{"version":1,"certificate":{"source":"panel","id":1,"revision":2,"server_name":"node.example.com"}}}}
+```
+
+revision=0 表示首次等待签发。未绑定时不输出此扩展；证书版本变化更新节点 ETag，状态上报不会改变 ETag。未知扩展版本不能默默降级使用其他私钥。
+
+节点证书接口：
+
+| 方法 | 路径 | 内容 |
+| --- | --- | --- |
+| GET | `/api/node/v1/certificate` | 返回自身绑定证书 `{id,revision,fingerprint,not_after,fullchain,private_key}`；无可用版本为 409 |
+| POST | `/api/node/v1/certificate/status` | `{id,revision,fingerprint,status}`；status 为 applied / waiting / failed，成功 `{ok:true}` |
+
+独立接口使用 `Authorization: Bearer <该节点 ApiKey>`，不接收 query 密钥或任意证书 ID；同时检查节点来源白名单及启用状态。生产必须 HTTPS，只有 loopback HTTP 开发访问或明确受信 HTTPS 终止代理可例外。响应 `Cache-Control: no-store`，证书私钥仅在这一受限下载接口返回。指纹是叶子证书 DER 的 SHA-256 小写十六进制；not_after 为 RFC3339 UTC。
+
+applied 必须匹配该证书的真实历史版本与指纹，实际应用版本不能倒退；waiting / failed 不清除已成功版本。绑定变更后旧证书 ACK 无法更改新绑定。XrayR 安装完成才上报 applied，上传成功或下载成功本身均不代表应用成功。

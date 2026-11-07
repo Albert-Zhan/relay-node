@@ -103,7 +103,7 @@ XHTTP 使用 `network: xhttp`（也接受 `splithttp`）、`path`、`host`。VLE
 ## 上线验证
 
 1. 创建受支持的面板节点，填写明确的实际监听端口与传输。
-2. 用三个字段连接节点；TLS 节点准备 `certs/<NodeID>/` 下的配对证书。
+2. 用三个字段连接节点；普通 TLS 节点选择 Panel Admin 托管证书或准备 `certs/<NodeID>/` 下的配对证书。
 3. 先执行本地 `--check`，再前台启动；校验失败不会建立受控监听。
 4. 用实际订阅客户端完成 TCP / UDP 转发，核对轮询后的流量和在线列表。
 5. 测试面板更新和用户撤销。面板明确停用、移除或判定节点流量耗尽时，后端停止该节点并继续轮询；网络故障保留正在运行的节点。
@@ -120,3 +120,5 @@ XHTTP 使用 `network: xhttp`（也接受 `splithttp`）、`path`、`host`。VLE
 - REALITY 支持 TCP/RAW、gRPC、XHTTP；WS / HTTPUpgrade 使用普通 TLS 或受信链路，不支持 REALITY。
 
 设置与部署详见 [Panel Admin 文档](https://github.com/Albert-Zhan/xrayR/tree/dev/panel-admin)。这些字段是本项目的兼容扩展，不代表官方 SSPanel master 原生支持全部 VLESS 订阅配置。
+
+Panel Admin 还支持独立的 `data.extensions.xrayr.version=1` 证书扩展。普通 SSPanel 未返回该扩展时沿用本地文件；不会调用托管证书接口。字段和续期行为见[证书管理](certificates.md)。

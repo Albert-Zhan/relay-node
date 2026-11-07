@@ -31,37 +31,39 @@ type LimitInfo struct {
 // Controller serializes node updates, reports and certificate renewal in one
 // cancellable worker. mu also protects snapshots taken by reload and shutdown.
 type Controller struct {
-	lifecycle     sync.Mutex
-	mu            sync.Mutex
-	server        *core.Instance
-	config        *Config
-	clientInfo    api.ClientInfo
-	apiClient     api.API
-	nodeInfo      *api.NodeInfo
-	Tag           string
-	userList      *[]api.UserInfo
-	plans         []handlerPlan
-	cleanupPlans  []handlerPlan // Owned handlers left by an unsuccessful install.
-	nodeDirty     bool          // Cached node needs cleanup and reinstallation.
-	suspended     bool          // Explicitly disabled by the panel; keep polling.
-	rules         []api.DetectRule
-	limitedUsers  map[api.UserInfo]LimitInfo
-	warnedUsers   map[api.UserInfo]int
-	trafficUsers  map[string]api.UserInfo
-	trafficSample time.Time
-	pending       map[int]api.UserTraffic
-	pendingDetect map[api.DetectResult]bool
-	ibm           inbound.Manager
-	obm           outbound.Manager
-	stm           stats.Manager
-	pm            policy.Manager
-	dispatcher    *mydispatcher.DefaultDispatcher
-	logger        *log.Entry
-	ctx           context.Context
-	cancel        context.CancelFunc
-	wg            sync.WaitGroup
-	prepared      bool
-	running       bool
+	pendingCertificateStatus *api.CertificateStatus
+	waitingCertificate       bool
+	lifecycle                sync.Mutex
+	mu                       sync.Mutex
+	server                   *core.Instance
+	config                   *Config
+	clientInfo               api.ClientInfo
+	apiClient                api.API
+	nodeInfo                 *api.NodeInfo
+	Tag                      string
+	userList                 *[]api.UserInfo
+	plans                    []handlerPlan
+	cleanupPlans             []handlerPlan // Owned handlers left by an unsuccessful install.
+	nodeDirty                bool          // Cached node needs cleanup and reinstallation.
+	suspended                bool          // Explicitly disabled by the panel; keep polling.
+	rules                    []api.DetectRule
+	limitedUsers             map[api.UserInfo]LimitInfo
+	warnedUsers              map[api.UserInfo]int
+	trafficUsers             map[string]api.UserInfo
+	trafficSample            time.Time
+	pending                  map[int]api.UserTraffic
+	pendingDetect            map[api.DetectResult]bool
+	ibm                      inbound.Manager
+	obm                      outbound.Manager
+	stm                      stats.Manager
+	pm                       policy.Manager
+	dispatcher               *mydispatcher.DefaultDispatcher
+	logger                   *log.Entry
+	ctx                      context.Context
+	cancel                   context.CancelFunc
+	wg                       sync.WaitGroup
+	prepared                 bool
+	running                  bool
 }
 
 func New(server *core.Instance, client api.API, config *Config) *Controller {
@@ -128,7 +130,12 @@ func (c *Controller) Prepare() error {
 	c.Tag = c.buildNodeTag()
 	c.plans, err = c.prepareNode(node, c.Tag)
 	if err != nil {
-		return err
+		var pending *api.CertificatePendingError
+		if !errors.As(err, &pending) {
+			return err
+		}
+		c.suspended, c.waitingCertificate = true, true
+		c.logger.Warn("Managed certificate is pending; this node will retry without a listener")
 	}
 	if err := c.validateUsers(users, node); err != nil {
 		return err
@@ -160,7 +167,9 @@ func (c *Controller) Start() error {
 		c.ctx, c.cancel = context.WithCancel(context.Background())
 		c.bindContext(c.ctx)
 	}
-	if c.suspended {
+	if c.suspended && c.waitingCertificate && len(c.plans) == 0 {
+		// Start the polling worker while issuance is pending, without opening TLS.
+	} else if c.suspended {
 		if err := c.suspendNode(); err != nil {
 			return err
 		}
@@ -287,6 +296,30 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		if err := c.resumeNode(node, users); err != nil {
 			return err
 		}
+	} else if certificateOnlyChange(c.nodeInfo, node) {
+		plans, e := c.prepareNode(node, c.Tag)
+		if e != nil {
+			return e
+		}
+		if listenerSettingsChanged(c.plans, plans) {
+			if e = c.replaceNode(node, users); e != nil {
+				return e
+			}
+		} else {
+			c.nodeInfo = node
+			c.plans = plans
+			for _, p := range plans {
+				if p.certificate != nil {
+					status := *p.certificate
+					c.pendingCertificateStatus = &status
+					break
+				}
+			}
+			if e = c.syncUsers(users); e != nil {
+				return e
+			}
+			c.flushCertificateStatus()
+		}
 	} else if !reflect.DeepEqual(c.nodeInfo, node) {
 		if err := c.replaceNode(node, users); err != nil {
 			return err
@@ -317,6 +350,7 @@ func (c *Controller) userInfoMonitor() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.collectTraffic()
+	c.flushCertificateStatus()
 	if c.suspended {
 		return c.flushTraffic()
 	}
@@ -357,7 +391,20 @@ func (c *Controller) certMonitor() error {
 	if c.suspended {
 		return nil
 	}
-	if !c.nodeInfo.EnableTLS || c.nodeInfo.EnableREALITY || c.config.CertConfig == nil {
+	if !c.nodeInfo.EnableTLS || c.nodeInfo.EnableREALITY {
+		return nil
+	}
+	if c.nodeInfo.Certificate != nil {
+		plans, err := c.prepareNode(c.nodeInfo, c.Tag)
+		if err != nil {
+			return err
+		}
+		if listenerSettingsChanged(c.plans, plans) {
+			return c.replaceNode(c.nodeInfo, c.userList)
+		}
+		return nil
+	}
+	if c.config.CertConfig == nil {
 		return nil
 	}
 	switch c.config.CertConfig.CertMode {

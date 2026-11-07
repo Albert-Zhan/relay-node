@@ -11,22 +11,27 @@ import (
 )
 
 type handlerPlan struct {
-	in  *core.InboundHandlerConfig
-	out *core.OutboundHandlerConfig
+	certificate *api.CertificateStatus
+	in          *core.InboundHandlerConfig
+	out         *core.OutboundHandlerConfig
 }
 
 func (c *Controller) prepareNode(node *api.NodeInfo, tag string) ([]handlerPlan, error) {
+	config, certificate, err := c.certificateConfig(node)
+	if err != nil {
+		return nil, err
+	}
 	var plans []handlerPlan
 	build := func(info *api.NodeInfo, name string) error {
-		in, err := InboundBuilder(c.config, info, name)
+		in, err := InboundBuilder(config, info, name)
 		if err != nil {
 			return err
 		}
-		out, err := OutboundBuilder(c.config, info, name)
+		out, err := OutboundBuilder(config, info, name)
 		if err != nil {
 			return err
 		}
-		plans = append(plans, handlerPlan{in: in, out: out})
+		plans = append(plans, handlerPlan{in: in, out: out, certificate: certificate})
 		return nil
 	}
 	if node.NodeType != "Shadowsocks-Plugin" {
@@ -93,6 +98,14 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 	for _, u := range *users {
 		c.trafficUsers[c.buildUserTag(&u)] = u
 	}
+	for _, plan := range plans {
+		if plan.certificate != nil {
+			status := *plan.certificate
+			c.pendingCertificateStatus = &status
+			break
+		}
+	}
+	c.flushCertificateStatus()
 	return nil
 }
 
@@ -294,13 +307,14 @@ func (c *Controller) protocolUsers(users *[]api.UserInfo, node *api.NodeInfo) ([
 // Snapshot holds already validated state for rollback without requiring a
 // working panel connection after a configuration switch fails.
 type Snapshot struct {
-	client    api.API
-	config    *Config
-	node      *api.NodeInfo
-	users     []api.UserInfo
-	plans     []handlerPlan
-	rules     []api.DetectRule
-	suspended bool
+	client             api.API
+	config             *Config
+	node               *api.NodeInfo
+	users              []api.UserInfo
+	plans              []handlerPlan
+	rules              []api.DetectRule
+	suspended          bool
+	waitingCertificate bool
 }
 
 func (c *Controller) Snapshot() Snapshot {
@@ -308,13 +322,14 @@ func (c *Controller) Snapshot() Snapshot {
 	defer c.mu.Unlock()
 	return Snapshot{client: c.apiClient, config: c.config,
 		node: c.nodeInfo, users: append([]api.UserInfo{}, (*c.userList)...),
-		plans: c.plans, rules: append([]api.DetectRule{}, c.rules...), suspended: c.suspended}
+		plans: c.plans, rules: append([]api.DetectRule{}, c.rules...), suspended: c.suspended, waitingCertificate: c.waitingCertificate}
 }
 
 func Restore(server *core.Instance, s Snapshot) *Controller {
 	c := New(server, s.client, s.config)
 	c.nodeInfo, c.userList, c.plans, c.rules = s.node, &s.users, s.plans, s.rules
 	c.suspended = s.suspended
+	c.waitingCertificate = s.waitingCertificate
 	c.Tag = c.buildNodeTag()
 	c.prepared = true
 	return c
@@ -365,6 +380,7 @@ func (c *Controller) resumeNode(node *api.NodeInfo, users *[]api.UserInfo) error
 		c.dispatcher.RuleManager.Delete(oldTag)
 	}
 	c.suspended, c.nodeDirty = false, false
+	c.waitingCertificate = false
 	clear(c.limitedUsers)
 	clear(c.warnedUsers)
 	return nil

@@ -54,15 +54,21 @@ func (s *Server) nodeAuth(c *gin.Context) {
 		nodeError(c, 401, "Invalid request.")
 		return
 	}
-	var node store.Node
-	if err := s.Store.DB.WithContext(c.Request.Context()).Where("api_key_hash = ?", secret.Hash(keys[0])).First(&node).Error; err != nil {
-		nodeError(c, 401, "Invalid request.")
+	if !s.authenticateNode(c, keys[0]) {
 		return
+	}
+	c.Next()
+}
+func (s *Server) authenticateNode(c *gin.Context, key string) bool {
+	var node store.Node
+	if err := s.Store.DB.WithContext(c.Request.Context()).Where("api_key_hash = ?", secret.Hash(key)).First(&node).Error; err != nil {
+		nodeError(c, 401, "Invalid request.")
+		return false
 	}
 	var allowed []string
 	if json.Unmarshal([]byte(node.AllowedIPs), &allowed) != nil {
 		nodeError(c, 503, "Service unavailable.")
-		return
+		return false
 	}
 	if len(allowed) > 0 {
 		ip, err := netip.ParseAddr(c.ClientIP())
@@ -79,11 +85,11 @@ func (s *Server) nodeAuth(c *gin.Context) {
 		}
 		if !accepted {
 			nodeError(c, 401, "Invalid request IP.")
-			return
+			return false
 		}
 	}
 	c.Set("node", node)
-	c.Next()
+	return true
 }
 func (s *Server) matchNode(c *gin.Context) bool {
 	node := nodeFrom(c)
@@ -141,7 +147,20 @@ func (s *Server) nodeInfo(c *gin.Context) {
 		return
 	}
 	sort, custom := protocol.Runtime(node.Protocol, view.Settings)
-	etag(c, gin.H{"sort": sort, "server": node.Address, "node_speedlimit": node.SpeedLimit, "custom_config": custom, "type": "Panel Admin", "version": "2026.11", "api_version": "sspanel-master-v1"})
+	data := gin.H{"sort": sort, "server": node.Address, "node_speedlimit": node.SpeedLimit, "custom_config": custom, "type": "Panel Admin", "version": "2026.11", "api_version": "sspanel-master-v1"}
+	if view.CertificateID != 0 {
+		var profile store.Certificate
+		if s.Store.DB.WithContext(c.Request.Context()).First(&profile, view.CertificateID).Error != nil {
+			nodeError(c, 503, "Certificate unavailable.")
+			return
+		}
+		host := view.Settings.ServerName
+		if host == "" {
+			host = node.Address
+		}
+		data["extensions"] = gin.H{"xrayr": gin.H{"version": 1, "certificate": gin.H{"source": "panel", "id": profile.ID, "revision": profile.Revision, "server_name": host}}}
+	}
+	etag(c, data)
 }
 func (s *Server) nodeUsers(c *gin.Context) {
 	if !s.matchNode(c) {

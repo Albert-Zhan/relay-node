@@ -66,6 +66,8 @@ export type Settings = {
   };
 };
 export type Node = {
+  certificate_id: number;
+  certificate_status: {status:string;applied_revision:number;certificate_id:number} | null;
   id: number;
   name: string;
   address: string;

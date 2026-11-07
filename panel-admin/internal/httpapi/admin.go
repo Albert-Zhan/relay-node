@@ -18,15 +18,16 @@ import (
 )
 
 type nodeInput struct {
-	Name         string            `json:"name"`
-	Address      string            `json:"address"`
-	Protocol     string            `json:"protocol"`
-	Enabled      bool              `json:"enabled"`
-	SpeedLimit   float64           `json:"speed_limit"`
-	TrafficLimit int64             `json:"traffic_limit"`
-	TrafficRate  float64           `json:"traffic_rate"`
-	AllowedIPs   []string          `json:"allowed_ips"`
-	Settings     protocol.Settings `json:"settings"`
+	CertificateID uint64            `json:"certificate_id"`
+	Name          string            `json:"name"`
+	Address       string            `json:"address"`
+	Protocol      string            `json:"protocol"`
+	Enabled       bool              `json:"enabled"`
+	SpeedLimit    float64           `json:"speed_limit"`
+	TrafficLimit  int64             `json:"traffic_limit"`
+	TrafficRate   float64           `json:"traffic_rate"`
+	AllowedIPs    []string          `json:"allowed_ips"`
+	Settings      protocol.Settings `json:"settings"`
 }
 type nodeView struct {
 	store.Node
@@ -50,6 +51,9 @@ type userView struct {
 }
 
 func (s *Server) nodeView(node store.Node) (nodeView, error) {
+	if err := s.loadCertificateBinding(&node); err != nil {
+		return nodeView{}, err
+	}
 	view := nodeView{Node: node, TrafficRate: float64(node.RateMillis) / 1000, Allowed: []string{}, Online: node.Enabled && node.LastSeenAt != nil && time.Since(*node.LastSeenAt) < 10*time.Minute}
 	data, err := s.Store.Box.Open(node.SettingsCipher, "node.settings.v1")
 	if err != nil {
@@ -164,9 +168,12 @@ func (s *Server) saveNode(c *gin.Context) {
 		bad(c, err.Error())
 		return
 	}
+	if !s.validateCertificateBinding(c, input) {
+		return
+	}
 	settings, _ := json.Marshal(input.Settings)
 	allowed, _ := json.Marshal(input.AllowedIPs)
-	node := store.Node{Name: input.Name, Address: input.Address, Protocol: input.Protocol, Enabled: input.Enabled, SpeedLimit: input.SpeedLimit, TrafficLimit: input.TrafficLimit, RateMillis: int64(math.Round(input.TrafficRate * 1000)), AllowedIPs: string(allowed), SettingsCipher: s.Store.Box.Seal(settings, "node.settings.v1")}
+	node := store.Node{CertificateID: input.CertificateID, Name: input.Name, Address: input.Address, Protocol: input.Protocol, Enabled: input.Enabled, SpeedLimit: input.SpeedLimit, TrafficLimit: input.TrafficLimit, RateMillis: int64(math.Round(input.TrafficRate * 1000)), AllowedIPs: string(allowed), SettingsCipher: s.Store.Box.Seal(settings, "node.settings.v1")}
 	if c.Param("id") != "" {
 		id, ok := idFrom(c)
 		if !ok {
@@ -309,6 +316,11 @@ func (s *Server) mutation(c *gin.Context, resource, action string, values map[st
 		}
 		if result.Error != nil {
 			return result.Error
+		}
+		if resource == "node" && action == "delete" {
+			if err := tx.Delete(&store.NodeCertificate{}, "node_id = ?", id).Error; err != nil {
+				return err
+			}
 		}
 		return store.AuditTx(tx, adminFrom(c).ID, resource+"."+action, fmt.Sprint(id), c.ClientIP())
 	})

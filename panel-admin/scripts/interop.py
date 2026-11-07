@@ -90,13 +90,15 @@ def main():
 
     csrf = api('/login', 'POST', {'name': os.getenv('PANEL_TEST_ADMIN_NAME', 'admin'), 'password': os.environ['PANEL_TEST_ADMIN_PASSWORD']})['csrf_token']
     nodes, processes, logs = [], [], []
+    certificate_id = None
+    managed_id = None
     user_id = None
     with tempfile.TemporaryDirectory(prefix='panel-interop-') as folder:
         work = Path(folder)
         try:
             cert = work/'test-ca'
             cert.mkdir()
-            subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout',str(cert/'privkey.pem'),'-out',str(cert/'fullchain.pem'),'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout',str(cert/'privkey.pem'),'-out',str(cert/'fullchain.pem'),'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost,DNS:node.example.test','-addext','basicConstraints=critical,CA:FALSE'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             fixture_source = Path(__file__).resolve().parent/'testtls/main.go'
             subprocess.run(['go','build','-o',str(work/'testtls'),str(fixture_source)],check=True)
             fixture = subprocess.Popen([str(work/'testtls'),'-cert',str(cert/'fullchain.pem'),'-key',str(cert/'privkey.pem')],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
@@ -104,6 +106,13 @@ def main():
             target = fixture.stdout.readline().strip()
             if not target: raise RuntimeError('local TLS fixture failed')
             target_port = int(target.rsplit(':',1)[1])
+            managed_cert = work/'managed-ca'
+            managed_cert.mkdir()
+            import shutil
+            shutil.copyfile(cert/'fullchain.pem', managed_cert/'fullchain.pem')
+            shutil.copyfile(cert/'privkey.pem', managed_cert/'privkey.pem')
+            certificate_body={'name':'Interop certificate','source':'upload','domains':['node.example.test'],'fullchain':(managed_cert/'fullchain.pem').read_text(),'private_key':(managed_cert/'privkey.pem').read_text()}
+            certificate_id=api('/certificates','POST',certificate_body)['id']
             cases = []
             for kind, transport, method in [('vmess','tcp',''),('vmess','ws',''),('vmess','grpc',''),('vmess','httpupgrade',''),('vmess','xhttp',''),('trojan','tcp',''),('trojan','xhttp',''),('ss2022','tcp','2022-blake3-aes-128-gcm'),('ss2022','tcp','2022-blake3-aes-256-gcm')]:
                 cases.append((f'{kind} {transport} {method}',kind,{'transport':transport,'security':'tls' if kind=='trojan' else 'none','method':method}))
@@ -118,15 +127,18 @@ def main():
                 cases.append((f'vless {transport} reality','vless',{'transport':transport,'security':'reality','flow':'xtls-rprx-vision' if transport=='tcp' else '', 'reality':{'target':target,'server_names':['localhost']}}))
             for transport in ['tcp','ws','grpc','httpupgrade','xhttp']:
                 cases.append((f'vless {transport} encryption vision','vless',{'transport':transport,'security':'none','flow':'xtls-rprx-vision','vless_encryption':True}))
+            cases.append(('managed vmess tls','vmess',{'transport':'tcp','security':'tls'}))
             config = ['Nodes:']
             for name, kind, options in cases:
                 port = free_port()
-                settings = {'port':port,'server_name':'localhost','path':'/ray','service_name':'panel-test',**options}
-                node_id = api('/nodes', 'POST', {'name': f'Interop {name}', 'address': '127.0.0.1', 'protocol': kind, 'enabled': True, 'traffic_rate': 1, 'settings': settings})['id']
+                managed = name == 'managed vmess tls'
+                settings = {'port':port,'server_name':'node.example.test' if managed else 'localhost','path':'/ray','service_name':'panel-test',**options}
+                node_id = api('/nodes', 'POST', {'name': f'Interop {name}', 'address': '127.0.0.1', 'protocol': kind, 'enabled': True, 'traffic_rate': 1, 'certificate_id':certificate_id if managed else 0, 'settings': settings})['id']
+                if managed: managed_id=node_id
                 nodes.append((node_id, port))
                 key = api(f'/nodes/{node_id}')['api_key']
                 config += [f'  - ApiHost: {args.panel_url}', f'    ApiKey: {key}', f'    NodeID: {node_id}']
-                if settings['security']=='tls':
+                if settings['security']=='tls' and not managed:
                     node_cert=work/'certs'/str(node_id)
                     node_cert.mkdir(parents=True)
                     import shutil
@@ -150,7 +162,7 @@ def main():
                     # Self-signed certificate is trusted only in this test process.
                     stream = client_config['outbounds'][0]['streamSettings']
                     if stream.get('security') == 'tls':
-                        stream['tlsSettings']['certificates'] = [{'certificateFile':str(cert/'fullchain.pem'),'usage':'verify'}]
+                        stream['tlsSettings']['certificates'] = [{'certificateFile':str((managed_cert if item['node_id']==managed_id else cert)/'fullchain.pem'),'usage':'verify'}]
                     client_config['inbounds'] = [{'listen':'127.0.0.1','port':socks,'protocol':'socks','settings':{'auth':'noauth','udp':True}}]
                     cfgfile = work/f'client-{i}.json';cfgfile.write_text(json.dumps(client_config))
                     log = open(work/f'client-{i}.log', 'w+');logs.append(log)
@@ -198,6 +210,22 @@ def main():
                     print('PASS', item['name'], flush=True)
                 for i, item in enumerate(clients):
                     exchange(item, i)
+                # Managed TLS uses no manually provisioned certs/<NodeID> files.
+                if (work/'certs'/str(managed_id)).exists():raise RuntimeError('managed certificate relied on local fixture files')
+                def await_applied(revision):
+                    for _ in range(100):
+                        status=api(f'/nodes/{managed_id}')['node']['certificate_status']
+                        if status['status']=='applied' and status['applied_revision']==revision:return
+                        time.sleep(.1)
+                    raise RuntimeError('managed certificate version was not acknowledged')
+                await_applied(1)
+                subprocess.run(['openssl','req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:P-256','-nodes','-keyout',str(managed_cert/'privkey.pem'),'-out',str(managed_cert/'fullchain.pem'),'-days','1','-subj','/CN=node.example.test','-addext','subjectAltName=DNS:node.example.test','-addext','basicConstraints=critical,CA:FALSE'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                certificate_body.update(fullchain=(managed_cert/'fullchain.pem').read_text(),private_key=(managed_cert/'privkey.pem').read_text())
+                api(f'/certificates/{certificate_id}','PUT',certificate_body)
+                await_applied(2)
+                managed_client=next(item for item in clients if item['node_id']==managed_id)
+                exchange(managed_client,len(clients)+1)
+                print('PASS managed TLS download, rotation and applied-version acknowledgement',flush=True)
                 # Rotate server and user credentials, then use fresh panel exports.
                 selected=next(item for item in clients if item['name']=='Interop vless tcp reality')
                 node_id=selected['node_id']
@@ -257,6 +285,8 @@ def main():
             for node_id, _ in nodes:
                 with contextlib.suppress(Exception):
                     api(f'/nodes/{node_id}', 'DELETE')
+            if certificate_id is not None:
+                with contextlib.suppress(Exception):api(f'/certificates/{certificate_id}','DELETE')
 
 
 if __name__ == '__main__':

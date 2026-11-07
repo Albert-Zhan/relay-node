@@ -1,3 +1,4 @@
+import { Certificates, type Certificate } from "./Certificates";
 import { Field } from "./FormField";
 import { NodeProtocolFields } from "./NodeProtocolFields";
 import {
@@ -32,6 +33,7 @@ const protocols: Record<string, string> = {
 const routes = [
   ["overview", "概览", "grid"],
   ["nodes", "节点管理", "server"],
+  ["certificates", "证书管理", "shield"],
   ["users", "用户管理", "users"],
   ["online", "在线 IP", "globe"],
   ["audits", "操作日志", "history"],
@@ -456,7 +458,7 @@ export default function App() {
       setConnection({
         title: `${node.name} · 节点接入`,
         value: data.xrayr_config,
-        note: "将配置保存到节点的 config.yml。TLS 证书仍由节点侧提供。接入密钥请妥善保管。",
+        note: "将配置保存到节点的 config.yml。已绑定托管证书的 TLS 节点会自动拉取；未绑定时使用节点本地证书。接入密钥请妥善保管。",
       });
     } catch (e) {
       notify(message(e));
@@ -587,6 +589,7 @@ export default function App() {
                     {
                       overview: "查看节点运行情况与近期流量。",
                       nodes: "配置节点参数，复制接入信息并查看同步状态。",
+                      certificates: "集中签发、续期和分发节点 TLS 证书。",
                       users: "分配节点访问权限，设置配额、有效期与限制。",
                       online: "查看节点最近上报的用户来源 IP。",
                       audits: "追踪管理员的配置变更与关键操作。",
@@ -622,6 +625,7 @@ export default function App() {
             </div>
           </div>
           {route === "overview" && <Overview revision={revision} />}
+          {route === "certificates" && <Certificates revision={revision} />}
           {route === "nodes" && (
             <Nodes
               revision={revision}
@@ -1404,6 +1408,7 @@ function NodeForm({
   saved: () => void;
 }) {
   const [form, setForm] = useState({
+    certificate_id: node?.certificate_id || 0,
     name: node?.name || "",
     address: node?.address || "",
     protocol: node?.protocol || "vmess",
@@ -1427,6 +1432,12 @@ function NodeForm({
       udp: true,
     },
   );
+  const [certificates, setCertificates] = useState<Certificate[]>([]);
+  useEffect(() => {
+    void api<{ items: Certificate[] }>("/certificates")
+      .then((v) => setCertificates(v.items))
+      .catch((e) => setError(message(e)));
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const change = (key: keyof Settings, value: unknown) =>
@@ -1438,6 +1449,10 @@ function NodeForm({
     try {
       await api(`/nodes${node ? `/${node.id}` : ""}`, node ? "PUT" : "POST", {
         ...form,
+        certificate_id:
+          form.protocol === "trojan" || settings.security === "tls"
+            ? form.certificate_id
+            : 0,
         traffic_limit: Math.round(form.traffic_limit * GiB),
         allowed_ips: form.allowed_ips
           .split(/[\n,]/)
@@ -1583,6 +1598,30 @@ function NodeForm({
               change={change}
             />
           </div>
+          {(form.protocol === "trojan" || settings.security === "tls") && (
+            <div className="form-section">
+              <h3>TLS 证书</h3>
+              <Field
+                label="证书来源"
+                hint="未绑定时沿用节点本地文件；自动拉取托管证书，DNS 模式由面板续期。域名必须覆盖 TLS SNI / 连接域名。"
+              >
+                <select
+                  value={form.certificate_id}
+                  onChange={(e) =>
+                    setForm({ ...form, certificate_id: +e.target.value })
+                  }
+                >
+                  <option value={0}>节点本地证书（默认）</option>
+                  {certificates.map((cert) => (
+                    <option key={cert.id} value={cert.id}>
+                      {cert.name} · {cert.domains.join(", ")}
+                      {cert.revision ? "" : " · 等待签发"}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          )}
           <div className="form-section">
             <h3>流量与访问限制</h3>
             <div className="form-grid">
@@ -1895,6 +1934,10 @@ const actionLabels: Record<string, string> = {
   "admin.login": "管理员登录",
   "admin.password": "修改管理员密码",
   "node.create": "创建节点",
+  "certificate.create": "创建证书",
+  "certificate.update": "更新证书",
+  "certificate.delete": "删除证书",
+  "certificate.check": "检查证书续期",
   "node.update": "更新节点",
   "node.delete": "删除节点",
   "node.status": "切换节点状态",
@@ -2027,7 +2070,10 @@ function SettingsPage({
           用户的来源 IP 数限制由节点执行；跨节点共享上限需要在 XrayR 配置 Redis
           全局限制。
         </p>
-        <p>TLS 证书由节点侧管理，面板不分发普通 TLS 私钥。</p>
+        <p>
+          普通 TLS 可在证书管理中托管并绑定节点，也可继续使用节点本地文件。DNS
+          模式由面板自动续期，上传模式需自行更新。
+        </p>
         <div className="support-protocols">
           <span>当前版本 · 0.1.0</span>
           <div>

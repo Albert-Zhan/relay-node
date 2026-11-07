@@ -80,7 +80,7 @@ docker compose run --rm xrayr init
 sudoedit node/config.yml
 ```
 
-填写 `ApiHost`、`ApiKey`、`NodeID`，在面板中设置节点协议与端口。普通 TLS 节点还需把证书放到 `node/certs/<NodeID>/`。然后校验并启动：
+填写 `ApiHost`、`ApiKey`、`NodeID`，在面板中设置节点协议与端口。普通 TLS 节点可在 Panel Admin 绑定托管证书，或把证书放到 `node/certs/<NodeID>/`。然后校验并启动：
 
 ```bash
 docker compose run --rm xrayr --check
@@ -126,7 +126,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 ### 数据与端口
 
-持久保存整个 `/etc/XrayR`，包括 `config.yml`、路由 / DNS 文件、`certs/<NodeID>/` 中的文件证书及 `cert/` 下的 ACME 账户和产物。文件型日志若配置在该目录也会保留。镜像不内置生产面板配置或生产证书。
+持久保存整个 `/etc/XrayR`，包括 `config.yml`、路由 / DNS 文件、`certs/<NodeID>/` 中的文件证书及 `cert/` 下的 ACME 账户、产物和托管证书缓存（`cert/managed/`）。文件型日志若配置在该目录也会保留。镜像不内置生产面板配置或生产证书。
 
 | 功能 | 需要的连通性 |
 | --- | --- |

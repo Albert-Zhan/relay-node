@@ -1535,3 +1535,10 @@ dialog::backdrop {
   color: #4c6fff;
   margin-bottom: 16px;
 }
+
+.certificate-editor {
+  margin-bottom: 24px;
+}
+.certificate-editor .form-grid {
+  align-items: start;
+}

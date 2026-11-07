@@ -21,6 +21,7 @@ type Config struct {
 }
 
 type NodeInfo struct {
+	Certificate         *CertificateReference
 	AcceptProxyProtocol bool
 	DisableUDP          bool
 	Authority           string

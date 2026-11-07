@@ -55,7 +55,7 @@ NodeID: 1
 
 `--check` 检查本地配置和基础核心设置，不访问面板、不启动监听。正常启动时再读取并校验面板配置、用户和证书。
 
-普通 TLS 节点默认读取配置文件旁的 `certs/<NodeID>/fullchain.pem` 和 `privkey.pem`。REALITY、SS2022 和未启用 TLS 的节点不需要这组证书。
+普通 TLS 节点默认读取配置文件旁的 `certs/<NodeID>/fullchain.pem` 和 `privkey.pem`。使用 Panel Admin 时，可在面板绑定托管证书，由面板签发、续期，节点自动下载并缓存；未下发证书扩展时继续使用本地文件。REALITY、SS2022 和未启用 TLS 的节点不需要这组证书。详见[证书管理](docs/certificates.md)。
 
 多个节点使用 `Nodes` 列表；可选后端设置可通过 `XrayR init --full --output backend.yml` 查看。已有配置文件不会被初始化命令覆盖，详见[配置参考](docs/configuration.md)。
 
@@ -67,7 +67,7 @@ NodeID: 1
 mkdir -p node
 docker compose build
 docker compose run --rm xrayr init
-# 编辑 node/config.yml；普通 TLS 节点还需放入证书
+# 编辑 node/config.yml；普通 TLS 选择面板托管或放入本地证书
 docker compose run --rm xrayr --check
 docker compose up -d --no-build
 ```

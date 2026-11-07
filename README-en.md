@@ -55,7 +55,7 @@ Configure the protocol, listening port and transport in the panel, then run:
 
 `--check` validates local configuration and base core settings without contacting the panel or opening listeners. Normal startup fetches and validates the panel configuration, users and required certificates.
 
-Ordinary TLS listeners load `certs/<NodeID>/fullchain.pem` and `privkey.pem` beside the configuration file by default. REALITY, SS2022 and listeners without TLS do not require these files.
+Ordinary TLS listeners load `certs/<NodeID>/fullchain.pem` and `privkey.pem` beside the configuration file by default. With Panel Admin, bind a managed certificate in the panel to enable automatic download and caching; DNS issuance and renewal run inside the panel. Nodes without the certificate extension keep using local files. REALITY, SS2022 and listeners without TLS need no certificates. See [certificate management](docs/certificates.md).
 
 Multiple nodes use a `Nodes` list. Run `XrayR init --full --output backend.yml` for the optional backend settings. Initialization never overwrites an existing configuration file; see [configuration](docs/configuration.md).
 
@@ -67,7 +67,7 @@ Docker Compose is also available from the source directory:
 mkdir -p node
 docker compose build
 docker compose run --rm xrayr init
-# Edit node/config.yml and add certificates for ordinary TLS listeners
+# Edit node/config.yml; use panel-managed or local certificates for TLS
 docker compose run --rm xrayr --check
 docker compose up -d --no-build
 ```

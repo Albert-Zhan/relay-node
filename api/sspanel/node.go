@@ -158,5 +158,28 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	if node.EnableREALITY && !raw && node.TransportProtocol != "xhttp" && node.TransportProtocol != "splithttp" && node.TransportProtocol != "grpc" {
 		return nil, configurationError("REALITY only supports TCP/RAW, XHTTP and gRPC")
 	}
+	if len(response.Extensions) > 0 && string(response.Extensions) != "null" {
+		var extensions struct {
+			XrayR *struct {
+				Version     int                       `json:"version"`
+				Certificate *api.CertificateReference `json:"certificate"`
+			} `json:"xrayr"`
+		}
+		if json.Unmarshal(response.Extensions, &extensions) != nil {
+			return nil, configurationError("invalid node extensions")
+		}
+		if ext := extensions.XrayR; ext != nil && ext.Certificate != nil {
+			if ext.Version != 1 || ext.Certificate.Source != "panel" || ext.Certificate.ID == 0 || ext.Certificate.ServerName == "" {
+				return nil, configurationError("unsupported or incomplete managed certificate extension")
+			}
+			if !node.EnableTLS || node.EnableREALITY {
+				return nil, configurationError("managed certificates require ordinary TLS")
+			}
+			if !strings.EqualFold(ext.Certificate.ServerName, node.Host) && node.Host != "" {
+				return nil, configurationError("managed certificate server_name does not match TLS host")
+			}
+			node.Certificate = ext.Certificate
+		}
+	}
 	return node, nil
 }

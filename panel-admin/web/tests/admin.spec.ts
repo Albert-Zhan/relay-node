@@ -211,3 +211,115 @@ test("VLESS REALITY and XHTTP export derived public credentials", async ({
   expect(config.streamSettings.xhttpSettings.mode).toBe("stream-one");
   expect(config.settings.vnext[0].users[0].flow).toBe("xtls-rprx-vision");
 });
+
+test("certificate upload and TLS node binding", async ({ page }) => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const folder = mkdtempSync(join(tmpdir(), "panel-cert-browser-"));
+  let chain = "",
+    key = "";
+  try {
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:P-256",
+        "-nodes",
+        "-keyout",
+        join(folder, "key.pem"),
+        "-out",
+        join(folder, "cert.pem"),
+        "-days",
+        "1",
+        "-subj",
+        "/CN=node.example.test",
+        "-addext",
+        "subjectAltName=DNS:node.example.test",
+        "-addext",
+        "basicConstraints=critical,CA:FALSE",
+      ],
+      { stdio: "ignore" },
+    );
+    chain = readFileSync(join(folder, "cert.pem"), "utf8");
+    key = readFileSync(join(folder, "key.pem"), "utf8");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+  await page.goto("/");
+  await page
+    .getByLabel("用户名", { exact: true })
+    .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
+  await page
+    .getByLabel("密码", { exact: true })
+    .fill(process.env.PANEL_TEST_ADMIN_PASSWORD || "browser-test-password");
+  await page.getByRole("button", { name: "登录管理后台" }).click();
+  await page.getByRole("link", { name: "证书管理", exact: true }).click();
+  await page.getByRole("button", { name: "新建证书", exact: true }).click();
+  await page
+    .getByLabel("证书名称", { exact: true })
+    .fill("E2E TLS certificate");
+  await page.getByLabel("证书来源", { exact: true }).selectOption("upload");
+  await page.getByLabel("证书域名", { exact: true }).fill("node.example.test");
+  await page.getByLabel("完整证书链 PEM", { exact: true }).fill(chain);
+  await page.getByLabel("证书私钥 PEM", { exact: true }).fill(key);
+  await page.getByRole("button", { name: "保存证书", exact: true }).click();
+  const certRow = page
+    .getByRole("row")
+    .filter({ hasText: "E2E TLS certificate" });
+  await expect(certRow).toContainText("版本 1");
+  await certRow.getByRole("button", { name: "编辑证书" }).click();
+  await expect(page.getByLabel("证书私钥 PEM", { exact: true })).toHaveValue(
+    "",
+  );
+  await page.getByRole("button", { name: "取消编辑" }).click();
+  await page.screenshot({
+    path: "test-results/certificates-desktop.png",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "test-results/certificates-mobile.png",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole("link", { name: "节点管理", exact: true }).click();
+  await page.getByRole("button", { name: "新建节点", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("节点名称", { exact: true }).fill("E2E Managed TLS");
+  await dialog
+    .getByLabel("连接地址", { exact: true })
+    .fill("node.example.test");
+  await dialog.getByLabel("协议", { exact: true }).selectOption("vmess");
+  await dialog.getByLabel("传输加密", { exact: true }).selectOption("tls");
+  await dialog
+    .getByLabel("SNI / Host", { exact: true })
+    .fill("node.example.test");
+  await dialog
+    .getByLabel("证书来源", { exact: true })
+    .selectOption({ label: "E2E TLS certificate · node.example.test" });
+  await dialog.getByRole("button", { name: "保存节点" }).click();
+  await expect(dialog).not.toBeVisible();
+  await page
+    .getByRole("row")
+    .filter({ hasText: "E2E Managed TLS" })
+    .getByRole("button", { name: "编辑", exact: true })
+    .click();
+  await expect(dialog.getByLabel("证书来源", { exact: true })).not.toHaveValue(
+    "0",
+  );
+  await dialog.getByRole("button", { name: "保存节点" }).click();
+  await expect(dialog).not.toBeVisible();
+  await page.getByRole("link", { name: "证书管理", exact: true }).click();
+  await expect(certRow).toContainText("0 / 1 已应用");
+});

@@ -186,6 +186,26 @@ func (s *Store) SaveNode(ctx context.Context, node *Node, actor uint64, ip strin
 		if err := tx.Save(node).Error; err != nil {
 			return err
 		}
+		if node.CertificateID == 0 {
+			if err := tx.Where("node_id = ?", node.ID).Delete(&NodeCertificate{}).Error; err != nil {
+				return err
+			}
+		} else {
+			var profile Certificate
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&profile, node.CertificateID).Error; err != nil {
+				return err
+			}
+			var current NodeCertificate
+			result := tx.First(&current, "node_id = ?", node.ID)
+			if result.Error != nil && !errors.Is(result.Error, gorm.ErrRecordNotFound) {
+				return result.Error
+			}
+			if current.CertificateID != node.CertificateID {
+				if err := tx.Save(&NodeCertificate{NodeID: node.ID, CertificateID: node.CertificateID, Status: "waiting"}).Error; err != nil {
+					return err
+				}
+			}
+		}
 		return AuditTx(tx, actor, action, fmt.Sprint(node.ID), ip)
 	})
 }

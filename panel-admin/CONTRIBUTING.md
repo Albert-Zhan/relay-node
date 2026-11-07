@@ -75,7 +75,7 @@ PANEL_TEST_ADMIN_PASSWORD=browser-test-password bash scripts/test-browser.sh \
   /absolute/path/XrayR /absolute/path/xray-client
 ```
 
-联调另需 Python 3、OpenSSL 与 Go。覆盖 VMess、Trojan、SS2022、VLESS 各传输、TLS / REALITY、XHTTP 四种模式、VLESS Encryption、流量上报、密钥更新及节点暂停恢复。脚本创建本地 TLS 1.3 / H2 目标，结束时软删除测试数据，不访问公网伪装站点。二进制可在 [XrayR 仓库](https://github.com/Albert-Zhan/xrayR/tree/dev)通过其构建说明准备，面板独立 CI 不下载该私有仓库。
+联调另需 Python 3、OpenSSL 与 Go。覆盖 VMess、Trojan、SS2022、VLESS 各传输、TLS / REALITY、XHTTP 四种模式、VLESS Encryption、流量上报、密钥更新、托管证书下载 / 轮换 / 版本确认及节点暂停恢复。脚本创建本地 TLS 1.3 / H2 目标，结束时软删除测试数据，不访问公网伪装站点。证书任务通过假签发器测试互斥、持久重试和账户保存，不调用真实 CA 或改写公网 DNS；实际 DNS / CA 验证请使用独立测试域名和最小权限凭据。二进制可在 [XrayR 仓库](https://github.com/Albert-Zhan/xrayR/tree/dev)通过其构建说明准备，面板独立 CI 不下载该私有仓库。
 
 ## JSON 处理
 

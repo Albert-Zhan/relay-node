@@ -4,6 +4,7 @@ import "encoding/json/jsontext"
 
 // NodeInfoResponse is the response of node
 type NodeInfoResponse struct {
+	Extensions      jsontext.Value `json:"extensions"`
 	Group           int            `json:"node_group"`
 	Class           int            `json:"node_class"`
 	SpeedLimit      float64        `json:"node_speedlimit"`

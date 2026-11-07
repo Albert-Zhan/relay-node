@@ -18,13 +18,14 @@ import (
 
 // APIClient create a api client to the panel.
 type APIClient struct {
-	initErr       error
-	client        *resty.Client
-	APIHost       string
-	NodeID        int
-	Key           string
-	LocalRuleList []api.DetectRule
-	eTags         map[string]string
+	certificateContext context.Context
+	initErr            error
+	client             *resty.Client
+	APIHost            string
+	NodeID             int
+	Key                string
+	LocalRuleList      []api.DetectRule
+	eTags              map[string]string
 }
 
 // New create api instance
@@ -322,6 +323,7 @@ func (c *APIClient) ParseUserListResponse(response *[]UserResponse) (*[]api.User
 }
 
 func (c *APIClient) SetContext(ctx context.Context) {
+	c.certificateContext = ctx
 	c.client.OnBeforeRequest(func(_ *resty.Client, req *resty.Request) error { req.SetContext(ctx); return nil })
 }
 

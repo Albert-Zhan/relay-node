@@ -30,7 +30,7 @@ func newInitCommand() *cobra.Command {
 			}
 			command.Printf("Created configuration: %s\n", filename)
 			command.Println("Edit ApiHost, ApiKey and NodeID. Protocol and transport come from SSPanel.")
-			command.Println("TLS certificates default to certs/<NodeID>/fullchain.pem and privkey.pem beside the configuration.")
+			command.Println("Panel Admin can provide managed TLS certificates; without its extension, TLS certificates default to certs/<NodeID>/fullchain.pem and privkey.pem beside the configuration.")
 			command.Println("Validate with XrayR --config <file> --check, then run without --check.")
 			return nil
 		},

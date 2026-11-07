@@ -296,6 +296,7 @@ func TestIntegration(t *testing.T) {
 	if strings.Contains(list.Body.String(), "api_key") || strings.Contains(list.Body.String(), "server_key") {
 		t.Fatal("secret leaked into list")
 	}
+	testCertificateIntegration(t, app, request, check)
 	check(request("POST", "/api/admin/password", map[string]string{"current": "integration-password", "password": "new-integration-password"}, nil), 200)
 	check(request("GET", "/api/admin/session", nil, nil), 401)
 }

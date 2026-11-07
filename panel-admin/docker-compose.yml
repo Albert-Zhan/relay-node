@@ -1,6 +1,7 @@
 name: panel-admin
 services:
   panel:
+    stop_grace_period: 180s
     build: .
     image: panel-admin:local
     restart: unless-stopped

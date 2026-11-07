@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Albert-Zhan/xrayR/panel-admin/internal/certificates"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/config"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/httpapi"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/secret"
@@ -69,6 +70,9 @@ func run() error {
 	server := &http.Server{Addr: cfg.Listen, Handler: app.Router, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	shutdown, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	workerDone := make(chan struct{})
+	go func() { defer close(workerDone); (&certificates.Manager{Store: s}).Run(shutdown) }()
+	defer func() { stop(); <-workerDone }()
 	result := make(chan error, 1)
 	go func() { log.Printf("Panel Admin listening on %s", cfg.Listen); result <- server.ListenAndServe() }()
 	select {
