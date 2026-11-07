@@ -120,6 +120,8 @@ def main():
             cases = []
             for kind, transport, method in [('vmess','tcp',''),('vmess','ws',''),('vmess','grpc',''),('vmess','httpupgrade',''),('vmess','xhttp',''),('trojan','tcp',''),('trojan','xhttp',''),('ss2022','tcp','2022-blake3-aes-128-gcm'),('ss2022','tcp','2022-blake3-aes-256-gcm')]:
                 cases.append((f'{kind} {transport} {method}',kind,{'transport':transport,'security':'tls' if kind=='trojan' else 'none','method':method}))
+            for transport in ['tcp','ws','grpc','httpupgrade']:
+                cases.append((f'vmess {transport} tls','vmess',{'transport':transport,'security':'tls'}))
             for transport in ['tcp','ws','grpc','httpupgrade','xhttp']:
                 for security in ['none','tls']:
                     cases.append((f'vless {transport} {security}','vless',{'transport':transport,'security':security}))
@@ -298,7 +300,7 @@ def main():
                         else:
                             native=json.loads(content);entries=native['outbounds']
                     entries=[item for item in entries if item.get('type') not in ['selector','urltest']]
-                    expected_count={'mihomo':31,'singbox':17,'v2rayjson':8}[format]
+                    expected_count={'mihomo':35,'singbox':21,'v2rayjson':12}[format]
                     if len(entries)!=expected_count:raise RuntimeError(f'{format} compatibility coverage changed: {len(entries)} != {expected_count}')
                     # XHTTP uses several concurrent HTTP streams. Require repeated
                     # fresh client processes so timing failures cannot hide behind

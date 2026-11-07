@@ -243,3 +243,37 @@ func TestSingboxRejectsRealityHandshakeButKeepsOrdinaryVLESS(t *testing.T) {
 		}
 	}
 }
+
+func TestSingboxTLSVMessDoesNotNegotiateZeroSecurity(t *testing.T) {
+	nodes := subscriptionFixtureNodes(t)
+	for _, n := range nodes {
+		if n.Kind != "vmess" || n.Settings.Transport == "xhttp" {
+			continue
+		}
+		out, err := RenderSubscription("singbox", formatTestData([]SubscriptionNode{n}), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cfg struct {
+			Outbounds []struct {
+				Type     string `json:"type"`
+				Security string `json:"security"`
+			} `json:"outbounds"`
+		}
+		if err := json.Unmarshal(out.Body, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, p := range cfg.Outbounds {
+			if p.Type == "vmess" {
+				found = true
+				if p.Security != "aes-128-gcm" {
+					t.Fatal("auto+TLS is rewritten to unsupported zero", n.Settings.Transport, p.Security)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("TLS VMess dropped instead of fixed", n.Settings.Transport)
+		}
+	}
+}

@@ -90,6 +90,10 @@ func singboxProxy(n SubscriptionNode, c Credentials) map[string]any {
 	case "vmess":
 		p["uuid"] = c.UUID
 		p["security"] = "auto"
+		if s.Security == "tls" {
+			// sing-box rewrites auto+TLS to zero, rejected by the pinned VMess core.
+			p["security"] = "aes-128-gcm"
+		}
 		p["alter_id"] = 0
 		p["packet_encoding"] = "xudp"
 	case "vless":

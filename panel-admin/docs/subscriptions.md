@@ -48,6 +48,8 @@ sing-box 不输出当前内核不兼容的 REALITY、XHTTP、VLESS Encryption �
 
 原生握手测试确认：sing-box 1.14.4 的 REALITY 客户端会移除 `X25519MLKEM768`，当前 Xray 内核依赖的 REALITY 服务端要求该密钥份额，二者无法完成认证。切换指纹或关闭证书验证不能修复认证，因此 sing-box 订阅明确筛除此组合并显示原因；普通 VLESS / TLS / Vision 继续支持。REALITY 请使用已实测兼容的 Mihomo 或 Xray。后续上游行为改变时，须同时更新固定版本、原生握手测试和兼容规则，不能仅凭配置解析成功重新开放。实现依据见 [sing-box 1.14.4](https://github.com/SagerNet/sing-box/blob/v1.14.4/common/tls/reality_client.go) 和 [当前 REALITY 依赖](https://github.com/XTLS/REALITY/blob/83f621788ca8/tls.go)。
 
+sing-box 的 TLS VMess 导出显式使用 `aes-128-gcm`：其 [1.14.4 客户端](https://github.com/SagerNet/sing-box/blob/v1.14.4/protocol/vmess/outbound.go)会将 `auto + TLS` 自动改为当前内核拒绝的 `zero`。实际联调覆盖 VMess 的 TCP、WS、gRPC、HTTPUpgrade 与 TLS 组合。
+
 传统 SS 多端口仍未接入。SS2022 需要客户端支持对应加密算法；增加旧格式入口不会让只支持传统 SS 的客户端获得 SS2022 能力。AEAD-2022 的 SIP002 userinfo 使用百分号编码，密码为 `服务器密钥:用户密钥`。SIP008 对不限量账户省略 `bytes_remaining`。
 
 Xray JSON 数组需要兼容客户端管理器。直接运行核心时提取单项对象保存为文件；单项默认 SOCKS 监听 `127.0.0.1:10808`。同时启动多项时自行修改端口。V2Fly JSON V5 是单个完整配置，使用 V2Fly 的 `jsonv5` 加载器。
