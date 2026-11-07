@@ -1,8 +1,6 @@
 module github.com/XrayR-project/XrayR
 
-go 1.25
-
-toolchain go1.25.3
+go 1.26.0
 
 require (
 	dario.cat/mergo v1.0.0
@@ -28,7 +26,7 @@ require (
 	github.com/xtls/xray-core v1.251015.0
 	golang.org/x/crypto v0.43.0
 	golang.org/x/net v0.46.0
-	golang.org/x/time v0.7.0
+	golang.org/x/time v0.16.0
 	google.golang.org/protobuf v1.36.10
 )
 
