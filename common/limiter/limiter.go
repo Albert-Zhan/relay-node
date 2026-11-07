@@ -154,8 +154,23 @@ func (l *Limiter) RemoveUsers(tag string, keys []string) {
 		defer info.mu.Unlock()
 		for _, key := range keys {
 			delete(info.users, key)
+			info.pruneBucket(key)
 		}
 	}
+}
+
+// pruneBucket runs with mu held. Recent online history is independent of the
+// bucket, but in-flight admissions and live connections must keep sharing it.
+func (info *InboundInfo) pruneBucket(email string) {
+	if _, exists := info.users[email]; exists {
+		return
+	}
+	for _, d := range info.devices[email] {
+		if d.active+d.pending > 0 {
+			return
+		}
+	}
+	delete(info.buckets, email)
 }
 
 func (l *Limiter) DeleteInboundLimiter(tag string) error {
@@ -246,6 +261,7 @@ func (l *Limiter) Acquire(ctx context.Context, tag, email, ip string) ([]*rate.L
 					delete(info.devices, email)
 				}
 			}
+			info.pruneBucket(email)
 		}
 	}()
 	if info.global != nil && user.DeviceLimit > 0 {
@@ -280,6 +296,7 @@ func (l *Limiter) Acquire(ctx context.Context, tag, email, ip string) ([]*rate.L
 			defer info.mu.Unlock()
 			d.active--
 			d.lastSeen = time.Now()
+			info.pruneBucket(email)
 		})
 	}
 	return buckets, release, nil
