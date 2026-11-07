@@ -14,7 +14,6 @@ type CacheInvalidator interface{ InvalidateCache() }
 type API interface {
 	GetNodeInfo() (nodeInfo *NodeInfo, err error)
 	GetUserList() (userList *[]UserInfo, err error)
-	ReportNodeStatus(nodeStatus *NodeStatus) (err error)
 	ReportNodeOnlineUsers(onlineUser *[]OnlineUser) (err error)
 	ReportUserTraffic(userTraffic *[]UserTraffic) (err error)
 	Describe() ClientInfo

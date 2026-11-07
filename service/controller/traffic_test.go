@@ -20,7 +20,6 @@ type fakeAPI struct {
 
 func (*fakeAPI) GetNodeInfo() (*api.NodeInfo, error)           { return nil, nil }
 func (*fakeAPI) GetUserList() (*[]api.UserInfo, error)         { return nil, nil }
-func (*fakeAPI) ReportNodeStatus(*api.NodeStatus) error        { return nil }
 func (*fakeAPI) ReportNodeOnlineUsers(*[]api.OnlineUser) error { return nil }
 func (f *fakeAPI) ReportUserTraffic(b *[]api.UserTraffic) error {
 	if f.report != nil {

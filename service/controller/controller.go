@@ -20,7 +20,6 @@ import (
 	"github.com/XrayR-project/XrayR/api"
 	"github.com/XrayR-project/XrayR/app/mydispatcher"
 	"github.com/XrayR-project/XrayR/common/mylego"
-	"github.com/XrayR-project/XrayR/common/serverstatus"
 )
 
 type LimitInfo struct {
@@ -323,11 +322,6 @@ func (c *Controller) userInfoMonitor() error {
 	}
 	var errs []error
 	errs = append(errs, c.flushTraffic())
-	CPU, Mem, Disk, Uptime, err := serverstatus.GetSystemInfo()
-	if err == nil {
-		err = c.apiClient.ReportNodeStatus(&api.NodeStatus{CPU: CPU, Mem: Mem, Disk: Disk, Uptime: Uptime})
-	}
-	errs = append(errs, err)
 	online, err := c.GetOnlineDevice(c.Tag)
 	if err == nil {
 		err = c.apiClient.ReportNodeOnlineUsers(online)

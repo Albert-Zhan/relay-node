@@ -3,8 +3,6 @@ package api
 import (
 	"encoding/json"
 	"regexp"
-
-	"github.com/xtls/xray-core/infra/conf"
 )
 
 const (
@@ -22,14 +20,6 @@ type Config struct {
 	RuleListPath string
 }
 
-// NodeStatus Node status
-type NodeStatus struct {
-	CPU    float64
-	Mem    float64
-	Disk   float64
-	Uptime uint64
-}
-
 type NodeInfo struct {
 	AcceptProxyProtocol bool
 	DisableUDP          bool
@@ -40,12 +30,9 @@ type NodeInfo struct {
 	SpeedLimit          uint64 // Bps
 	AlterID             uint16
 	TransportProtocol   string
-	FakeType            string
 	Host                string
 	Path                string
 	EnableTLS           bool
-	EnableSniffing      bool
-	RouteOnly           bool
 	EnableVless         bool
 	VlessFlow           string
 	VlessDecryption     string
@@ -53,28 +40,10 @@ type NodeInfo struct {
 	CypherMethod        string
 	ServerKey           string
 	ServiceName         string
-	Method              string
 	Header              json.RawMessage
-	HttpHeaders         map[string]*conf.StringList
 	Headers             map[string]string
-	NameServerConfig    []*conf.NameServerConfig
 	EnableREALITY       bool
 	REALITYConfig       *REALITYConfig
-	Show                bool
-	EnableTFO           bool
-	Dest                string
-	ProxyProtocolVer    uint64
-	ServerNames         []string
-	PrivateKey          string
-	MinClientVer        string
-	MaxClientVer        string
-	MaxTimeDiff         uint64
-	ShortIds            []string
-	Xver                uint64
-	Flow                string
-	Security            string
-	Key                 string
-	RejectUnknownSni    bool
 }
 
 type UserInfo struct {
@@ -82,8 +51,6 @@ type UserInfo struct {
 	Email       string
 	UUID        string
 	Passwd      string
-	Port        uint32
-	AlterID     uint16
 	Method      string
 	SpeedLimit  uint64 // Bps
 	DeviceLimit int

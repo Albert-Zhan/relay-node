@@ -75,12 +75,6 @@ type PostData struct {
 	Data interface{} `json:"data"`
 }
 
-// SystemLoad is the data structure of system load
-type SystemLoad struct {
-	Uptime string `json:"uptime"`
-	Load   string `json:"load"`
-}
-
 // OnlineUser is the data structure of online user
 type OnlineUser struct {
 	UID int    `json:"user_id"`

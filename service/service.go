@@ -1,16 +1,8 @@
-// Package service contains all the services used by XrayR
-// To implement a service, one needs to implement the interface below.
+// Package service defines the lifecycle shared by node controllers.
 package service
 
-// Service is the interface of all the services running in the panel
+// Service is started and closed by the panel manager.
 type Service interface {
-	Start() error
-	Close() error
-	Restart
-}
-
-// Restart the service
-type Restart interface {
 	Start() error
 	Close() error
 }

@@ -175,12 +175,6 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 	return userList, nil
 }
 
-// ReportNodeStatus reports the node status to the ssPanel
-func (c *APIClient) ReportNodeStatus(nodeStatus *api.NodeStatus) (err error) {
-	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_status") }()
-	return nil
-}
-
 // ReportNodeOnlineUsers reports online user ip
 func (c *APIClient) ReportNodeOnlineUsers(onlineUserList *[]api.OnlineUser) (err error) {
 	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_online") }()
@@ -320,8 +314,7 @@ func (c *APIClient) ParseUserListResponse(response *[]UserResponse) (*[]api.User
 			return nil, configurationError("SSPanel users require positive IDs and nonnegative limits")
 		}
 		users = append(users, api.UserInfo{UID: user.ID, UUID: user.UUID, Passwd: user.Passwd,
-			SpeedLimit: uint64(user.SpeedLimit * 1000000 / 8), DeviceLimit: user.DeviceLimit,
-			Port: user.Port, Method: user.Method})
+			SpeedLimit: uint64(user.SpeedLimit * 1000000 / 8), DeviceLimit: user.DeviceLimit, Method: user.Method})
 	}
 	return &users, nil
 }
