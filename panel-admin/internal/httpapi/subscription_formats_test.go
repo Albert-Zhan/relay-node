@@ -54,7 +54,7 @@ func TestPHPSubscriptionFormatsAndTrafficMetadata(t *testing.T) {
 	}
 	u, _ := url.Parse(result["urls"].(map[string]any)["auto"].(string))
 	base := u.Path
-	expected := map[string]int{"json": 6, "clash": 3, "mihomo": 5, "singbox": 4, "v2rayjson": 3, "sip008": 1, "sip002": 1, "ss": 1, "v2ray": 1, "trojan": 1, "xray": 6, "base64": 5, "links": 5}
+	expected := map[string]int{"json": 6, "clash": 3, "mihomo": 5, "singbox": 3, "v2rayjson": 3, "sip008": 1, "sip002": 1, "ss": 1, "v2ray": 1, "trojan": 1, "xray": 6, "base64": 5, "links": 5}
 	for format, count := range expected {
 		w := f.request("GET", base+"/"+format+"?info=0", nil, nil)
 		if w.Code != 200 || w.Header().Get("X-Subscription-Node-Count") != fmt.Sprint(count) {
@@ -93,6 +93,21 @@ func TestPHPSubscriptionFormatsAndTrafficMetadata(t *testing.T) {
 		u, err := url.Parse(lines[i])
 		if err != nil || u.Fragment != name {
 			t.Fatal("information entry label")
+		}
+	}
+	responseMap(t, f.request("GET", base+"/singbox?strict=1", nil, nil), 422)
+	for _, item := range catalog {
+		format := item.(map[string]any)
+		if format["id"] == "singbox" {
+			found := false
+			for _, excluded := range format["excluded_nodes"].([]any) {
+				if strings.Contains(excluded.(map[string]any)["reason"].(string), "REALITY 握手") {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("sing-box handshake incompatibility not explained")
+			}
 		}
 	}
 	// Query options cannot bypass capability or authorization checks.

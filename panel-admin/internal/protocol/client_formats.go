@@ -99,15 +99,12 @@ func singboxProxy(n SubscriptionNode, c Credentials) map[string]any {
 			p["flow"] = s.Flow
 		}
 	}
-	if s.Security == "tls" || s.Security == "reality" {
+	if s.Security == "tls" {
 		tls := map[string]any{"enabled": true, "server_name": s.ServerName, "insecure": false}
 		if n.Kind == "vless" {
 			tls["utls"] = map[string]any{"enabled": true, "fingerprint": "chrome"}
 		}
-		if s.Security == "reality" && s.Reality != nil {
-			tls["utls"] = map[string]any{"enabled": true, "fingerprint": s.Reality.Fingerprint}
-			tls["reality"] = map[string]any{"enabled": true, "public_key": s.Reality.PublicKey, "short_id": s.Reality.ShortIDs[0]}
-		}
+
 		p["tls"] = tls
 	}
 	switch s.Transport {

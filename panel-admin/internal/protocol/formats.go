@@ -45,7 +45,7 @@ var subscriptionFormats = []SubscriptionFormat{
 	{ID: "base64", Name: "通用订阅（Base64）", Description: "Shadowrocket、v2rayN 等支持分享链接的客户端"},
 	{ID: "clash", Name: "Clash 通用", Description: "通用 YAML；VMess / Trojan / SS2022，TCP / WS / gRPC"},
 	{ID: "mihomo", Name: "Mihomo / Clash.Meta", Description: "现代 YAML；支持 VLESS / REALITY / HTTPUpgrade / XHTTP / Encryption"},
-	{ID: "singbox", Name: "sing-box", Description: "完整 JSON；自动排除 XHTTP、VLESS Encryption 等不支持的组合"},
+	{ID: "singbox", Name: "sing-box", Description: "完整 JSON；支持普通 VLESS，排除与当前内核不兼容的 REALITY 等组合"},
 	{ID: "v2rayjson", Name: "V2Ray V5 JSON", Description: "V2Fly 原生 JSON V5，不是 Xray JSON；不支持 VLESS / REALITY"},
 	{ID: "v2ray", Name: "VMess 分享列表", Description: "与 SSPanel /v2ray 一致，仅包含 VMess 分享链接"},
 	{ID: "trojan", Name: "Trojan 分享列表", Description: "仅包含 Trojan 分享链接"},
@@ -145,6 +145,12 @@ func FormatSupport(format string, n SubscriptionNode) error {
 		}
 		return nil
 	case "singbox":
+		// sing-box 1.14.4 removes X25519MLKEM768 from its REALITY ClientHello;
+		// our pinned XTLS/REALITY requires that share before optional X25519.
+		// Native parsing accepts the schema but a real handshake cannot authenticate.
+		if s.Security == "reality" {
+			return fmt.Errorf("当前 sing-box REALITY 握手与本项目内核不兼容，请使用 Mihomo 或 Xray")
+		}
 		if s.Transport == "xhttp" {
 			return fmt.Errorf("sing-box 不支持 XHTTP")
 		}

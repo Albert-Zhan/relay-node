@@ -109,7 +109,7 @@ export PANEL_TEST_V2RAY=/absolute/path/v2ray
 go test -count=1 ./internal/protocol -run TestNativeSubscriptionClients
 ```
 
-该用例对空配置、混合节点和各个单节点运行实际客户端配置检查。已验证版本：Mihomo 1.19.33、sing-box 1.14.4、V2Fly 5.53.0。未提供二进制时这些检查跳过，普通格式和筛选测试仍运行。
+该用例对空配置、混合节点和各个单节点运行实际客户端配置检查。已验证版本：Mihomo 1.19.33、sing-box 1.14.4、V2Fly 5.53.0。sing-box REALITY 与当前核心的握手不兼容，兼容目录会筛除并解释；普通 VLESS 仍验证真实连接，详见[订阅兼容说明](docs/subscriptions.md)。未提供二进制时这些检查跳过，普通格式和筛选测试仍运行。
 
 使用上述环境变量运行 `scripts/interop.py`，或通过 `test-browser.sh` 的双二进制联调入口，可追加原生客户端 TCP / UDP 与 Vision HTTPS 验证；Mihomo 部分另需 Python PyYAML。脚本从公开订阅下载配置，只对本地自签名测试证书加入信任或测试用验证设置，面板正常输出保持证书验证。
 

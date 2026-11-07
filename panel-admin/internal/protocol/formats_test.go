@@ -219,3 +219,27 @@ func TestNativeSubscriptionClients(t *testing.T) {
 		})
 	}
 }
+
+func TestSingboxRejectsRealityHandshakeButKeepsOrdinaryVLESS(t *testing.T) {
+	nodes := subscriptionFixtureNodes(t)
+	for _, n := range nodes {
+		if n.Settings.Security == "reality" {
+			for _, fp := range []string{"chrome", "firefox", "safari", "edge", "ios"} {
+				n.Settings.Reality.Fingerprint = fp
+				err := FormatSupport("singbox", n)
+				if err == nil || !strings.Contains(err.Error(), "REALITY 握手") {
+					t.Fatal("incompatible handshake advertised", fp, err)
+				}
+			}
+			data := formatTestData([]SubscriptionNode{n})
+			out, err := RenderSubscription("singbox", data, true)
+			if err != nil || out.NodeCount != 0 || out.InfoCount != 0 || len(out.Excluded) != 1 {
+				t.Fatal("incompatible REALITY alias escaped filter", out, err)
+			}
+		} else if n.Kind == "vless" && !n.Settings.VLESSEncryption && n.Settings.Transport != "xhttp" {
+			if err := FormatSupport("singbox", n); err != nil {
+				t.Fatal("ordinary VLESS unnecessarily excluded", n.Settings.Transport, err)
+			}
+		}
+	}
+}

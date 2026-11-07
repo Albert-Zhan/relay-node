@@ -298,6 +298,8 @@ def main():
                         else:
                             native=json.loads(content);entries=native['outbounds']
                     entries=[item for item in entries if item.get('type') not in ['selector','urltest']]
+                    expected_count={'mihomo':31,'singbox':17,'v2rayjson':8}[format]
+                    if len(entries)!=expected_count:raise RuntimeError(f'{format} compatibility coverage changed: {len(entries)} != {expected_count}')
                     for index,entry in enumerate(entries):
                         cfg=json.loads(json.dumps(native));item=json.loads(json.dumps(entry));socks=free_port()
                         name=item.get('name',item.get('tag',''))

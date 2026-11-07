@@ -44,7 +44,9 @@
 
 Clash 通用格式与 Mihomo 分开，便于适配不同核心。高级 VLESS 节点选择 `/mihomo`，不要将这份配置当作传统 Clash 配置导入。Mihomo 的 REALITY 导出包含与当前 Xray 核心匹配的混合密钥交换设置。
 
-sing-box 不输出 XHTTP、VLESS Encryption 和本项目 Vision UDP443 变体；V2Fly 不输出本项目 VLESS / REALITY 和 XHTTP。VMess XHTTP 不输出为旧分享链接，使用 Xray JSON。Mihomo XHTTP 只输出 VLESS。节点会按格式筛选，后台显示兼容数量和每个未包含节点的原因，响应头提供筛选计数；`?strict=1` 可在存在不兼容节点时返回 422，避免接受部分结果。
+sing-box 不输出当前内核不兼容的 REALITY、XHTTP、VLESS Encryption 和本项目 Vision UDP443 变体；V2Fly 不输出本项目 VLESS / REALITY 和 XHTTP。VMess XHTTP 不输出为旧分享链接，使用 Xray JSON。Mihomo XHTTP 只输出 VLESS。节点会按格式筛选，后台显示兼容数量和每个未包含节点的原因，响应头提供筛选计数；`?strict=1` 可在存在不兼容节点时返回 422，避免接受部分结果。
+
+原生握手测试确认：sing-box 1.14.4 的 REALITY 客户端会移除 `X25519MLKEM768`，当前 Xray 内核依赖的 REALITY 服务端要求该密钥份额，二者无法完成认证。切换指纹或关闭证书验证不能修复认证，因此 sing-box 订阅明确筛除此组合并显示原因；普通 VLESS / TLS / Vision 继续支持。REALITY 请使用已实测兼容的 Mihomo 或 Xray。后续上游行为改变时，须同时更新固定版本、原生握手测试和兼容规则，不能仅凭配置解析成功重新开放。实现依据见 [sing-box 1.14.4](https://github.com/SagerNet/sing-box/blob/v1.14.4/common/tls/reality_client.go) 和 [当前 REALITY 依赖](https://github.com/XTLS/REALITY/blob/83f621788ca8/tls.go)。
 
 传统 SS 多端口仍未接入。SS2022 需要客户端支持对应加密算法；增加旧格式入口不会让只支持传统 SS 的客户端获得 SS2022 能力。AEAD-2022 的 SIP002 userinfo 使用百分号编码，密码为 `服务器密钥:用户密钥`。SIP008 对不限量账户省略 `bytes_remaining`。
 
