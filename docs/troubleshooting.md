@@ -1,73 +1,52 @@
 # 故障排查
 
-[文档目录](README.md) · [使用说明](usage.md) · [SSPanel 对接](sspanel.md)
+[文档目录](README.md) · [使用说明](usage.md) · [面板对接](sspanel.md)
 
-先记录 `relay-node version`、部署方式和面板版本。分享日志、配置或订阅前移除 API 密钥、UUID、用户密码、REALITY 私钥及 DNS 凭据。
+排查时记录 `relay-node version`、面板版本、部署方式和相关错误。分享配置或日志前移除 API 密钥、用户凭据、REALITY 私钥及 DNS 凭据。
 
-## 本地配置校验失败
+## 配置与启动
 
 ```bash
 relay-node -c /etc/relay-node/config.yml --check
-```
-
-- `decode configuration`：核对 YAML 缩进、字段拼写，主配置不接受任意未知字段。字段结构以[配置参考](configuration.md)及初始化模板为准。
-- 文件读取失败：用绝对路径，确认运行用户权限；Docker 中检查容器内路径。
-- 未知出站 / 路由构建失败：检查 JSON 格式和 tag，演示 WARP 配置需要配套出站。
-
-校验不会连接面板或打开受控节点端口。校验成功后仍需要实际启动。
-
-## 面板认证失败或节点离线
-
-| 现象                      | 检查项                                                                                             |
-| ------------------------- | -------------------------------------------------------------------------------------------------- |
-| HTTP 401 / 403            | `ApiHost`、API 密钥、面板 WebAPI 开关、实际出口 IP 白名单、前置代理 Host 配置                      |
-| HTTP 404                  | 是否启用了 SSPanel master WebAPI；`ApiHost` 只填根地址                                             |
-| `invalid panel data`      | 面板版本与返回 JSON 格式、用户资格和错误日志；原始响应正文不会写入普通诊断日志                     |
-| `invalid JSON field type` | 数字、字符串、布尔字段类型是否与所用后端版本匹配                                                   |
-| 面板显示离线但代理仍可用  | 查看节点同步请求、面板心跳机制；SSPanel-UIM 通过用户接口拉取更新心跳；RelayPanel 另有运行状态确认 |
-
-核对服务器时间、节点到面板的 HTTPS 证书和 DNS。接口故障时保留的旧状态不表示面板变更已经应用。首次启动仍需获取节点与用户；托管证书的磁盘缓存不提供节点配置的离线恢复。
-
-## 节点启动或恢复失败
-
-```bash
 sudo journalctl -u relay-node -n 100 --no-pager
 ss -lntup
 ```
 
-检查端口是否被旧进程、Docker、Nginx 或其他节点占用；`Backend.ListenIP` / `SendIP` 是否存在于机器上；绑定低端口时运行用户是否有权限。
+- `decode configuration`：核对 YAML 缩进、字段拼写和[配置参考](configuration.md)。
+- 文件读取失败：确认绝对路径和运行账户权限；Docker 中使用容器内路径。
+- 核心配置失败：检查 JSON、出站 tag 与路由引用。
+- 监听失败：检查端口占用、`Backend.ListenIP` / `SendIP` 和低端口绑定权限。
 
-传统 SS 多端口、TUIC 和 `h2/http` 不支持，不会建立相应监听。面板与客户端需采用[协议范围](sspanel.md#协议范围)内的配置。面板更新失败会尝试恢复旧节点，底层端口冲突或删除操作持续失败时仍需解除原因。不要仅凭进程存活判断所有节点正在正常监听。
+`--check` 成功只表示本地校验通过；实际协议、用户和证书在启动时从面板获取。
 
-## 客户端连接失败
+## 面板连接
 
-- 核对客户端连接域名 / 端口与 `offset_port_node`，有端口偏移时确认转发服务。
-- 核对 UUID / 密码、SS2022 服务器和用户密钥、WS 路径 / Host、gRPC 服务名、TLS 域名。
-- REALITY 核对公私钥是否成对、Short ID、serverName、flow 和目标可达性。
-- 访问私网失败时同时检查 `Backend.AllowPrivateIP`、自定义 routing 与出站 `finalRules`。
-- 开启 PROXY protocol 后，前置服务必须按对应协议发送信息；直接客户端流量可能无法握手。
-- 面板支持某协议不表示本后端已支持，协议和传输组合需核对[支持范围](sspanel.md)。
+| 现象 | 检查项 |
+| --- | --- |
+| HTTP 401 / 403 | `ApiHost`、API 密钥、WebAPI 开关、出口 IP 白名单与反向代理 |
+| HTTP 404 | 接口路径与 WebAPI 是否启用；`ApiHost` 应为面板根地址 |
+| `invalid panel data` | 返回格式、用户资格及面板错误日志 |
+| `invalid JSON field type` | 数字、字符串、布尔值是否符合接口定义 |
+| 面板显示离线 | 节点同步请求、心跳与运行状态上报 |
 
-## 证书问题
+检查服务器时间、DNS、HTTPS 信任链和节点到面板的网络。接口故障期间保留的运行状态不表示面板变更已应用，见[状态确认](reliability.md#状态与应用确认)。
 
-RelayPanel 托管模式先查看“证书管理”的签发状态、期望版本与各节点实际版本。首次等待时节点不会开放 TLS 监听；检查面板 DNS 权限、HTTPS、受信反代的 X-Forwarded-Proto、节点白名单、缓存可写权限和 SNI。上传证书需自行更新；测试 CA / 私有 CA 需客户端另外信任。详见[证书管理](certificates.md)。
+## 客户端连接
 
-以下针对未启用面板证书扩展的节点：
+核对监听端口与对外端口、用户凭据、SS2022 密钥、WS 路径 / Host、gRPC 服务名及 TLS 域名。REALITY 还需核对密钥、Short ID、serverName、flow 和目标连通性。协议组合见[面板对接](sspanel.md#协议范围)。
 
-检查证书和私钥路径、读取权限、PEM 格式、配对及有效期。自动签发核对域名解析、DNS 凭据和 ACME 验证端口；TLS-ALPN 续期要考虑已有 443 监听冲突。
+访问私网失败时检查 `Backend.AllowPrivateIP`、routing 和出站规则。开启 PROXY protocol 时，前置服务需发送匹配的协议信息。
 
-默认文件证书位于配置旁 `certs/<NodeID>/`。文件证书更新按 `Backend.UpdatePeriodic` 分钟检测。受控节点换证会重建监听并中断连接；自定义 TLS 入站应设置 `oneTimeLoading: true`，更新后重载主配置。服务目录中的 `cert/accounts` 是续期账户资料，备份时要一起保留。
+## 证书
 
-## 限速或设备数不符合预期
+面板托管模式查看签发状态、绑定、SNI、期望与实际版本；检查 HTTPS、节点鉴权、反向代理和缓存写权限。本地模式检查 PEM 配对、有效期、文件路径与权限。ACME 检查 DNS 凭据、域名解析和验证端口。
 
-本地不提供 SpeedLimit / DeviceLimit 覆盖；检查面板实际返回的节点和用户限制。master 可能在面板侧筛选用户并省略字段，后端不会推测未返回的限制。自动限速按实际采样时长计算，`WarnTimes: 0` 在首次超限时触发。
+文件证书按 `Backend.UpdatePeriodic` 分钟检测。自定义 TLS 入站使用 `oneTimeLoading: true`，换证后重载主配置。详细配置及失败行为见[证书管理](certificates.md)。
 
-设备数实际按来源 IP 计算；NAT、IPv4/IPv6 和移动网络会影响结果。在线快照包含最近两分钟记录，连接断开后 Redis 租约也可能保留到过期。面板自身的 IP 限制与本地 / Redis 限制可能同时生效。
+## 限速、来源 IP 与计量
 
-Redis 失败时，`FailClosed` 控制新连接准入；`LeaseLossPolicy` 控制明确拒绝续租后的旧连接。只有设置 `disconnect` 才会在宽限期结束后的检查中中断对应连接。
+核对面板实际返回的节点和用户限制。自动限速以实际采样时长计算，`WarnTimes: 0` 在首次超限时触发。来源 IP 数受 NAT、IPv4/IPv6 和移动网络影响；在线记录与 Redis 租约会保留到过期。
 
-## 流量上报与重载
+Redis 故障时，`FailClosed` 控制新连接准入，`LeaseLossPolicy: disconnect` 在续租被明确拒绝且宽限期结束后取消相应连接。字段说明见[配置参考](configuration.md#redis-与自动限速)。
 
-先确认 `Backend.DisableUploadTraffic` 未开启、面板接口支持该协议和节点，等待至少一个实际轮询周期。SSPanel 接收原始字节并自行应用倍率，不能在节点再乘一次。
-
-已落盘的流量批次会保留重试；RelayPanel 扩展去重，SSPanel 的 `/mod_mu/users/traffic` 不保证幂等。检查状态目录权限、磁盘容量和后台积压；未落盘数据仍可能在进程崩溃时丢失，见[可靠性说明](reliability.md)。配置成功重载会中断连接；主配置中字段错误则拒绝切换。单独修改 DNS / 路由文件不会自动触发主配置重载。
+流量异常时检查 `Backend.DisableUploadTraffic`、磁盘空间、目录权限和队列积压，至少等待一个同步周期。倍率由面板计算；重试和数据保留行为见[计量说明](reliability.md)。

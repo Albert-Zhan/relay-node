@@ -2,7 +2,7 @@
 
 [文档目录](README.md) · [配置参考](configuration.md)
 
-推荐使用 [RelayPanel](https://github.com/Albert-Zhan/relay-panel/blob/main/README.md)。它提供节点与用户管理、套餐与支付、客户端订阅，并与 RelayNode 的证书、计量、审计和运行状态扩展配套。
+[RelayPanel](https://github.com/Albert-Zhan/relay-panel) 提供配套管理表单和订阅；SSPanel-UIM 通过 WebAPI 接入。
 
 | 面板        | 接入方式                                                | 能力范围                                                              |
 | ----------- | ------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -11,13 +11,13 @@
 
 节点按面板明确声明的能力选择扩展，不以面板名称判断。
 
-SSPanel-UIM 适配以 [Anankke/SSPanel-UIM master](https://github.com/Anankke/SSPanel-UIM/tree/master) 的 [`c2ab3003`](https://github.com/Anankke/SSPanel-UIM/commit/c2ab3003cc4bf70237eb6ae82b3c65f31fb1f051) 为验证基线，接口依据 [NodeController](https://github.com/Anankke/SSPanel-UIM/blob/c2ab3003cc4bf70237eb6ae82b3c65f31fb1f051/src/Controllers/WebAPI/NodeController.php)、[UserController](https://github.com/Anankke/SSPanel-UIM/blob/c2ab3003cc4bf70237eb6ae82b3c65f31fb1f051/src/Controllers/WebAPI/UserController.php) 与 [NodeToken](https://github.com/Anankke/SSPanel-UIM/blob/c2ab3003cc4bf70237eb6ae82b3c65f31fb1f051/src/Middleware/NodeToken.php)。兼容范围以该基线和本文字段为准，不假定其他分支或未验证字段均兼容。
+SSPanel-UIM 适配以 [Anankke/SSPanel-UIM master](https://github.com/Anankke/SSPanel-UIM/tree/master) 的 [`c2ab3003`](https://github.com/Anankke/SSPanel-UIM/commit/c2ab3003cc4bf70237eb6ae82b3c65f31fb1f051) 为验证基线，接口依据 [NodeController](https://github.com/Anankke/SSPanel-UIM/blob/c2ab3003cc4bf70237eb6ae82b3c65f31fb1f051/src/Controllers/WebAPI/NodeController.php)、[UserController](https://github.com/Anankke/SSPanel-UIM/blob/c2ab3003cc4bf70237eb6ae82b3c65f31fb1f051/src/Controllers/WebAPI/UserController.php) 与 [NodeToken](https://github.com/Anankke/SSPanel-UIM/blob/c2ab3003cc4bf70237eb6ae82b3c65f31fb1f051/src/Middleware/NodeToken.php)。支持范围以该基线和下述字段为准。
 
 ## SSPanel-UIM WebAPI
 
 在 SSPanel `config/.config.php` 启用 `webAPI`，设置 `webAPIUrl` 为实际 HTTPS 接口根地址，设置随机 `muKey`。开启 `checkNodeIp` 时，节点实际出口 IP 必须符合面板检查。面板自身还可能启用访问频率限制。
 
-本地配置只填 `ApiHost`、`ApiKey`（对应 `muKey`）、`NodeID`。不要使用用户订阅 token 或管理后台 URL，也不要将面板节点的独立密码当成当前 WebAPI 的 muKey。
+接入字段见[配置参考](configuration.md#最小配置)；SSPanel-UIM 的 `ApiKey` 对应 `muKey`。
 
 | 请求                                        | 用途                             |
 | ------------------------------------------- | -------------------------------- |
@@ -109,17 +109,9 @@ XHTTP 使用 `network: xhttp`（也接受 `splithttp`）、`path`、`host`。VLE
 
 需要 REALITY 时使用 `relay-node x25519` 生成密钥，将私钥和服务端参数放在面板；公钥与 Short ID 用于订阅。后端使用面板下发的 REALITY 参数。常规的客户端 `allow_insecure`、`mux` 等订阅选项不被当作服务器证书或后端进程设置。
 
-## 接入验证
-
-1. 创建受支持的面板节点，填写明确的实际监听端口与传输。
-2. 用三个字段连接节点；普通 TLS 节点选择 RelayPanel 托管证书或准备 `certs/<NodeID>/` 下的配对证书。
-3. 先执行本地 `--check`，再前台启动；校验失败不会建立受控监听。
-4. 用实际订阅客户端完成 TCP / UDP 转发，核对轮询后的流量和在线列表。
-5. 测试面板更新和用户撤销。面板明确停用、移除或判定节点流量耗尽时，后端停止该节点并继续轮询；网络故障保留正在运行的节点。
-
 ## RelayPanel 的 VLESS 扩展
 
-[RelayPanel](https://github.com/Albert-Zhan/relay-panel) 已提供 VLESS 管理表单、REALITY 自动密钥和客户端导出。节点只配置 ApiHost / ApiKey / NodeID。面板、RelayNode 和客户端均需支持所选扩展。
+RelayPanel 提供 VLESS 表单、REALITY 密钥生成和客户端导出。面板与客户端均需支持所选组合。
 
 - sort=11 + `enable_vless: true` 表示 VLESS，`flow` 支持空或 `xtls-rprx-vision`。
 - `security: reality` + `reality-opts` 提供目标、允许的 SNI、X25519 私钥与 Short ID；客户端仅使用派生公钥。
@@ -128,6 +120,6 @@ XHTTP 使用 `network: xhttp`（也接受 `splithttp`）、`path`、`host`。VLE
 - 未启用 Encryption 时，Vision 需要 TCP/RAW + TLS 或 REALITY；启用 Encryption 后可在 WS、gRPC、HTTPUpgrade、XHTTP 上使用 Vision。
 - REALITY 支持 TCP/RAW、gRPC、XHTTP；WS / HTTPUpgrade 使用普通 TLS 或受信链路，不支持 REALITY。
 
-设置与部署详见 [RelayPanel 文档](https://github.com/Albert-Zhan/relay-panel)。这些字段是本项目的兼容扩展，不代表官方 SSPanel master 原生支持全部 VLESS 订阅配置。
+这些字段属于本项目扩展，使用 SSPanel-UIM 时需配套客户端订阅实现。
 
-RelayPanel 还支持独立的 `data.extensions.relay_node.version=1` 证书扩展。普通 SSPanel 未返回该扩展时沿用本地文件；不会调用托管证书接口。字段和续期行为见[证书管理](certificates.md)。
+证书扩展、来源选择与续期见[证书管理](certificates.md)。

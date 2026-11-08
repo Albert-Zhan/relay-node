@@ -1,4 +1,4 @@
-# 日常配置只需要这三个字段。协议、端口和传输由 SSPanel 下发。
+# 日常配置只需要这三个字段。协议、端口和传输由面板下发。
 ApiHost: https://panel.example.com
 ApiKey: CHANGE_ME
 NodeID: 1
