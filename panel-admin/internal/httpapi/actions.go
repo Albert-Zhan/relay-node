@@ -45,6 +45,9 @@ func (s *Server) userConnections(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	s.connectionsFor(c, user)
+}
+func (s *Server) connectionsFor(c *gin.Context, user store.User) {
 	nodes, credentials, err := s.clientNodes(c.Request.Context(), user, time.Now())
 	if err != nil {
 		fail(c, err)

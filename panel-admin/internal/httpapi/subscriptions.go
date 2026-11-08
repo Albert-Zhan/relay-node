@@ -37,6 +37,10 @@ func (s *Server) subscriptionInfo(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	s.subscriptionInfoFor(c, user)
+}
+func (s *Server) subscriptionInfoFor(c *gin.Context, user store.User) {
+	id := user.ID
 	view := gin.H{"initialized": false, "enabled": false, "urls": gin.H{}, "access_state": user.AccessState(time.Now()), "recent_requests": []subscriptionRequest{}}
 	var sub store.UserSubscription
 	err := s.Store.DB.WithContext(c.Request.Context()).First(&sub, "user_id = ?", id).Error
@@ -96,25 +100,33 @@ func (s *Server) changeSubscription(c *gin.Context, action string) {
 	if !ok {
 		return
 	}
-	enabled := false
-	if action == "status" {
-		var body struct {
-			Enabled *bool `json:"enabled"`
-		}
-		if !bind(c, &body) {
-			return
-		}
-		if body.Enabled == nil {
-			bad(c, "缺少启用状态")
-			return
-		}
-		enabled = *body.Enabled
+	enabled, ok := subscriptionChangeInput(c, action)
+	if !ok {
+		return
 	}
+
 	if err := s.Store.ChangeSubscription(c.Request.Context(), id, adminFrom(c).ID, c.ClientIP(), action, enabled); err != nil {
 		fail(c, err)
 		return
 	}
 	s.subscriptionInfo(c)
+}
+
+func subscriptionChangeInput(c *gin.Context, action string) (bool, bool) {
+	if action != "status" {
+		return false, true
+	}
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !bind(c, &body) {
+		return false, false
+	}
+	if body.Enabled == nil {
+		bad(c, "缺少启用状态")
+		return false, false
+	}
+	return *body.Enabled, true
 }
 
 var subscriptionLimiter = redis.NewScript(`local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],60) end; return n`)

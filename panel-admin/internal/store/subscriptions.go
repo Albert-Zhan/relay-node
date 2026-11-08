@@ -37,10 +37,28 @@ func (s *Store) SubscriptionToken(sub UserSubscription) (string, error) {
 // User locking serializes create, rotation and status changes even before a
 // subscription row exists. Mutations and their secret-free audit commit together.
 func (s *Store) ChangeSubscription(ctx context.Context, id, actor uint64, ip, action string, enabled bool) error {
+	return s.changeSubscription(ctx, id, actor, ip, action, enabled, 0)
+}
+func (s *Store) ChangeOwnSubscription(ctx context.Context, id uint64, version int64, ip, action string, enabled bool) error {
+	if version < 1 {
+		return ErrPortalPassword
+	}
+	return s.changeSubscription(ctx, id, id, ip, action, enabled, version)
+}
+func (s *Store) changeSubscription(ctx context.Context, id, actor uint64, ip, action string, enabled bool, portalVersion int64) error {
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var user User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, "id = ? AND deleted_at IS NULL", id).Error; err != nil {
 			return err
+		}
+		if portalVersion > 0 {
+			var account PortalAccount
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&account, "user_id = ?", id).Error; err != nil {
+				return err
+			}
+			if account.Disabled || account.SessionVersion != portalVersion {
+				return ErrPortalPassword
+			}
 		}
 		var sub UserSubscription
 		err := tx.First(&sub, "user_id = ?", id).Error
@@ -82,6 +100,9 @@ func (s *Store) ChangeSubscription(ctx context.Context, id, actor uint64, ip, ac
 		auditAction := "user.subscription_" + action
 		if action == "rotate" {
 			auditAction = "user.subscription_reset"
+		}
+		if portalVersion > 0 {
+			return PortalAuditTx(tx, id, auditAction, ip)
 		}
 		return AuditTx(tx, actor, auditAction, fmt.Sprint(id), ip)
 	})

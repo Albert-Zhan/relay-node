@@ -58,7 +58,9 @@ type userInput struct {
 type userView struct {
 	AccessState store.AccessState `json:"access_state"`
 	store.User
-	NodeIDs []uint64 `json:"node_ids"`
+	NodeIDs        []uint64 `json:"node_ids"`
+	PortalEmail    string   `json:"portal_email"`
+	PortalDisabled bool     `json:"portal_disabled"`
 }
 
 func (s *Server) nodeConfigView(node store.Node) (nodeView, error) {
@@ -246,7 +248,7 @@ func (s *Server) listUsers(c *gin.Context) {
 	page, size := pagination(c)
 	query := s.Store.DB.WithContext(c.Request.Context()).Model(&store.User{}).Where("deleted_at IS NULL")
 	if q := strings.TrimSpace(c.Query("q")); q != "" {
-		query = query.Where("name LIKE ?", "%"+q+"%")
+		query = query.Where("name LIKE ? OR id IN (SELECT user_id FROM portal_accounts WHERE email LIKE ?)", "%"+q+"%", "%"+q+"%")
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -269,6 +271,17 @@ func (s *Server) listUsers(c *gin.Context) {
 			return
 		}
 	}
+	accounts := []store.PortalAccount{}
+	if len(ids) > 0 {
+		if err := s.Store.DB.WithContext(c.Request.Context()).Select("user_id", "email", "disabled").Where("user_id IN ?", ids).Find(&accounts).Error; err != nil {
+			fail(c, err)
+			return
+		}
+	}
+	byAccount := make(map[uint64]store.PortalAccount)
+	for _, account := range accounts {
+		byAccount[account.UserID] = account
+	}
 	byUser := make(map[uint64][]uint64)
 	for _, binding := range bindings {
 		byUser[binding.UserID] = append(byUser[binding.UserID], binding.NodeID)
@@ -279,7 +292,7 @@ func (s *Server) listUsers(c *gin.Context) {
 		if assigned == nil {
 			assigned = []uint64{}
 		}
-		views = append(views, userView{AccessState: user.AccessState(time.Now()), User: user, NodeIDs: assigned})
+		views = append(views, userView{AccessState: user.AccessState(time.Now()), User: user, NodeIDs: assigned, PortalEmail: byAccount[user.ID].Email, PortalDisabled: byAccount[user.ID].Disabled})
 	}
 	writeJSON(c, 200, gin.H{"items": views, "total": total, "page": page, "page_size": size})
 }

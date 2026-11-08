@@ -77,7 +77,7 @@ func New(cfg config.Config, s *store.Store, r *redis.Client) (*Server, error) {
 	admin.GET("/session", func(c *gin.Context) {
 		a := adminFrom(c)
 		sess := c.MustGet("session").(session)
-		writeJSON(c, 200, gin.H{"name": a.Name, "csrf_token": sess.CSRF})
+		writeJSON(c, 200, gin.H{"role": "admin", "name": a.Name, "csrf_token": sess.CSRF})
 	})
 	admin.POST("/logout", app.logout)
 	admin.POST("/password", app.changePassword)
@@ -130,6 +130,7 @@ func New(cfg config.Config, s *store.Store, r *redis.Client) (*Server, error) {
 	managed.POST("/traffic", app.managedTraffic)
 	managed.POST("/status", app.managedRuntime)
 	app.registerNodeAPI()
+	app.registerPortalAPI(admin)
 	router.NoRoute(app.static)
 	return app, nil
 }
@@ -279,7 +280,7 @@ func (s *Server) login(c *gin.Context) {
 		return
 	}
 	s.setCookie(c, token, 8*3600)
-	writeJSON(c, 200, gin.H{"name": admin.Name, "csrf_token": sess.CSRF})
+	writeJSON(c, 200, gin.H{"role": "admin", "name": admin.Name, "csrf_token": sess.CSRF})
 }
 
 func (s *Server) setCookie(c *gin.Context, token string, maxAge int) {
