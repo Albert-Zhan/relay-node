@@ -1,19 +1,19 @@
 # TLS 证书管理
 
-[配置参考](configuration.md) · [Panel Admin 证书设置](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/docs/certificates.md)
+[配置参考](configuration.md) · [RelayPanel 证书设置](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/certificates.md)
 
 普通 TLS 有两种来源，不增加最小节点配置字段：
 
 | 面板下发                                                   | 节点行为                                                                                 | 续期责任                                   |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------ |
 | 没有证书扩展，包括官方 SSPanel                             | 默认读取 `certs/<NodeID>/fullchain.pem`、`privkey.pem`；显式 `Backend.CertConfig` 仍生效 | 外部工具，或显式配置的节点本地 ACME        |
-| `extensions.xrayr.version=1` 且 `certificate.source=panel` | 使用绑定证书 ID / 版本，通过独立接口下载、校验并缓存                                     | Panel Admin 后台任务；上传模式需管理员更新 |
+| `extensions.xrayr.version=1` 且 `certificate.source=panel` | 使用绑定证书 ID / 版本，通过独立接口下载、校验并缓存                                     | RelayPanel 后台任务；上传模式需管理员更新 |
 
 仅根据明确扩展选择策略，不根据字段缺失推测面板使用 PHP 或 Go。REALITY、SS2022、未启用 TLS 的节点不申请证书；REALITY 仍使用其独立密钥。
 
 ## 使用托管模式
 
-1. 在 Panel Admin“证书管理”创建 DNS 自动签发证书或上传 PEM 证书 / 私钥。
+1. 在 RelayPanel“证书管理”创建 DNS 自动签发证书或上传 PEM 证书 / 私钥。
 2. 编辑普通 TLS 节点，设置 SNI，在“证书来源”选择证书。证书域名必须覆盖 SNI；未设置 SNI 时覆盖节点连接地址。
 3. 使用兼容本扩展的 XrayR，保留 `ApiHost`、`ApiKey`、`NodeID` 三个字段即可。生产 `ApiHost` 必须为 HTTPS。
 4. 查看面板中期望版本与各节点实际应用版本；证书更新在下一轮节点同步后生效。
@@ -30,4 +30,4 @@
 - 下载成功不等于应用成功。后端安装完成后才上报实际版本；上报失败会重试。面板显示的旧版本可帮助发现下载、权限或应用问题。
 - 通过重建受影响节点加载新证书，可能断开该节点现有连接；失败时按现有回滚机制恢复旧配置。无需重启整套后端，但不保证连接不中断。
 
-DNS 自动签发与续期运行在 **panel-admin**。上传证书不会自动续期；节点本地文件可以由外部 certbot / acme.sh 等更新，后端按证书检查周期检测。两种自动签发方式不要同时管理同一节点的证书。
+DNS 自动签发与续期运行在 **RelayPanel**。上传证书不会自动续期；节点本地文件可以由外部 certbot / acme.sh 等更新，后端按证书检查周期检测。两种自动签发方式不要同时管理同一节点的证书。

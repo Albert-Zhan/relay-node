@@ -24,7 +24,7 @@ XrayR -c /etc/XrayR/config.yml --check
 | HTTP 404                  | 是否启用了 SSPanel master WebAPI；`ApiHost` 只填根地址                                             |
 | `invalid panel data`      | 面板版本与返回 JSON 格式、用户资格和错误日志；原始响应正文不会写入普通诊断日志                     |
 | `invalid JSON field type` | 数字、字符串、布尔字段类型是否与所用后端版本匹配                                                   |
-| 面板显示离线但代理仍可用  | 查看节点同步请求、面板心跳机制；SSPanel-UIM 通过用户接口拉取更新心跳；panel-admin 另有运行状态确认 |
+| 面板显示离线但代理仍可用  | 查看节点同步请求、面板心跳机制；SSPanel-UIM 通过用户接口拉取更新心跳；RelayPanel 另有运行状态确认 |
 
 核对服务器时间、节点到面板的 HTTPS 证书和 DNS。接口故障时保留的旧状态不表示面板变更已经应用。首次启动仍需获取节点与用户；托管证书的磁盘缓存不提供节点配置的离线恢复。
 
@@ -50,7 +50,7 @@ ss -lntup
 
 ## 证书问题
 
-Panel Admin 托管模式先查看“证书管理”的签发状态、期望版本与各节点实际版本。首次等待时节点不会开放 TLS 监听；检查面板 DNS 权限、HTTPS、受信反代的 X-Forwarded-Proto、节点白名单、缓存可写权限和 SNI。上传证书需自行更新；测试 CA / 私有 CA 需客户端另外信任。详见[证书管理](certificates.md)。
+RelayPanel 托管模式先查看“证书管理”的签发状态、期望版本与各节点实际版本。首次等待时节点不会开放 TLS 监听；检查面板 DNS 权限、HTTPS、受信反代的 X-Forwarded-Proto、节点白名单、缓存可写权限和 SNI。上传证书需自行更新；测试 CA / 私有 CA 需客户端另外信任。详见[证书管理](certificates.md)。
 
 以下针对未启用面板证书扩展的节点：
 
@@ -70,4 +70,4 @@ Redis 失败时，`FailClosed` 控制新连接准入；`LeaseLossPolicy` 控制�
 
 先确认 `Backend.DisableUploadTraffic` 未开启、面板接口支持该协议和节点，等待至少一个实际轮询周期。SSPanel 接收原始字节并自行应用倍率，不能在节点再乘一次。
 
-已落盘的流量批次会保留重试；panel-admin 扩展去重，SSPanel 的 `/mod_mu/users/traffic` 不保证幂等。检查状态目录权限、磁盘容量和后台积压；未落盘数据仍可能在进程崩溃时丢失，见[可靠性说明](reliability.md)。配置成功重载会中断连接；主配置中字段错误则拒绝切换。单独修改 DNS / 路由文件不会自动触发主配置重载。
+已落盘的流量批次会保留重试；RelayPanel 扩展去重，SSPanel 的 `/mod_mu/users/traffic` 不保证幂等。检查状态目录权限、磁盘容量和后台积压；未落盘数据仍可能在进程崩溃时丢失，见[可靠性说明](reliability.md)。配置成功重载会中断连接；主配置中字段错误则拒绝切换。单独修改 DNS / 路由文件不会自动触发主配置重载。

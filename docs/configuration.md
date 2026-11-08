@@ -2,7 +2,7 @@
 
 [文档目录](README.md) · [面板对接](sspanel.md)
 
-主配置使用 `.yml` 或 `.yaml`，接入 panel-admin 或 SSPanel-UIM WebAPI；未知字段会报错。协议和端口由面板下发，本地填写连接信息及可选的进程设置。
+主配置使用 `.yml` 或 `.yaml`，接入 RelayPanel 或 SSPanel-UIM WebAPI；未知字段会报错。协议和端口由面板下发，本地填写连接信息及可选的进程设置。
 
 ## 最小配置
 
@@ -15,7 +15,7 @@ NodeID: 1
 | 字段      | 要求                                                                                     |
 | --------- | ---------------------------------------------------------------------------------------- |
 | `ApiHost` | 必填 HTTP(S) 根地址；允许端口和尾部 `/`，不接受路径、查询参数、URL 用户名密码或 fragment |
-| `ApiKey`  | 必填，panel-admin 节点独立接入密钥或 SSPanel WebAPI 的 `muKey`                           |
+| `ApiKey`  | 必填，RelayPanel 节点独立接入密钥或 SSPanel WebAPI 的 `muKey`                           |
 | `NodeID`  | 必填正整数，面板后台节点 ID                                                              |
 
 协议从 `/mod_mu/nodes/<NodeID>/info` 的 `sort` 识别，端口和传输从 `custom_config` 读取。返回的 `type` 是应用名称，不是协议。用户密码、UUID、SS2022 用户密钥及限制从用户接口读取，不在本地重复填写。
@@ -76,14 +76,14 @@ RouteConfigPath: route.json
 
 ## TLS 证书
 
-Panel Admin 托管模式的签发与续期由面板后台执行；以下 `Backend.CertConfig` 用于没有证书扩展的节点。显式扩展优先于进程级本地证书配置。
+RelayPanel 托管模式的签发与续期由面板后台执行；以下 `Backend.CertConfig` 用于没有证书扩展的节点。显式扩展优先于进程级本地证书配置。
 
 未下发证书扩展的 TLS 节点默认读取主配置旁：
 
 - `certs/<NodeID>/fullchain.pem`
 - `certs/<NodeID>/privkey.pem`
 
-例如 `/etc/XrayR/config.yml` 的节点 `1` 使用 `/etc/XrayR/certs/1/`。未启用 TLS 的节点不读取这些文件。提供配对证书和私钥，并使运行用户有读取权限；需要实际有效的证书和私钥。Panel Admin 可通过显式证书扩展接管普通 TLS 证书，下载后使用独立本地缓存；未下发扩展时不会改变本地文件策略，详见[证书管理](certificates.md)。
+例如 `/etc/XrayR/config.yml` 的节点 `1` 使用 `/etc/XrayR/certs/1/`。未启用 TLS 的节点不读取这些文件。提供配对证书和私钥，并使运行用户有读取权限；需要实际有效的证书和私钥。RelayPanel 可通过显式证书扩展接管普通 TLS 证书，下载后使用独立本地缓存；未下发扩展时不会改变本地文件策略，详见[证书管理](certificates.md)。
 
 自定义位置：
 
@@ -146,4 +146,4 @@ Redis 的 `Timeout` 为秒且必须 >0，`Expiry` 至少 3 秒。还可设置 `R
 
 `StateDir` 默认使用配置目录的 `data/`（可由 `XRAYR_STATE_DIR` 环境变量提供默认路径）；`TrafficQueueLimitMiB` 默认 256，范围 16–4096。相对目录相对于主配置文件，运行账户需有写权限。`Backend.UpdatePeriodic` 范围为 1–86400 秒。详见[可靠计量、队列与运行状态](reliability.md)。
 
-`AuditQueueLimitMiB` 默认 64，范围 16–1024，独立限制审计事件正文容量；与流量队列共用 `StateDir`，详见[访问审计](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/docs/detection.md)。
+`AuditQueueLimitMiB` 默认 64，范围 16–1024，独立限制审计事件正文容量；与流量队列共用 `StateDir`，详见[访问审计](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/detection.md)。

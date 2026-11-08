@@ -2,11 +2,11 @@
 
 [文档目录](README.md) · [配置参考](configuration.md)
 
-推荐使用仓库内的 [panel-admin](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/README.md)。它提供节点与用户管理、套餐与支付、客户端订阅，并与 XrayR 的证书、计量、审计和运行状态扩展配套。
+推荐使用 [RelayPanel](https://github.com/Albert-Zhan/relay-panel/blob/main/README.md)。它提供节点与用户管理、套餐与支付、客户端订阅，并与 XrayR 的证书、计量、审计和运行状态扩展配套。
 
 | 面板        | 接入方式                                                | 能力范围                                                              |
 | ----------- | ------------------------------------------------------- | --------------------------------------------------------------------- |
-| panel-admin | 创建节点，复制 `ApiHost` / 节点独立 `ApiKey` / `NodeID` | 支持本项目协议表单、订阅、托管证书、幂等计量、时段倍率及状态确认      |
+| RelayPanel | 创建节点，复制 `ApiHost` / 节点独立 `ApiKey` / `NodeID` | 支持本项目协议表单、订阅、托管证书、幂等计量、时段倍率及状态确认      |
 | SSPanel-UIM | 开启 WebAPI，填写面板根地址、`muKey` 和节点 ID          | 支持下述 `/mod_mu` 接口；自定义协议扩展需面板下发字段与客户端配置匹配 |
 
 节点按面板明确声明的能力选择扩展，不以面板名称判断。
@@ -112,14 +112,14 @@ XHTTP 使用 `network: xhttp`（也接受 `splithttp`）、`path`、`host`。VLE
 ## 接入验证
 
 1. 创建受支持的面板节点，填写明确的实际监听端口与传输。
-2. 用三个字段连接节点；普通 TLS 节点选择 Panel Admin 托管证书或准备 `certs/<NodeID>/` 下的配对证书。
+2. 用三个字段连接节点；普通 TLS 节点选择 RelayPanel 托管证书或准备 `certs/<NodeID>/` 下的配对证书。
 3. 先执行本地 `--check`，再前台启动；校验失败不会建立受控监听。
 4. 用实际订阅客户端完成 TCP / UDP 转发，核对轮询后的流量和在线列表。
 5. 测试面板更新和用户撤销。面板明确停用、移除或判定节点流量耗尽时，后端停止该节点并继续轮询；网络故障保留正在运行的节点。
 
-## Panel Admin 的 VLESS 扩展
+## RelayPanel 的 VLESS 扩展
 
-仓库内 `panel-admin` 已提供 VLESS 管理表单、REALITY 自动密钥和客户端导出。节点只配置 ApiHost / ApiKey / NodeID。面板、XrayR 和客户端均需支持所选扩展。
+[RelayPanel](https://github.com/Albert-Zhan/relay-panel) 已提供 VLESS 管理表单、REALITY 自动密钥和客户端导出。节点只配置 ApiHost / ApiKey / NodeID。面板、XrayR 和客户端均需支持所选扩展。
 
 - sort=11 + `enable_vless: true` 表示 VLESS，`flow` 支持空或 `xtls-rprx-vision`。
 - `security: reality` + `reality-opts` 提供目标、允许的 SNI、X25519 私钥与 Short ID；客户端仅使用派生公钥。
@@ -128,6 +128,6 @@ XHTTP 使用 `network: xhttp`（也接受 `splithttp`）、`path`、`host`。VLE
 - 未启用 Encryption 时，Vision 需要 TCP/RAW + TLS 或 REALITY；启用 Encryption 后可在 WS、gRPC、HTTPUpgrade、XHTTP 上使用 Vision。
 - REALITY 支持 TCP/RAW、gRPC、XHTTP；WS / HTTPUpgrade 使用普通 TLS 或受信链路，不支持 REALITY。
 
-设置与部署详见 [Panel Admin 文档](https://github.com/Albert-Zhan/xrayR/tree/dev/panel-admin)。这些字段是本项目的兼容扩展，不代表官方 SSPanel master 原生支持全部 VLESS 订阅配置。
+设置与部署详见 [RelayPanel 文档](https://github.com/Albert-Zhan/relay-panel)。这些字段是本项目的兼容扩展，不代表官方 SSPanel master 原生支持全部 VLESS 订阅配置。
 
-Panel Admin 还支持独立的 `data.extensions.xrayr.version=1` 证书扩展。普通 SSPanel 未返回该扩展时沿用本地文件；不会调用托管证书接口。字段和续期行为见[证书管理](certificates.md)。
+RelayPanel 还支持独立的 `data.extensions.xrayr.version=1` 证书扩展。普通 SSPanel 未返回该扩展时沿用本地文件；不会调用托管证书接口。字段和续期行为见[证书管理](certificates.md)。

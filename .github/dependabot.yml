@@ -11,27 +11,6 @@ updates:
         patterns: ['*']
         exclude-patterns: [github.com/xtls/xray-core, github.com/go-acme/lego/v4]
         update-types: [minor, patch]
-  - package-ecosystem: gomod
-    directory: /panel-admin
-    target-branch: dev
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      go-maintenance:
-        patterns: ['*']
-        update-types: [minor, patch]
-  - package-ecosystem: npm
-    directory: /panel-admin/web
-    target-branch: dev
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      react:
-        patterns: [react, react-dom, '@types/react', '@types/react-dom']
-      vite:
-        patterns: [vite, '@vitejs/plugin-react']
   - package-ecosystem: github-actions
     directory: /
     target-branch: dev
@@ -43,12 +22,6 @@ updates:
         update-types: [minor, patch]
   - package-ecosystem: docker
     directory: /
-    target-branch: dev
-    schedule:
-      interval: monthly
-    open-pull-requests-limit: 2
-  - package-ecosystem: docker
-    directory: /panel-admin
     target-branch: dev
     schedule:
       interval: monthly

@@ -28,8 +28,8 @@ XrayR x25519
 
 ## 第一次启动
 
-1. 在 panel-admin 创建节点并复制接入配置；使用 SSPanel-UIM 时开启 WebAPI，设置协议类型和 `custom_config.offset_port_node`。
-2. 生成配置，填写三个连接字段；普通 TLS 节点选择 Panel Admin 托管或准备本地配对证书（默认 `certs/<NodeID>/`）。
+1. 在 RelayPanel 创建节点并复制接入配置；使用 SSPanel-UIM 时开启 WebAPI，设置协议类型和 `custom_config.offset_port_node`。
+2. 生成配置，填写三个连接字段；普通 TLS 节点选择 RelayPanel 托管或准备本地配对证书（默认 `certs/<NodeID>/`）。
 3. 执行 `--check`。它只验证本地格式、连接字段和基础核心设置，不联系面板，也不检查受控节点的协议和证书。
 4. 前台正常启动。程序先获取节点、用户、规则，并验证协议与证书，之后才启动受控监听。托管证书首次未就绪的节点保持等待并轮询，不影响其他可用节点。
 5. 用真实订阅客户端产生少量流量，核对面板计量，再交给 systemd / Docker 管理。
@@ -59,7 +59,7 @@ SIGINT / SIGTERM 取消轮询、关闭受控连接、采集计量并尝试最终
 
 计数器原子采集后暂存内存，写入本机 SQLite 不可变批次，按最多 500 行、每方向最多 1 TiB 分批上报，单个用户的超额积压也会拆分。每批成功后只移除该批已确认量。失败保留重试，期间新增流量进入下一轮。配置重载按面板地址、节点 ID 转移待报量；移除节点的已落盘记录保留在数据目录，同一身份重新加入后继续处理。
 
-已落盘批次可跨进程恢复；未采集或未落盘的数据仍可能在崩溃时丢失。panel-admin 扩展通过固定批次 ID 防止重试重复计费；PHP SSPanel 兼容接口仍存在模糊投递的重复计费风险。上报原始字节，倍率由面板处理。详见[可靠性说明](reliability.md)。
+已落盘批次可跨进程恢复；未采集或未落盘的数据仍可能在崩溃时丢失。RelayPanel 扩展通过固定批次 ID 防止重试重复计费；PHP SSPanel 兼容接口仍存在模糊投递的重复计费风险。上报原始字节，倍率由面板处理。详见[可靠性说明](reliability.md)。
 
 ## 限制、规则与日志
 
@@ -67,7 +67,7 @@ IP 限制计算不同来源 IP，在线列表包含最近两分钟有活动的 I
 
 规则以连接目标为输入，不是完整载荷审计。日志只输出受控错误分类和请求元数据，不打印面板正文、API 密钥和用户凭据。`Log.Level: debug` 不启用完整 HTTP 抓包。
 
-使用 panel-admin 时，可在后台的“访问审计”管理域名、IP/CIDR 和正则规则，设置拦截或仅记录，查看节点上报的命中日志。规则错误保留上一版有效配置；事件 ID 用于审计重试去重；流量优先使用 panel-admin 声明的幂等扩展，未声明扩展的面板使用 `/mod_mu` 接口。详见[访问审计说明](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/docs/detection.md)。
+使用 RelayPanel 时，可在后台的“访问审计”管理域名、IP/CIDR 和正则规则，设置拦截或仅记录，查看节点上报的命中日志。规则错误保留上一版有效配置；事件 ID 用于审计重试去重；流量优先使用 RelayPanel 声明的幂等扩展，未声明扩展的面板使用 `/mod_mu` 接口。详见[访问审计说明](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/detection.md)。
 
 ```bash
 sudo journalctl -u XrayR -f
@@ -76,7 +76,7 @@ docker logs --tail 100 -f xrayr
 
 ## 证书维护
 
-Panel Admin 托管证书在节点同步时检查版本，签发和续期由面板执行；没有证书扩展时沿用本地策略，见[证书管理](certificates.md)。
+RelayPanel 托管证书在节点同步时检查版本，签发和续期由面板执行；没有证书扩展时沿用本地策略，见[证书管理](certificates.md)。
 
 `Backend.UpdatePeriodic` 按分钟控制本地证书检查，默认 60 分钟。`file` 模式读取外部工具更新的证书，`dns/http/tls` 模式负责相应 ACME 续期。更新通过配对检查后重建节点，已有连接会中断。
 

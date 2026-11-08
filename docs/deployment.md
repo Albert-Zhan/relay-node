@@ -9,8 +9,8 @@
 构建机安装与 `go.mod` 一致的 Go 工具链。运行机器无需安装 Go。
 
 ```bash
-git clone --branch dev https://github.com/Albert-Zhan/xrayR.git
-cd xrayR
+git clone --branch dev https://github.com/Albert-Zhan/relay-node.git
+cd relay-node
 VERSION=dev bash scripts/build.sh
 ./dist/XrayR version
 ./dist/XrayR init
@@ -52,7 +52,7 @@ sudo journalctl -u XrayR -n 100 --no-pager
 
 ### 源码目录使用 Compose
 
-仓库根目录提供 [docker-compose.yml](https://github.com/Albert-Zhan/xrayR/blob/dev/docker-compose.yml)，只部署节点后端。安装 Docker Engine 与 Compose v2，在源码根目录执行：
+仓库根目录提供 [docker-compose.yml](https://github.com/Albert-Zhan/relay-node/blob/dev/docker-compose.yml)，只部署节点后端。安装 Docker Engine 与 Compose v2，在源码根目录执行：
 
 ```bash
 mkdir -p node
@@ -61,7 +61,7 @@ docker compose run --rm xrayr init
 sudoedit node/config.yml
 ```
 
-填写 `ApiHost`、`ApiKey`、`NodeID`，在面板中设置节点协议与端口。普通 TLS 节点可在 Panel Admin 绑定托管证书，或把证书放到 `node/certs/<NodeID>/`。然后校验并启动：
+填写 `ApiHost`、`ApiKey`、`NodeID`，在面板中设置节点协议与端口。普通 TLS 节点可在 RelayPanel 绑定托管证书，或把证书放到 `node/certs/<NodeID>/`。然后校验并启动：
 
 ```bash
 docker compose run --rm xrayr --check
@@ -73,7 +73,7 @@ docker compose logs --tail 100 -f xrayr
 
 默认挂载源码旁的 `node/` 到容器 `/etc/XrayR`，必须提前创建该目录；缺失时直接报错，避免误用 Docker 自动创建的空目录。配置中的证书、DNS、路由和文件日志路径需位于该挂载目录下；临时文件可写入 `/tmp`。
 
-使用 Linux `host` 网络，不需要列出或映射面板动态下发的 TCP / UDP 端口。容器直接占用宿主机端口，需要检查防火墙和端口冲突。面板若在同一主机的 `panel-admin/docker-compose.yml` 中运行，可使用其已发布的 `http://127.0.0.1:8080`；其他主机填写节点实际可达的面板地址。
+使用 Linux `host` 网络，不需要列出或映射面板动态下发的 TCP / UDP 端口。容器直接占用宿主机端口，需要检查防火墙和端口冲突。RelayPanel 若在同一主机按其 [Compose 配置](https://github.com/Albert-Zhan/relay-panel/blob/main/docker-compose.yml) 运行，可使用其已发布的 `http://127.0.0.1:8080`；其他主机填写节点实际可达的面板地址。
 
 | 环境变量                                              | 默认值                        | 用途                         |
 | ----------------------------------------------------- | ----------------------------- | ---------------------------- |
@@ -87,7 +87,7 @@ docker compose logs --tail 100 -f xrayr
 
 容器默认使用 root，保留低端口绑定与配置目录读写所需的 `NET_BIND_SERVICE`、`DAC_OVERRIDE`，其余 capability 全部移除。根文件系统只读，配置卷可写以支持证书续期；同时启用禁止提权、进程数量限制和日志轮转，停止等待 90 秒。切换到非 root UID/GID 前，应调整整个配置目录的所有者，使用高于 1023 的监听端口；证书优先使用 DNS 验证或外部签发，并检查实际运行权限。
 
-`panel-admin/docker-compose.yml` 独立部署管理后台、MySQL 和 Redis；节点无需安装这两个数据服务，也无需与面板放在同一台机器。
+[RelayPanel 的 Compose 配置](https://github.com/Albert-Zhan/relay-panel/blob/main/docker-compose.yml) 独立部署管理后台、MySQL 和 Redis；节点无需安装这两个数据服务，也无需与面板放在同一台机器。
 
 ### 镜像构建与运行模板
 
@@ -103,7 +103,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 第二条命令需要先替换仓库与标签并配置推送权限。镜像不内置路由数据；使用 `geoip:` / `geosite:` 规则时，自行将与规则匹配的 `geoip.dat`、`geosite.dat` 放到挂载目录，程序会以主配置所在目录作为核心资源目录。
 
-仓库提供的 [compose.yml](https://github.com/Albert-Zhan/xrayR/blob/dev/release/compose.yml) 是仅运行镜像的示例，默认挂载 `/etc/XrayR`，没有源码构建步骤。模板位于 `release/compose.yml`。准备配置目录后，将 `XRAYR_IMAGE` 设为实际存在的 `ghcr.io/albert-zhan/xrayr:<tag>`，先 `docker compose -f compose.yml pull`，再校验和启动；私有镜像需先配置 GHCR 读取权限。当前源码的本地构建不会自动发布镜像。
+仓库提供的 [compose.yml](https://github.com/Albert-Zhan/relay-node/blob/dev/release/compose.yml) 是仅运行镜像的示例，默认挂载 `/etc/XrayR`，没有源码构建步骤。模板位于 `release/compose.yml`。准备配置目录后，将 `XRAYR_IMAGE` 设为实际存在的 `ghcr.io/albert-zhan/xrayr:<tag>`，先 `docker compose -f compose.yml pull`，再校验和启动；私有镜像需先配置 GHCR 读取权限。当前源码的本地构建不会自动发布镜像。
 
 ### 数据与端口
 

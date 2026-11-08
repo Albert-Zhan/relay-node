@@ -35,7 +35,7 @@ FROM alpine:3.23
 ARG VERSION=dev
 ARG COMMIT=unknown
 LABEL org.opencontainers.image.title="XrayR" \
-      org.opencontainers.image.source="https://github.com/Albert-Zhan/xrayR" \
+      org.opencontainers.image.source="https://github.com/Albert-Zhan/relay-node" \
       org.opencontainers.image.licenses="MPL-2.0" \
       org.opencontainers.image.version="$VERSION" \
       org.opencontainers.image.revision="$COMMIT"

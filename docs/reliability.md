@@ -23,15 +23,15 @@ TrafficQueueLimitMiB: 256
 
 同轮补报使用固定计量快照，上报期间新采集的流量进入后续批次。队列容量和积压汇总与明细在同一个 SQLite 事务内更新，确认失败时一并回滚；启动时从已提交明细校准汇总。
 
-## panel-admin 幂等计量
+## RelayPanel 幂等计量
 
-panel-admin 在节点响应的 `extensions.xrayr` 中声明 `traffic_version: 1`。XrayR 使用 HTTPS + Bearer 节点密钥调用 `/api/node/v1/traffic`；仅 loopback HTTP 开发环境可例外。
+RelayPanel 在节点响应的 `extensions.xrayr` 中声明 `traffic_version: 1`。XrayR 使用 HTTPS + Bearer 节点密钥调用 `/api/node/v1/traffic`；仅 loopback HTTP 开发环境可例外。
 
 批次 ID 和正文在落盘后固定。面板在一个 MySQL 事务中完成：锁定节点、检查批次回执、更新原始计量/倍率计费/每日统计、写入回执。响应丢失后重试同一批次，不会再次计费；同 ID 携带不同正文会被拒绝。数据库回执默认保留，不应手动清除，否则旧批次重试可能重复入账。
 
 面板声明 `traffic_time_version: 1` 时，新封存批次使用 `v1-timed` 模式，将 SQLite 中的秒级封存时间作为 `collected_at` 上报。面板按该时间选择历史计费策略及当地周时段，日统计归入该时间的 UTC 日期。未携带采集时间的批次按面板首次接收时间选择策略。每个批次整体使用一个倍率，不能按每个字节实际发生时间拆分。
 
-每个节点/用户分别保存上传、下载的千分之一字节余数，采用累计四舍五入；在相同倍率下，拆成多批与合并上报得到一致的累计计费。余数在事务中与计量同时提交，倍率变更仍保留分数；清零当前配额不清除余数。ID、正文、模式和采集时间在落盘后固定，重试不重新计费。已落盘的批次不自动切换接口或补改时间字段，详见[用户日志与时段倍率](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/docs/user-activity.md)。
+每个节点/用户分别保存上传、下载的千分之一字节余数，采用累计四舍五入；在相同倍率下，拆成多批与合并上报得到一致的累计计费。余数在事务中与计量同时提交，倍率变更仍保留分数；清零当前配额不清除余数。ID、正文、模式和采集时间在落盘后固定，重试不重新计费。已落盘的批次不自动切换接口或补改时间字段，详见[用户日志与时段倍率](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/user-activity.md)。
 
 未声明扩展的 PHP SSPanel 使用 `/mod_mu/users/traffic`。本地队列同样持久化，但该接口没有批次去重能力，不能保证响应丢失或节点收到成功后尚未完成本地删除时的重试不重复计费。已经落盘的批次不会自动改为 `/mod_mu` 请求。
 
@@ -41,7 +41,7 @@ SQLite 使用 WAL 和 `synchronous=FULL`。已完成事务提交的批次可在�
 
 尚未采集的内核计数、采集后尚未完成落盘的内存数据，在崩溃/断电时仍可能丢失。磁盘写满、权限变化或达到容量阈值时，后端保留尚未落盘的内存数据并报告 `traffic_queue_write_failed`，不会把失败写入当成成功；此时强制结束进程仍有丢失风险，应及时恢复磁盘空间或面板上报链路。
 
-队列故障不会被静默处理为一个空队列。启动时目录不可写、数据库格式不受支持、完整性检查失败或目录已被其他进程占用，会拒绝启动。运行期间的读写错误保留待报数据并在日志及 panel-admin 运行状态中显示。
+队列故障不会被静默处理为一个空队列。启动时目录不可写、数据库格式不受支持、完整性检查失败或目录已被其他进程占用，会拒绝启动。运行期间的读写错误保留待报数据并在日志及 RelayPanel 运行状态中显示。
 
 `Backend.DisableUploadTraffic: true` 表示主动丢弃待报数据，会清理该节点已经落盘及内存中的待报流量。请勿用它临时暂停计费。
 
@@ -53,7 +53,7 @@ Docker 必须保留数据目录的可写挂载。仓库 Compose 已可写挂载�
 
 ## 运行状态与应用确认
 
-panel-admin 声明 `status_version: 1` 后，XrayR 会在启动、独立上报周期及正常停止时上报运行状态。首次启动在监听和用户安装完成后才确认节点配置版本，规则安装完成后才确认规则版本；获取配置成功本身不代表应用成功。
+RelayPanel 声明 `status_version: 1` 后，XrayR 会在启动、独立上报周期及正常停止时上报运行状态。首次启动在监听和用户安装完成后才确认节点配置版本，规则安装完成后才确认规则版本；获取配置成功本身不代表应用成功。
 
 节点详情展示：
 
@@ -68,7 +68,7 @@ panel-admin 声明 `status_version: 1` 后，XrayR 会在启动、独立上报�
 
 ## 审计事件队列
 
-审计事件复用同一 SQLite，但使用独立的 `AuditQueueLimitMiB`（默认 64，范围 16–1024）和最多 100000 条限制。活动聚合、持久化、重试和省略计数的说明见[访问审计](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/docs/detection.md)。审计容量不足不占用流量逻辑额度；`DisableUploadTraffic` 只清理流量，不清理审计事件。
+审计事件复用同一 SQLite，但使用独立的 `AuditQueueLimitMiB`（默认 64，范围 16–1024）和最多 100000 条限制。活动聚合、持久化、重试和省略计数的说明见[访问审计](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/detection.md)。审计容量不足不占用流量逻辑额度；`DisableUploadTraffic` 只清理流量，不清理审计事件。
 
 状态数据库格式为 SQLite v2。程序会检查格式与完整性，不能用不识别该格式的程序打开数据目录。
 

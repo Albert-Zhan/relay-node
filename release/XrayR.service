@@ -1,6 +1,6 @@
 [Unit]
 Description=XrayR panel node backend
-Documentation=https://github.com/Albert-Zhan/xrayR
+Documentation=https://github.com/Albert-Zhan/relay-node
 Wants=network-online.target
 After=network-online.target
 

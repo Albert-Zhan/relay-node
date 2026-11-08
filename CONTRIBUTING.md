@@ -17,7 +17,6 @@
 | `common/mylego/`                   | 证书签发、存储与 DNS 服务商选择            |
 | `release/`                         | 示例配置、服务模板、发行资源               |
 | `tools/mockpanel/`                 | 手动开发用模拟面板                         |
-| `panel-admin/`                     | 独立的 Gin / GORM 管理后台与 React 前端    |
 
 ## 验证命令
 
@@ -62,10 +61,9 @@ DNS 验证仅支持 `alidns`、`cloudflare`、`dnspod`，源码构建、发行�
 - `release.yml`：统一完成发布前验证，再交叉编译并上传 ZIP 与 `SHA256SUMS`，同时调用镜像构建；手动运行只产生工作流产物，不发布 Release 或镜像。
 - `docker.yml`：由 Release 工作流复用其验证结果后调用，构建多架构 GHCR 镜像；镜像名从当前仓库推导。
 - `codeql-analysis.yml`：公开仓库自动运行；私有仓库需要符合 GitHub Code Security 的授权条件并启用代码扫描，再设 `ENABLE_CODEQL=true`，或启用后手动勾选 `run_codeql`。显示跳过不代表完成扫描。
-- `panel-admin.yml`：独立模块的 MySQL / Redis、浏览器、真实节点对接与 Docker 构建检查。
-- Dependabot：每周检查后端、面板 Go module、面板 npm 和 Actions，每月检查两个 Dockerfile。Go / Actions 的 minor、patch 分组减少 PR 数；Xray-core 与 Lego 保持单独评估，major 更新单独提交。没有自动合并。GitHub 从默认分支读取配置；`dev` 中调整的目标分支、周期等，要进入默认分支后才按该配置执行。
+- Dependabot：每周检查后端 Go module 和 Actions，每月检查节点 Dockerfile。Go / Actions 的 minor、patch 分组减少 PR 数；Xray-core 与 Lego 保持单独评估，major 更新单独提交。没有自动合并。GitHub 从默认分支读取配置；`dev` 中调整的目标分支、周期等，要进入默认分支后才按该配置执行。
 
-CodeQL 检查项目代码中的安全问题，Dependabot 提议依赖更新，`govulncheck` / npm audit 检查已知依赖漏洞，职责不同。保留 CodeQL 作为可选入口，不要求没有相应授权的私有仓库开启；Dependabot 建议保持启用，并逐项审阅升级与 CI 结果。参见 [CodeQL 可用范围](https://docs.github.com/en/code-security/concepts/code-scanning/codeql/codeql-code-scanning)和 [Dependabot 配置](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)。
+CodeQL 检查项目代码中的安全问题，Dependabot 提议依赖更新，`govulncheck` 检查已知 Go 依赖漏洞，职责不同。保留 CodeQL 作为可选入口，不要求没有相应授权的私有仓库开启；Dependabot 建议保持启用，并逐项审阅升级与 CI 结果。参见 [CodeQL 可用范围](https://docs.github.com/en/code-security/concepts/code-scanning/codeql/codeql-code-scanning)和 [Dependabot 配置](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)。
 
 在 Linux Docker 主机验证节点镜像：
 
@@ -77,6 +75,8 @@ bash scripts/test-docker.sh xrayr:ci
 测试需 Go、Python 3、curl 和 Compose v2，模拟面板与代理仅监听本机回环地址。多架构镜像构建不需要模拟器；CI 的 arm64 检查确认构建产物架构，容器运行回归在 amd64 执行。
 
 交叉编译目标以工作流矩阵为准，矩阵配置不等于所有平台都完成真实运行验证。发布前核对所有所需目标及镜像任务结果，不只检查某一个绿色 job。
+
+面板的构建、数据库与浏览器验证在 [RelayPanel 仓库](https://github.com/Albert-Zhan/relay-panel) 独立维护。需要节点联调时，按其维护指南提供本仓库构建的节点二进制与 Xray 客户端。
 
 ## 依赖、兼容与文档
 
@@ -90,4 +90,4 @@ bash scripts/test-docker.sh xrayr:ci
 
 默认示例只有 ApiHost、ApiKey、NodeID；可选后端参考在 `config.full.yml.example`，协议由面板下发。`release/config` 嵌入同源模板供 `XrayR init` 读取。主配置通过严格 YAML / mapstructure 解码到文件模型，再转换为内部运行模型；不要把内部字段重新暴露为面板协议覆盖。
 
-SSPanel 基线见 [docs/sspanel.md](docs/sspanel.md)。更新适配前重新核对 master 的节点、用户、认证和计量接口，记录核对提交。sort=0 的传统 SS 多端口和 sort=2 的 TUIC 不支持；不要通过猜测协议或静默降级处理它们。panel-admin 通过同一 WebAPI 和显式扩展能力接入。
+SSPanel 基线见 [docs/sspanel.md](docs/sspanel.md)。更新适配前重新核对 master 的节点、用户、认证和计量接口，记录核对提交。sort=0 的传统 SS 多端口和 sort=2 的 TUIC 不支持；不要通过猜测协议或静默降级处理它们。RelayPanel 通过同一 WebAPI 和显式扩展能力接入。
