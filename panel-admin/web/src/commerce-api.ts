@@ -40,6 +40,9 @@ export type Coupon = {
   expires_at: string | null;
 };
 export type Order = {
+  checkout_mode: string;
+  wallet_reserved: number;
+  wallet_paid: number;
   id: number;
   number: string;
   user_id: number;

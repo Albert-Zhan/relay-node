@@ -93,6 +93,18 @@ export function OrderDetails({ order }: { order: Order }) {
         <dt>应付</dt>
         <dd>{money(order.amount)}</dd>
       </div>
+      {order.wallet_paid > 0 && (
+        <div>
+          <dt>余额已支付</dt>
+          <dd>{money(order.wallet_paid)}</dd>
+        </div>
+      )}
+      {order.wallet_reserved > 0 && (
+        <div>
+          <dt>组合支付预付余额</dt>
+          <dd>{money(order.wallet_reserved)}</dd>
+        </div>
+      )}
       <div>
         <dt>状态</dt>
         <dd>{states[order.status]}</dd>
@@ -111,6 +123,8 @@ export function OrderDetails({ order }: { order: Order }) {
               free: "零元订单",
               alipay: "支付宝当面付",
               cryptomus: "Cryptomus",
+              "cryptomus+wallet": "Cryptomus + 余额",
+              "alipay+wallet": "支付宝当面付 + 余额",
             }[order.payment_method] || order.payment_method}
           </dd>
         </div>

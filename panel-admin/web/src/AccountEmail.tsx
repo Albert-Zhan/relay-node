@@ -1,9 +1,11 @@
+import { Turnstile } from "./Turnstile";
 import { useEffect, useState, type FormEvent } from "react";
 import { Field } from "./FormField";
 import { userApi, type UserSession } from "./portal-api";
 import { errorText } from "./commerce-api";
 
 export type Capabilities = {
+  captcha?: { enabled: boolean; available: boolean; site_key: string };
   mail_enabled: boolean;
   registration_verification: boolean;
   gateways: { id: string; name: string }[];
@@ -42,6 +44,10 @@ export function EmailCode({
   password?: string;
   change: (p: Proof) => void;
 }) {
+  const caps = useCapabilities();
+  const [captchaToken, setCaptchaToken] = useState(""),
+    [captchaRev, setCaptchaRev] = useState(0);
+  const needsCaptcha = purpose === "register" && caps.data?.captcha?.enabled;
   const [id, setID] = useState(""),
     [code, setCode] = useState(""),
     [error, setError] = useState(""),
@@ -71,7 +77,12 @@ export function EmailCode({
           ? "/email-code"
           : "/email/code",
         "POST",
-        { email, purpose, ...(purpose === "change" ? { password } : {}) },
+        {
+          email,
+          purpose,
+          captcha_token: captchaToken,
+          ...(purpose === "change" ? { password } : {}),
+        },
       );
       setID(r.challenge_id);
       setCode("");
@@ -82,14 +93,27 @@ export function EmailCode({
       setError(errorText(e));
     } finally {
       setBusy(false);
+      if (needsCaptcha) setCaptchaRev((x) => x + 1);
     }
   }
   return (
     <div className="billing-stack">
+      {needsCaptcha &&
+        (caps.data?.captcha?.available ? (
+          <Turnstile
+            siteKey={caps.data.captcha.site_key}
+            change={setCaptchaToken}
+            revision={captchaRev}
+          />
+        ) : (
+          <p className="error-box">注册验证暂时不可用，请联系管理员。</p>
+        ))}
       <button
         type="button"
         className="button"
-        disabled={busy || seconds > 0 || !email}
+        disabled={
+          busy || seconds > 0 || !email || (!!needsCaptcha && !captchaToken)
+        }
         onClick={send}
       >
         {busy

@@ -10,8 +10,9 @@ import {
   type Listing,
 } from "./commerce-api";
 import { Field } from "./FormField";
-import { BillingPagination } from "./CommerceShared";
+import { BillingPagination, CommerceDialog } from "./CommerceShared";
 export type Payment = {
+  wallet_amount: number;
   id: number;
   number: string;
   order_id: number;
@@ -68,11 +69,18 @@ export function PaymentCheckout({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [rev, setRev] = useState(0),
+    [useWallet, setUseWallet] = useState(false),
+    [balance, setBalance] = useState(0),
     tick = useVisibleRefresh(5000),
     callback = useRef(changed),
     lastQuery = useRef(0),
     lastStatus = useRef(order.status);
   callback.current = changed;
+  useEffect(() => {
+    userApi<{ wallet: { balance: number } }>("/billing")
+      .then((d) => setBalance(d.wallet.balance))
+      .catch(() => {});
+  }, [order.id, rev, data?.order.wallet_reserved]);
   useEffect(() => {
     let active = true;
     userApi<PaymentList>(`/orders/${order.id}/payments`)
@@ -127,6 +135,9 @@ export function PaymentCheckout({
       setData(
         await userApi<PaymentList>(`/orders/${order.id}/checkout`, "POST", {
           provider,
+          use_wallet: data?.order.checkout_mode
+            ? data.order.checkout_mode === "mixed"
+            : useWallet,
         }),
       );
       setRev((v) => v + 1);
@@ -164,6 +175,36 @@ export function PaymentCheckout({
               应付 {money(order.amount)}{" "}
               CNY。付款结果由服务端核实；请勿重复付款。
             </p>
+            {order.kind !== "topup" && (
+              <div>
+                <label className="messaging-check">
+                  <input
+                    type="checkbox"
+                    checked={
+                      data?.order.checkout_mode
+                        ? data.order.checkout_mode === "mixed"
+                        : useWallet
+                    }
+                    disabled={
+                      !!data?.order.checkout_mode || balance >= order.amount
+                    }
+                    onChange={(e) => setUseWallet(e.target.checked)}
+                  />
+                  使用账户余额抵扣（当前可用 {money(balance)}）
+                </label>
+                <p className="muted">
+                  {balance >= order.amount
+                    ? "余额已足够，可直接选择余额支付。"
+                    : "余额部分会先预付；取消订单或支付超时后自动退回。支付方案确定后，如需更改请取消并重新下单。"}
+                </p>
+                {!!data?.order.wallet_reserved && (
+                  <p>
+                    已预付余额 {money(data.order.wallet_reserved)}，网关需支付{" "}
+                    {money(order.amount - data.order.wallet_reserved)}。
+                  </p>
+                )}
+              </div>
+            )}
             <div className="billing-actions">
               {caps.data.gateways.map((g) => (
                 <button
@@ -265,6 +306,9 @@ export function AdminPayments() {
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(0),
     [rev, setRev] = useState(0),
+    [recovery, setRecovery] = useState<Payment | null>(null),
+    [note, setNote] = useState(""),
+    [confirm, setConfirm] = useState(false),
     caps = useCapabilities();
   useEffect(() => {
     let active = true;
@@ -353,6 +397,9 @@ export function AdminPayments() {
                   </td>
                   <td>
                     {money(p.amount)} {p.currency}
+                    {p.wallet_amount > 0 && (
+                      <small>另有余额部分 {money(p.wallet_amount)}</small>
+                    )}
                   </td>
                   <td>
                     {status[p.status]}
@@ -384,6 +431,19 @@ export function AdminPayments() {
                     >
                       {busy === p.id ? "正在查单…" : "查单补单"}
                     </button>
+                    {p.status === "review" && p.paid_at && (
+                      <button
+                        className="button small"
+                        onClick={() => {
+                          setRecovery(p);
+                          setNote("");
+                          setConfirm(false);
+                          setError("");
+                        }}
+                      >
+                        重试交付
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -395,6 +455,70 @@ export function AdminPayments() {
         </div>
         <BillingPagination total={data.total} page={page} change={setPage} />
       </section>
+      {recovery && (
+        <CommerceDialog
+          title="按原收款重试交付"
+          close={() => setRecovery(null)}
+        >
+          <p>
+            将向原网关重新核对收款，并按原订单权益交付。组合支付的余额部分会重新核对；不会新建网关收款或记为人工收款。取消、超时或已交付订单不能执行。
+          </p>
+          {error && (
+            <p className="error-box" role="alert">
+              {error}
+            </p>
+          )}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(recovery.id);
+              setError("");
+              try {
+                await api(`/payments/${recovery.id}/fulfill`, "POST", {
+                  confirm,
+                  note,
+                });
+                setRecovery(null);
+                setMessage("原收款核对与交付已完成");
+                setRev((x) => x + 1);
+              } catch (e) {
+                setError(errorText(e));
+              } finally {
+                setBusy(0);
+              }
+            }}
+          >
+            <Field label="核对收款说明">
+              <textarea
+                required
+                maxLength={500}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </Field>
+            <label className="messaging-check">
+              <input
+                type="checkbox"
+                checked={confirm}
+                onChange={(e) => setConfirm(e.target.checked)}
+              />
+              确认按原收款和原支付方案重试交付
+            </label>
+            <div className="modal-foot">
+              <button
+                type="button"
+                className="button"
+                onClick={() => setRecovery(null)}
+              >
+                取消
+              </button>
+              <button className="button primary" disabled={!!busy || !confirm}>
+                核对并重试交付
+              </button>
+            </div>
+          </form>
+        </CommerceDialog>
+      )}
     </div>
   );
 }

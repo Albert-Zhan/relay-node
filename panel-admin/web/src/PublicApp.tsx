@@ -1,3 +1,4 @@
+import { Turnstile } from "./Turnstile";
 import { NotificationCenter } from "./NotificationCenter";
 import { AccountSafety } from "./AccountSafety";
 import { HelpCenter } from "./HelpCenter";
@@ -314,6 +315,10 @@ function Home({ site }: { site: PublicSite }) {
 }
 function Auth({ site, register }: { site: PublicSite; register: boolean }) {
   const caps = useCapabilities();
+  const [captchaToken, setCaptchaToken] = useState(""),
+    [captchaRev, setCaptchaRev] = useState(0);
+  const directCaptcha =
+    register && caps.data?.captcha?.enabled && !caps.data?.mail_enabled;
   const [proof, setProof] = useState<Proof>({ challenge_id: "", code: "" });
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -333,6 +338,7 @@ function Auth({ site, register }: { site: PublicSite; register: boolean }) {
         await userApi("/register", "POST", {
           name,
           email,
+          captcha_token: captchaToken,
           ...proof,
           password,
           password_confirmation: confirmation,
@@ -356,6 +362,7 @@ function Auth({ site, register }: { site: PublicSite; register: boolean }) {
       setError(e instanceof Error ? e.message : "账户操作失败");
     } finally {
       setBusy(false);
+      if (directCaptcha) setCaptchaRev((x) => x + 1);
     }
   }
   return (
@@ -483,6 +490,18 @@ function Auth({ site, register }: { site: PublicSite; register: boolean }) {
                   />
                 </Field>
               )}
+              {directCaptcha &&
+                (caps.data?.captcha?.available ? (
+                  <Turnstile
+                    siteKey={caps.data.captcha.site_key}
+                    change={setCaptchaToken}
+                    revision={captchaRev}
+                  />
+                ) : (
+                  <p className="error-box">
+                    注册验证暂时不可用，请联系管理员。
+                  </p>
+                ))}
               {register && caps.data?.registration_verification && (
                 <EmailCode email={email} purpose="register" change={setProof} />
               )}

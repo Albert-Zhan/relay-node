@@ -103,6 +103,9 @@ export type AuditRuntime = {
   fresh?: boolean;
 };
 export type Node = {
+  traffic_reset_day: number;
+  next_traffic_reset_at: string | null;
+  last_traffic_reset_at: string | null;
   access_state: string;
   audit_runtime: AuditRuntime | null;
   audit_runtime_fresh: boolean;

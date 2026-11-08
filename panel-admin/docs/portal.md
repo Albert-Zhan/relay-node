@@ -54,8 +54,10 @@
 
 套餐、购买、充值与周期重置见[套餐与订单](commerce.md)。
 
-流程参考 [SSPanel-UIM AuthController](https://github.com/Anankke/SSPanel-Uim/blob/c2ab3003cc4bf70237eb6ae82b3c65f31fb1f051/src/Controllers/AuthController.php) 的邮箱规范化、独立登录密码和用户中心组织方式，使用现有 Go 存储与节点准入实现。首版不包含 PHP 面板的数据迁移、在线支付网关、签到、邀请、邮件验证 / 找回或 MFA。
+流程参考 [SSPanel-UIM AuthController](https://github.com/Anankke/SSPanel-Uim/blob/c2ab3003cc4bf70237eb6ae82b3c65f31fb1f051/src/Controllers/AuthController.php) 的邮箱规范化、独立登录密码和用户中心组织方式，使用现有 Go 存储与节点准入实现。当前不包含 PHP 面板的数据迁移、签到或邀请返利；在线支付、邮件验证 / 找回、用户 TOTP、管理员 MFA 和注册防刷已提供。
 
 ## 支持、安全与接入
 
 新增“我的工单”“帮助中心”“服务状态与用量”。账户安全支持显示名称、TOTP 和有效登录会话；订阅支持客户端导入、下载及本地二维码。后台“支持与教程”统一维护工单、教程、客户端目录及维护公告。升级后旧用户会话需重新登录一次，操作说明与数据口径见 [用户支持、安全与接入](user-services.md)。
+
+注册域名过滤与人机验证、管理员安全配置见 [运营与安全](operations.md)。

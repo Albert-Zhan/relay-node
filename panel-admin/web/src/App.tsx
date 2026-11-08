@@ -1,3 +1,5 @@
+import { OperationsAdmin } from "./OperationsAdmin";
+import { AdminSecurity } from "./AdminSecurity";
 import { MessagingAdmin } from "./MessagingAdmin";
 import { SupportAdmin } from "./SupportAdmin";
 import { CommerceAdmin } from "./CommerceAdmin";
@@ -45,6 +47,7 @@ const routes = [
   ["commerce", "业务管理", "billing"],
   ["support", "支持与教程", "support"],
   ["messaging", "通知与 Telegram", "support"],
+  ["operations", "运营管理", "settings"],
   ["online", "在线 IP", "globe"],
   ["detection", "访问审计", "shield"],
   ["audits", "操作日志", "history"],
@@ -309,12 +312,23 @@ function Login({ onLogin }: { onLogin: (s: Session) => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [mfa, setMFA] = useState(false),
+    [code, setCode] = useState("");
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
-      onLogin(await api<Session>("/login", "POST", { name, password }));
+      const r = await api<Session & { mfa_required?: boolean }>(
+        "/login",
+        "POST",
+        { name, password, code },
+      );
+      if (r.mfa_required) {
+        setMFA(true);
+        return;
+      }
+      onLogin(r);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -377,6 +391,17 @@ function Login({ onLogin }: { onLogin: (s: Session) => void }) {
               maxLength={72}
             />
           </Field>
+          {mfa && (
+            <Field label="管理员动态验证码 / 恢复码">
+              <input
+                required
+                autoComplete="one-time-code"
+                maxLength={30}
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+              />
+            </Field>
+          )}
           <button className="button primary login-submit" disabled={busy}>
             {busy ? "正在登录…" : "登录管理后台"}
             <Icon name="arrow" size={17} />
@@ -713,6 +738,7 @@ export default function App() {
           {route === "messaging" && (
             <MessagingAdmin notify={notify} nodes={nodeOptions} />
           )}
+          {route === "operations" && <OperationsAdmin notify={notify} />}
           {route === "audits" && <Audits revision={revision} />}
           {route === "settings" && (
             <SettingsPage
@@ -1212,6 +1238,19 @@ function Nodes({
                         ? `/ ${bytes(node.traffic_limit)}`
                         : "不限制流量"}{" "}
                       · {node.traffic_rate}×
+                      {node.traffic_reset_day > 0 && (
+                        <span className="undertext">
+                          每月 {node.traffic_reset_day} 日重置 · 下次{" "}
+                          {node.next_traffic_reset_at
+                            ? new Date(
+                                node.next_traffic_reset_at,
+                              ).toLocaleString("zh-CN", {
+                                timeZone: "UTC",
+                                hour12: false,
+                              }) + " UTC"
+                            : "未安排"}
+                        </span>
+                      )}
                     </small>
                   </td>
                   <td className="date-cell">{date(node.last_seen_at)}</td>
@@ -1509,6 +1548,7 @@ function NodeForm({
     speed_limit: node?.speed_limit || 0,
     traffic_limit: node ? node.traffic_limit / GiB : 0,
     traffic_rate: node?.traffic_rate || 1,
+    traffic_reset_day: node?.traffic_reset_day || 0,
     allowed_ips: node?.allowed_ips?.join("\n") || "",
   });
   const [settings, setSettings] = useState<Settings>(
@@ -1737,6 +1777,24 @@ function NodeForm({
                   value={form.speed_limit}
                   onChange={(e) =>
                     setForm({ ...form, speed_limit: +e.target.value })
+                  }
+                />
+              </Field>
+              <Field
+                label="节点每月流量重置日"
+                hint="0 关闭；1–31，每月 UTC 00:00 重置，月底不足该日时使用最后一天"
+              >
+                <input
+                  type="number"
+                  min="0"
+                  max="31"
+                  required
+                  value={form.traffic_reset_day}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      traffic_reset_day: Number(e.target.value),
+                    })
                   }
                 />
               </Field>
@@ -2024,6 +2082,14 @@ function OnlinePage({ revision, nodes }: { revision: number; nodes: Node[] }) {
   );
 }
 const actionLabels: Record<string, string> = {
+  "payment.retry_delivery": "核对原收款并重试交付",
+  "admin.mfa_enable": "启用管理员双重认证",
+  "admin.mfa_disable": "关闭管理员双重认证",
+  "admin.mfa_recovery": "重新生成管理员恢复码",
+  "admin.mfa_reset_cli": "命令行重置管理员双重认证",
+  "node.traffic_cycle": "自动重置节点流量周期",
+  "operations.settings": "修改运营通知设置",
+  "registration.policy": "修改注册防刷设置",
   "telegram.group_save": "保存 Telegram 群规则",
   "telegram.check": "检查 Telegram 接入",
   "telegram.register": "注册 Telegram 回调",
@@ -2145,6 +2211,7 @@ function SettingsPage({
   return (
     <div className="settings-grid">
       <SiteSettings notify={notify} />
+      <AdminSecurity notify={notify} />
       <section className="card">
         <div className="card-heading">
           <div>

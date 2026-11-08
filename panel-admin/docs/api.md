@@ -316,3 +316,17 @@ GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。rota
 后台接口位于 `/api/admin/messaging`：`GET /` 状态、`POST /telegram/check|register|delete`、`GET/POST /groups`、`PUT /groups/:id`（包含当前 `version`）、`POST /groups/:id/check`、`GET /moderation`、`GET /deliveries`（分页 / 状态筛选）、`POST /deliveries/:id/retry`、`GET/POST /broadcasts`。公告提交 `title`、`body`、`audience=users|groups|all`、`node_id`（0 全部用户）、`group_ids`（内部群 ID 数组）、幂等 `request_id`。
 
 `POST /api/telegram/webhook` 仅接受启动配置的 `X-Telegram-Bot-Api-Secret-Token`；不使用管理员或用户 Cookie。更新类型容许 Telegram 新增字段，更新 ID 在 SQL 中去重，成功持久化后返回 200。
+
+
+## 管理员安全与运营
+
+- `GET /api/admin/security`、`POST /security/setup`、`POST /security/enable|disable|recovery`：当前密码和 TOTP / 恢复码。管理员登录可返回 `mfa_required`，再次提交密码及 `code` 后才创建会话。升级后原管理员会话需重新登录。
+- `POST /api/user/orders/:id/checkout` 增加 `use_wallet`，确定该订单是否使用余额预付；响应订单包含 `checkout_mode`、`wallet_reserved`、`wallet_paid`，付款单包含 `wallet_amount`。网关 `amount` 是实际剩余应付金额，订单 `amount` 仍是完整成交价。
+- `POST /api/admin/payments/:id/fulfill`：`confirm=true` 和核对说明 `note`，重新向原网关查单后重试原权益交付，不新建收款。
+- 节点写入增加 `traffic_reset_day=0..31`；节点读取增加 `next_traffic_reset_at`、`last_traffic_reset_at`、`traffic_cycle_started_at`。`GET /api/admin/nodes/:id/traffic-cycles` 分页读取归档。
+- `GET /api/admin/finance?from=YYYY-MM-DD&to=YYYY-MM-DD` 与 `/finance/export`：UTC 1–366 天，后者下载 CSV；响应今日、本月及累计概览按查询时日期计算。
+- `GET/PUT /api/admin/operations/settings`：运营设置需包含当前 `version`；读取同时提供运营收件邮箱和渠道可用状态。`GET /api/admin/operations/events` 分页读取节点告警与财务报告事件。
+- `GET/PUT /api/admin/registration-policy`：`captcha_enabled`、`domain_mode=off|allow|deny`、`domains` 和当前 `version`。公开 capabilities 增加 `captcha.enabled/available/site_key`，不提供 Secret。
+- 注册及公开注册发码请求可携带 `captcha_token`；启用策略时服务端强制检查。邮件验证码证明记录注册策略版本，完成注册时原子消费，不重复使用 Turnstile token。
+
+使用步骤、资金和报告口径见 [运营与安全](operations.md)。
