@@ -1,17 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-async function adminLogin(page: Page) {
-  await page.goto("/admin");
-  await page
-    .getByLabel("用户名", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
-  await page
-    .getByLabel("密码", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_PASSWORD || "browser-test-password");
-  await page.getByRole("button", { name: "登录管理后台" }).click();
-  await expect(
-    page.getByRole("heading", { name: "概览", exact: true }),
-  ).toBeVisible();
-}
+import { adminLogin } from "./admin-session";
 async function userLogin(page: Page, email: string, password: string) {
   await page.goto("/login");
   await page.getByLabel("登录邮箱", { exact: true }).fill(email);

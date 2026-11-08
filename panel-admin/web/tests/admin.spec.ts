@@ -1,16 +1,10 @@
 import { test, expect } from "@playwright/test";
+import { adminLogin } from "./admin-session";
 
 test("administrator manages node access and user limits", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/admin");
-  await page
-    .getByLabel("用户名", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
-  await page
-    .getByLabel("密码", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_PASSWORD || "browser-test-password");
-  await page.getByRole("button", { name: "登录管理后台" }).click();
+  await adminLogin(page);
   await expect(
     page.getByRole("heading", { name: "概览", exact: true }),
   ).toBeVisible();
@@ -124,14 +118,7 @@ test("administrator manages node access and user limits", async ({ page }) => {
 test("VLESS REALITY and XHTTP export derived public credentials", async ({
   page,
 }) => {
-  await page.goto("/admin");
-  await page
-    .getByLabel("用户名", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
-  await page
-    .getByLabel("密码", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_PASSWORD || "browser-test-password");
-  await page.getByRole("button", { name: "登录管理后台" }).click();
+  await adminLogin(page);
   await expect(
     page.getByRole("heading", { name: "概览", exact: true }),
   ).toBeVisible();
@@ -251,14 +238,7 @@ test("certificate upload and TLS node binding", async ({ page }) => {
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
-  await page.goto("/admin");
-  await page
-    .getByLabel("用户名", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
-  await page
-    .getByLabel("密码", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_PASSWORD || "browser-test-password");
-  await page.getByRole("button", { name: "登录管理后台" }).click();
+  await adminLogin(page);
   await page.getByRole("link", { name: "证书管理", exact: true }).click();
   await page.getByRole("button", { name: "新建证书", exact: true }).click();
   await page
@@ -325,14 +305,7 @@ test("certificate upload and TLS node binding", async ({ page }) => {
 });
 
 test("administrator tests and manages destination rules", async ({ page }) => {
-  await page.goto("/admin");
-  await page
-    .getByLabel("用户名", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
-  await page
-    .getByLabel("密码", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_PASSWORD || "browser-test-password");
-  await page.getByRole("button", { name: "登录管理后台" }).click();
+  await adminLogin(page);
   await page.getByRole("link", { name: "访问审计", exact: true }).click();
   await page.getByRole("button", { name: "新建规则", exact: true }).click();
   const dialog = page.getByRole("dialog");
@@ -375,14 +348,7 @@ test("administrator tests and manages destination rules", async ({ page }) => {
 test("node runtime distinguishes applied configuration and an update failure", async ({
   page,
 }) => {
-  await page.goto("/admin");
-  await page
-    .getByLabel("用户名", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
-  await page
-    .getByLabel("密码", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_PASSWORD || "browser-test-password");
-  await page.getByRole("button", { name: "登录管理后台" }).click();
+  await adminLogin(page);
   await expect(
     page.getByRole("heading", { name: "概览", exact: true }),
   ).toBeVisible();
@@ -467,14 +433,7 @@ test("node runtime distinguishes applied configuration and an update failure", a
 });
 
 test("administrator configures bounded audit retention", async ({ page }) => {
-  await page.goto("/admin");
-  await page
-    .getByLabel("用户名", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
-  await page
-    .getByLabel("密码", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_PASSWORD || "browser-test-password");
-  await page.getByRole("button", { name: "登录管理后台" }).click();
+  await adminLogin(page);
   await page.getByRole("link", { name: "访问审计", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "审计上报状态", exact: true }),
@@ -508,14 +467,7 @@ test("administrator distributes and revokes user subscriptions", async ({
   page,
   request,
 }) => {
-  await page.goto("/admin");
-  await page
-    .getByLabel("用户名", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
-  await page
-    .getByLabel("密码", { exact: true })
-    .fill(process.env.PANEL_TEST_ADMIN_PASSWORD || "browser-test-password");
-  await page.getByRole("button", { name: "登录管理后台" }).click();
+  await adminLogin(page);
   await expect(
     page.getByRole("heading", { name: "概览", exact: true }),
   ).toBeVisible();
