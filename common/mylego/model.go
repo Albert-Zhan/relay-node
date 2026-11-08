@@ -5,7 +5,7 @@ type CertConfig struct {
 	CertDomain       string            `mapstructure:"CertDomain"`
 	CertFile         string            `mapstructure:"CertFile"`
 	KeyFile          string            `mapstructure:"KeyFile"`
-	Provider         string            `mapstructure:"Provider"` // alidns, cloudflare, gandi, godaddy....
+	Provider         string            `mapstructure:"Provider"` // alidns, cloudflare, dnspod
 	Email            string            `mapstructure:"Email"`
 	DNSEnv           map[string]string `mapstructure:"DNSEnv"`
 	RejectUnknownSni bool              `mapstructure:"RejectUnknownSni"`

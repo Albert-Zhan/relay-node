@@ -20,15 +20,7 @@ VERSION=dev bash scripts/build.sh
 
 协议由面板自动识别，不需要选择模板。已有配置时指定新的 `--output`，可选后端参考使用 `--full`。没有 Go 源码目录也能初始化，模板已包含在二进制中。
 
-普通源码构建、发行包和 Docker 镜像默认只包含阿里云 `alidns`、Cloudflare `cloudflare`、DNSPod `dnspod`，与面板端的 DNS 服务商范围一致。HTTP / TLS-ALPN 验证仍可直接使用。
-
-需要其他 Lego DNS 服务商时，显式构建完整 DNS 版本：
-
-```bash
-GOFLAGS=-tags=dns_full bash scripts/build.sh dist/XrayR-dns-full
-```
-
-`dns_full` 仅扩展节点本地 ACME 的 DNS 服务商，不改变面板端可选服务商。Go 模块清单保留完整构建所需的依赖；默认二进制不链接这些额外服务商 SDK。
+源码构建、发行包和 Docker 镜像的 DNS 验证仅支持阿里云 `alidns`、Cloudflare `cloudflare`、DNSPod `dnspod`，与面板端的 DNS 服务商范围一致。HTTP / TLS-ALPN 验证仍可直接使用，无需额外构建标签。
 
 ## 安装 systemd 服务
 

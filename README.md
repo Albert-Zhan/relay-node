@@ -27,7 +27,7 @@ VLESS / REALITY、XHTTP 模式和 VLESS Encryption 使用本项目的自定义�
 
 构建环境使用 [go.mod](https://github.com/Albert-Zhan/xrayR/blob/dev/go.mod) 指定的 Go 工具链，运行节点无需安装 Go。
 
-默认构建包含阿里云、Cloudflare 和 DNSPod 的本地 ACME DNS 验证支持；其他 Lego 服务商使用 `dns_full` 构建，见[部署说明](docs/deployment.md)。
+本地 ACME DNS 验证支持阿里云、Cloudflare 和 DNSPod，详见[部署说明](docs/deployment.md)。
 
 ```bash
 git clone --branch dev https://github.com/Albert-Zhan/xrayR.git
@@ -93,7 +93,6 @@ Compose 使用 Linux host 网络，配置与证书保存在 `node/`；详细权�
 
 ```bash
 bash scripts/test.sh
-go test -tags=dns_full -timeout 3m ./...
 bash scripts/security.sh
 ```
 

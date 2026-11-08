@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Scan the actual release-style binary without constructing the full DNS SDK
-# source call graph. A failed/killed scanner stops here, before baseline checks.
+# Scan the release-style binary so the baseline tracks linked symbols.
+# A failed/killed scanner stops here, before baseline checks.
 binary="${1:-dist/XrayR}"
 mkdir -p dist/security
 if [[ -n "${GOVULNCHECK:-}" ]]; then

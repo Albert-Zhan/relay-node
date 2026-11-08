@@ -27,7 +27,7 @@ Traditional multi-port Shadowsocks, TUIC, `h2/http` transports and `security: xt
 
 Build with the Go toolchain declared in [go.mod](https://github.com/Albert-Zhan/xrayR/blob/dev/go.mod). Go is not required on the node after building.
 
-Default builds support local ACME DNS validation with Alibaba Cloud, Cloudflare and DNSPod. Use the `dns_full` build tag for other Lego providers; see [deployment (Chinese)](docs/deployment.md).
+Local ACME DNS validation supports Alibaba Cloud, Cloudflare and DNSPod; see [deployment (Chinese)](docs/deployment.md).
 
 ```bash
 git clone --branch dev https://github.com/Albert-Zhan/xrayR.git
@@ -93,7 +93,6 @@ Detailed operator guides are currently in Chinese. The panel must be reachable o
 
 ```bash
 bash scripts/test.sh
-go test -tags=dns_full -timeout 3m ./...
 bash scripts/security.sh
 ```
 

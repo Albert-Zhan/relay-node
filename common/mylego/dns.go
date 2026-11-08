@@ -1,9 +1,7 @@
-//go:build !dns_full
-
 package mylego
 
 import (
-	"fmt"
+	"errors"
 
 	"github.com/go-acme/lego/v4/challenge"
 	"github.com/go-acme/lego/v4/providers/dns/alidns"
@@ -20,6 +18,6 @@ func newDNSProvider(name string) (challenge.Provider, error) {
 	case "dnspod":
 		return dnspod.NewDNSProvider()
 	default:
-		return nil, fmt.Errorf("DNS provider is unavailable in the default build; use alidns, cloudflare, dnspod, or rebuild with -tags=dns_full")
+		return nil, errors.New("unsupported DNS provider; use alidns, cloudflare or dnspod")
 	}
 }
