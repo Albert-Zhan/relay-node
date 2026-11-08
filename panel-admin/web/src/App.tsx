@@ -1,3 +1,4 @@
+import { CommerceAdmin } from "./CommerceAdmin";
 import { SiteSettings, PortalAccountEditor } from "./PortalAdmin";
 import { SubscriptionPanel, accessLabels } from "./Subscription";
 import { NodeRuntime } from "./NodeRuntime";
@@ -39,6 +40,7 @@ const routes = [
   ["nodes", "节点管理", "server"],
   ["certificates", "证书管理", "shield"],
   ["users", "用户管理", "users"],
+  ["commerce", "业务管理", "billing"],
   ["online", "在线 IP", "globe"],
   ["detection", "访问审计", "shield"],
   ["audits", "操作日志", "history"],
@@ -46,6 +48,12 @@ const routes = [
 ] as const;
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
   const paths: Record<string, ReactNode> = {
+    billing: (
+      <>
+        <rect x="3" y="6" width="18" height="14" rx="2" />
+        <path d="M3 9V5a2 2 0 0 1 2-2h12v3M16 11h5v5h-5z" />
+      </>
+    ),
     grid: (
       <>
         <rect x="3" y="3" width="7" height="7" rx="1.5" />
@@ -620,6 +628,8 @@ export default function App() {
                       nodes: "配置节点参数，复制接入信息并查看同步状态。",
                       certificates: "集中签发、续期和分发节点 TLS 证书。",
                       users: "分配节点访问权限，设置配额、有效期与限制。",
+                      commerce:
+                        "管理套餐、价格周期、订单收款、优惠码和余额账户。",
                       online: "查看节点最近上报的用户来源 IP。",
                       detection: "管理目标访问规则，查看节点上报的命中记录。",
                       audits: "追踪管理员的配置变更与关键操作。",
@@ -684,6 +694,9 @@ export default function App() {
           )}
           {route === "detection" && (
             <Detection revision={revision} nodes={nodeOptions} />
+          )}
+          {route === "commerce" && (
+            <CommerceAdmin revision={revision} notify={notify} />
           )}
           {route === "audits" && <Audits revision={revision} />}
           {route === "settings" && (

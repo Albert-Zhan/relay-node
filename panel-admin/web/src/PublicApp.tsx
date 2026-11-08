@@ -1,4 +1,11 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  PublicPlans,
+  ServiceSummary,
+  Shop,
+  MyOrders,
+  MyWallet,
+} from "./CommercePortal";
 import { Field } from "./FormField";
 import { SubscriptionPanel } from "./Subscription";
 import {
@@ -51,6 +58,24 @@ function Mark({ site }: { site: PublicSite }) {
 }
 function Glyph({ kind }: { kind: string }) {
   const paths: Record<string, ReactNode> = {
+    cart: (
+      <>
+        <path d="M3 3h2l2 12h12l2-8H6" />
+        <circle cx="9" cy="20" r="1" />
+        <circle cx="18" cy="20" r="1" />
+      </>
+    ),
+    receipt: (
+      <>
+        <path d="M6 3h12v18l-3-2-3 2-3-2-3 2ZM9 7h6M9 11h6M9 15h3" />
+      </>
+    ),
+    wallet: (
+      <>
+        <rect x="3" y="6" width="18" height="14" rx="2" />
+        <path d="M3 9V5a2 2 0 0 1 2-2h12v3M16 11h5v5h-5z" />
+      </>
+    ),
     usage: (
       <>
         <path d="M4 19h16M7 15V9m5 6V5m5 10v-7" />
@@ -115,6 +140,7 @@ function PublicHeader({ site }: { site: PublicSite }) {
       <Mark site={site} />
       <nav aria-label="官网导航">
         <a href="/#features">服务介绍</a>
+        <a href="/plans">套餐价格</a>
         <a href="/guide">使用指南</a>
         <a className="button" href="/login">
           用户登录
@@ -473,6 +499,9 @@ function Auth({ site, register }: { site: PublicSite; register: boolean }) {
 }
 const portalRoutes = [
   ["overview", "账户概览", "usage"],
+  ["shop", "购买套餐", "cart"],
+  ["orders", "订单账单", "receipt"],
+  ["wallet", "我的钱包", "wallet"],
   ["nodes", "我的节点", "nodes"],
   ["subscription", "我的订阅", "link"],
   ["security", "账户安全", "security"],
@@ -606,7 +635,16 @@ function UserPortal({ site }: { site: PublicSite }) {
         </header>
         <main className="main portal-content">
           <ErrorBox message={error} />
-          {route === "nodes" ? (
+          {route === "shop" ? (
+            <Shop notify={notify} changed={() => setRevision((v) => v + 1)} />
+          ) : route === "orders" ? (
+            <MyOrders
+              notify={notify}
+              changed={() => setRevision((v) => v + 1)}
+            />
+          ) : route === "wallet" ? (
+            <MyWallet notify={notify} />
+          ) : route === "nodes" ? (
             <PortalNodes />
           ) : route === "subscription" ? (
             <section className="card portal-subscription">
@@ -643,6 +681,7 @@ function UserPortal({ site }: { site: PublicSite }) {
                   刷新数据
                 </button>
               </div>
+              <ServiceSummary revision={revision} />
               {site.announcement && (
                 <section className="card portal-notice">
                   <span className="badge blue">站点公告</span>
@@ -1114,7 +1153,12 @@ export default function PublicApp() {
       <PublicHeader site={site} />
       <main>
         {path === "/" ? (
-          <Home site={site} />
+          <>
+            <Home site={site} />
+            <PublicPlans compact />
+          </>
+        ) : path === "/plans" ? (
+          <PublicPlans />
         ) : path === "/guide" ? (
           <Guide />
         ) : (
