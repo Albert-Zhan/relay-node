@@ -222,6 +222,7 @@ func (s *Store) SaveUser(ctx context.Context, user *User, nodeIDs []uint64, acto
 			user.CreatedAt = old.CreatedAt
 			user.Upload, user.Download = old.Upload, old.Download
 			user.CredentialsCipher = old.CredentialsCipher
+			user.NotificationTrafficEpoch = old.NotificationTrafficEpoch
 		}
 		if len(nodeIDs) > 0 {
 			var count int64

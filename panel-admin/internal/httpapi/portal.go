@@ -74,6 +74,7 @@ func (s *Server) registerPortalAPI(admin *gin.RouterGroup) {
 	}
 	s.registerCommerceAPI(admin, user)
 	s.registerSupportAPI(admin, user)
+	s.registerNotificationsAPI(admin, user)
 	admin.GET("/site", s.publicSite)
 	admin.PUT("/site", s.saveSite)
 	admin.POST("/users/:id/mfa/reset", s.resetPortalMFA)

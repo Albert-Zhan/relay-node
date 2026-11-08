@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -30,12 +31,14 @@ type Config struct {
 	Mail                                                       Mail
 	Alipay                                                     Alipay
 	Cryptomus                                                  Cryptomus
+	Telegram                                                   Telegram
 }
 
 // Secrets are startup settings and are never returned by the HTTP API.
 type Mail struct{ Address, Username, Password, From, TLS string }
 type Alipay struct{ AppID, PrivateKey, PublicKey, SellerID string }
 type Cryptomus struct{ Merchant, Key string }
+type Telegram struct{ Token, Username, WebhookSecret string }
 
 // Options selects a single file. An empty File loads an optional .env from the
 // working directory. Explicit files must exist. No process environment is mutated.
@@ -45,34 +48,37 @@ type Options struct {
 }
 
 type values struct {
-	SMTPAddress       string   `mapstructure:"smtp_address"`
-	SMTPUsername      string   `mapstructure:"smtp_username"`
-	SMTPPassword      string   `mapstructure:"smtp_password"`
-	SMTPFrom          string   `mapstructure:"smtp_from"`
-	SMTPTLS           string   `mapstructure:"smtp_tls"`
-	AlipayAppID       string   `mapstructure:"alipay_app_id"`
-	AlipayPrivateKey  string   `mapstructure:"alipay_private_key"`
-	AlipayPublicKey   string   `mapstructure:"alipay_public_key"`
-	AlipaySellerID    string   `mapstructure:"alipay_seller_id"`
-	CryptomusMerchant string   `mapstructure:"cryptomus_merchant"`
-	CryptomusKey      string   `mapstructure:"cryptomus_key"`
-	Listen            string   `mapstructure:"listen"`
-	PublicURL         string   `mapstructure:"public_url"`
-	MySQLDSN          string   `mapstructure:"mysql_dsn"`
-	RedisURL          string   `mapstructure:"redis_url"`
-	RedisPrefix       string   `mapstructure:"redis_prefix"`
-	WebDir            string   `mapstructure:"web_dir"`
-	AdminName         string   `mapstructure:"admin_name"`
-	AdminPassword     string   `mapstructure:"admin_password"`
-	MasterKey         string   `mapstructure:"master_key"`
-	TrustedProxies    []string `mapstructure:"trusted_proxies"`
+	TelegramToken         string   `mapstructure:"telegram_token"`
+	TelegramUsername      string   `mapstructure:"telegram_username"`
+	TelegramWebhookSecret string   `mapstructure:"telegram_webhook_secret"`
+	SMTPAddress           string   `mapstructure:"smtp_address"`
+	SMTPUsername          string   `mapstructure:"smtp_username"`
+	SMTPPassword          string   `mapstructure:"smtp_password"`
+	SMTPFrom              string   `mapstructure:"smtp_from"`
+	SMTPTLS               string   `mapstructure:"smtp_tls"`
+	AlipayAppID           string   `mapstructure:"alipay_app_id"`
+	AlipayPrivateKey      string   `mapstructure:"alipay_private_key"`
+	AlipayPublicKey       string   `mapstructure:"alipay_public_key"`
+	AlipaySellerID        string   `mapstructure:"alipay_seller_id"`
+	CryptomusMerchant     string   `mapstructure:"cryptomus_merchant"`
+	CryptomusKey          string   `mapstructure:"cryptomus_key"`
+	Listen                string   `mapstructure:"listen"`
+	PublicURL             string   `mapstructure:"public_url"`
+	MySQLDSN              string   `mapstructure:"mysql_dsn"`
+	RedisURL              string   `mapstructure:"redis_url"`
+	RedisPrefix           string   `mapstructure:"redis_prefix"`
+	WebDir                string   `mapstructure:"web_dir"`
+	AdminName             string   `mapstructure:"admin_name"`
+	AdminPassword         string   `mapstructure:"admin_password"`
+	MasterKey             string   `mapstructure:"master_key"`
+	TrustedProxies        []string `mapstructure:"trusted_proxies"`
 }
 
 var defaults = map[string]string{
 	"listen": "127.0.0.1:8080", "public_url": "http://127.0.0.1:8080",
 	"redis_prefix": "panel-admin", "web_dir": "web/dist", "admin_name": "admin",
 }
-var keys = []string{"listen", "public_url", "mysql_dsn", "redis_url", "redis_prefix", "web_dir", "admin_name", "admin_password", "master_key", "trusted_proxies", "smtp_address", "smtp_username", "smtp_password", "smtp_from", "smtp_tls", "alipay_app_id", "alipay_private_key", "alipay_public_key", "alipay_seller_id", "cryptomus_merchant", "cryptomus_key"}
+var keys = []string{"listen", "public_url", "mysql_dsn", "redis_url", "redis_prefix", "web_dir", "admin_name", "admin_password", "master_key", "trusted_proxies", "smtp_address", "smtp_username", "smtp_password", "smtp_from", "smtp_tls", "alipay_app_id", "alipay_private_key", "alipay_public_key", "alipay_seller_id", "cryptomus_merchant", "cryptomus_key", "telegram_token", "telegram_username", "telegram_webhook_secret"}
 
 func Load(opts Options) (Config, error) {
 	var empty Config
@@ -151,6 +157,7 @@ func Load(opts Options) (Config, error) {
 	c.Mail = Mail{raw.SMTPAddress, raw.SMTPUsername, raw.SMTPPassword, raw.SMTPFrom, raw.SMTPTLS}
 	c.Alipay = Alipay{raw.AlipayAppID, raw.AlipayPrivateKey, raw.AlipayPublicKey, raw.AlipaySellerID}
 	c.Cryptomus = Cryptomus{raw.CryptomusMerchant, raw.CryptomusKey}
+	c.Telegram = Telegram{raw.TelegramToken, strings.TrimPrefix(raw.TelegramUsername, "@"), raw.TelegramWebhookSecret}
 	c.MasterKey, err = hex.DecodeString(raw.MasterKey)
 	if err != nil || len(c.MasterKey) != 32 {
 		return empty, errors.New("PANEL_MASTER_KEY / master_key must contain 64 hexadecimal characters; generate it with init-env")
@@ -217,6 +224,12 @@ func (c *Config) Validate() error {
 	}
 	if (c.Cryptomus.Merchant == "") != (c.Cryptomus.Key == "") {
 		return errors.New("cryptomus merchant and payment key are both required")
+	}
+	if c.Telegram.Token+c.Telegram.Username+c.Telegram.WebhookSecret != "" {
+		botID, botIDErr := strconv.ParseUint(strings.SplitN(c.Telegram.Token, ":", 2)[0], 10, 52)
+		if botIDErr != nil || botID == 0 || !regexp.MustCompile(`^[0-9]{1,20}:[A-Za-z0-9_-]{20,200}$`).MatchString(c.Telegram.Token) || !regexp.MustCompile(`^[A-Za-z0-9_]{5,32}$`).MatchString(c.Telegram.Username) || !regexp.MustCompile(`^[A-Za-z0-9_-]{32,256}$`).MatchString(c.Telegram.WebhookSecret) {
+			return errors.New("telegram_token, telegram_username and a 32–256 character telegram_webhook_secret are required")
+		}
 	}
 	proxies := make([]string, 0, len(c.TrustedProxies))
 	for _, value := range c.TrustedProxies {

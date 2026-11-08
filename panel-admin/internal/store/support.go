@@ -187,6 +187,9 @@ func (s *Store) UpdateTicket(ctx context.Context, id, user uint64, version int64
 			ticket.Status = "waiting_staff"
 			if actor > 0 {
 				ticket.Status = "waiting_user"
+				if err := NotificationTx(tx, user, "ticket", "工单收到回复", fmt.Sprintf("工单 #%d（%s）收到客服回复，请登录用户中心查看。", id, ticket.Subject), fmt.Sprintf("ticket:%d:%d:%s", id, actor, key)); err != nil {
+					return err
+				}
 			}
 		case "close":
 			if ticket.Status == "closed" {

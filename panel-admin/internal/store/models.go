@@ -33,19 +33,20 @@ type Node struct {
 	DeletedAt         *time.Time       `json:"-"`
 }
 type User struct {
-	ID                uint64     `json:"id"`
-	Name              string     `json:"name"`
-	Enabled           bool       `json:"enabled"`
-	Quota             int64      `json:"quota"`
-	Upload            int64      `json:"upload"`
-	Download          int64      `json:"download"`
-	SpeedLimit        float64    `json:"speed_limit"`
-	IPLimit           int        `json:"ip_limit"`
-	ExpiresAt         *time.Time `json:"expires_at"`
-	CredentialsCipher []byte     `json:"-"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
-	DeletedAt         *time.Time `json:"-"`
+	NotificationTrafficEpoch int64      `gorm:"default:1" json:"-"`
+	ID                       uint64     `json:"id"`
+	Name                     string     `json:"name"`
+	Enabled                  bool       `json:"enabled"`
+	Quota                    int64      `json:"quota"`
+	Upload                   int64      `json:"upload"`
+	Download                 int64      `json:"download"`
+	SpeedLimit               float64    `json:"speed_limit"`
+	IPLimit                  int        `json:"ip_limit"`
+	ExpiresAt                *time.Time `json:"expires_at"`
+	CredentialsCipher        []byte     `json:"-"`
+	CreatedAt                time.Time  `json:"created_at"`
+	UpdatedAt                time.Time  `json:"updated_at"`
+	DeletedAt                *time.Time `json:"-"`
 }
 type NodeUser struct {
 	NodeID  uint64 `gorm:"primaryKey"`

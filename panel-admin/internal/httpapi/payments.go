@@ -20,7 +20,7 @@ func (s *Server) paymentCapabilities(c *gin.Context) {
 			items = append(items, gin.H{"id": id, "name": store.PaymentLabel(id)})
 		}
 	}
-	writeJSON(c, 200, gin.H{"gateways": items, "mail_enabled": s.Mail != nil, "registration_verification": s.Mail != nil})
+	writeJSON(c, 200, gin.H{"gateways": items, "mail_enabled": s.Mail != nil, "registration_verification": s.Mail != nil, "telegram_enabled": s.Messages.Enabled()})
 }
 func (s *Server) paymentAction(c *gin.Context, orderID uint64) bool {
 	action := c.Param("action")

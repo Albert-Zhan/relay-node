@@ -175,3 +175,30 @@ func TestMerchantAndMailConfiguration(t *testing.T) {
 		t.Fatal("partial merchant configuration accepted")
 	}
 }
+
+func TestTelegramEnvironmentValidation(t *testing.T) {
+	cleanEnvironment(t)
+	requiredEnv(t)
+	file := writeConfig(t, "panel.yaml", yamlConfig(""))
+	t.Setenv("PANEL_TELEGRAM_TOKEN", "123456:abcdefghijklmnopqrstuvwx")
+	if _, err := Load(Options{File: file}); err == nil {
+		t.Fatal("partial Telegram configuration accepted")
+	}
+	t.Setenv("PANEL_TELEGRAM_USERNAME", "@panel_test_bot")
+	t.Setenv("PANEL_TELEGRAM_WEBHOOK_SECRET", strings.Repeat("s", 40))
+	c, err := Load(Options{File: file})
+	if err != nil || c.Telegram.Username != "panel_test_bot" {
+		t.Fatal(c.Telegram.Username, err)
+	}
+	for _, token := range []string{"99999999999999999999:abcdefghijklmnopqrstuvwx", "0:abcdefghijklmnopqrstuvwx", "123456:bad/path?key"} {
+		t.Setenv("PANEL_TELEGRAM_TOKEN", token)
+		if _, err = Load(Options{File: file}); err == nil {
+			t.Fatal("invalid token accepted")
+		}
+	}
+	t.Setenv("PANEL_TELEGRAM_TOKEN", "123456:abcdefghijklmnopqrstuvwx")
+	t.Setenv("PANEL_TELEGRAM_WEBHOOK_SECRET", "not enough")
+	if _, err = Load(Options{File: file}); err == nil {
+		t.Fatal("weak webhook secret accepted")
+	}
+}

@@ -268,7 +268,13 @@ func walletChange(tx *gorm.DB, id uint64, amount int64, reference, note string, 
 	if err := tx.Save(&wallet).Error; err != nil {
 		return err
 	}
-	return tx.Create(&WalletEntry{UserID: id, Amount: amount, BalanceAfter: wallet.Balance, Reference: reference, Note: note, AdminID: actor}).Error
+	if err := tx.Create(&WalletEntry{UserID: id, Amount: amount, BalanceAfter: wallet.Balance, Reference: reference, Note: note, AdminID: actor}).Error; err != nil {
+		return err
+	}
+	if amount > 0 {
+		return NotificationTx(tx, id, "payment", "账户余额已到账", fmt.Sprintf("到账 CNY %.2f，当前余额 CNY %.2f。请在余额记录中查看明细。", float64(amount)/100, float64(wallet.Balance)/100), "wallet:"+reference)
+	}
+	return nil
 }
 func (s *Store) AdjustWallet(ctx context.Context, id uint64, amount int64, note, key string, actor uint64, ip string) error {
 	note = strings.TrimSpace(note)
@@ -573,6 +579,16 @@ func payOrderTx(tx *gorm.DB, userID, orderID uint64, version int64, actor uint64
 		} else {
 			order.ActivatedAt = &now
 		}
+		if order.Kind != "topup" {
+			if err = NotificationTx(tx, userID, "payment", "订单支付成功", fmt.Sprintf("订单 %s（%s）已支付 CNY %.2f，状态：%s。", order.Number, order.ProductName, float64(order.Amount)/100, order.Status), fmt.Sprintf("paid:%d", order.ID)); err != nil {
+				return err
+			}
+		}
+		if order.Kind == "time" || order.Kind == "traffic" {
+			if err = NotificationTx(tx, userID, "plan", "附加包已生效", order.ProductName+"已生效，请在用户中心查看最新服务额度。", fmt.Sprintf("active:%d", order.ID)); err != nil {
+				return err
+			}
+		}
 		if err = tx.Save(&order).Error; err != nil {
 			return err
 		}
@@ -613,7 +629,7 @@ func activatePlan(tx *gorm.DB, user *User, order *CommerceOrder, snapshot OrderS
 	if err := tx.Model(&CommerceOrder{}).Where("user_id = ? AND status = ? AND id != ?", user.ID, "active", order.ID).Updates(map[string]any{"status": "expired", "updated_at": start}).Error; err != nil {
 		return err
 	}
-	if err := tx.Model(&User{}).Where("id = ?", user.ID).Updates(map[string]any{"enabled": true, "quota": p.Quota, "upload": 0, "download": 0, "speed_limit": p.SpeedLimit, "ip_limit": p.IPLimit, "expires_at": end, "updated_at": start}).Error; err != nil {
+	if err := tx.Model(&User{}).Where("id = ?", user.ID).Updates(map[string]any{"notification_traffic_epoch": gorm.Expr("notification_traffic_epoch + 1"), "enabled": true, "quota": p.Quota, "upload": 0, "download": 0, "speed_limit": p.SpeedLimit, "ip_limit": p.IPLimit, "expires_at": end, "updated_at": start}).Error; err != nil {
 		return err
 	}
 	if err := tx.Model(&NodeUser{}).Where("user_id = ?", user.ID).Update("enabled", false).Error; err != nil {
@@ -634,7 +650,8 @@ func activatePlan(tx *gorm.DB, user *User, order *CommerceOrder, snapshot OrderS
 	}
 	order.Status, order.ActivatedAt, order.ExpiresAt = "active", &start, &end
 	user.Enabled, user.Quota, user.Upload, user.Download, user.ExpiresAt = true, p.Quota, 0, 0, &end
-	return nil
+	user.NotificationTrafficEpoch++
+	return NotificationTx(tx, user.ID, "plan", "套餐已生效", order.ProductName+"已生效，到期时间："+end.UTC().Format("2006-01-02 15:04 UTC")+"。", fmt.Sprintf("active:%d", order.ID))
 }
 func (s *Store) ChangeOrder(ctx context.Context, userID, orderID uint64, version int64, actor uint64, action, ip string, now time.Time) error {
 	return s.commerceTx(ctx, func(tx *gorm.DB) error {

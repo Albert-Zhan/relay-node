@@ -18,9 +18,11 @@ import (
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/checkout"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/config"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/mailer"
+	"github.com/Albert-Zhan/xrayR/panel-admin/internal/messaging"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/payments"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/secret"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/store"
+	"github.com/Albert-Zhan/xrayR/panel-admin/internal/telegram"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/crypto/bcrypt"
@@ -29,6 +31,7 @@ import (
 )
 
 type Server struct {
+	Messages *messaging.Manager
 	Mail     mailer.Sender
 	Payments *checkout.Manager
 	Config   config.Config
@@ -58,6 +61,10 @@ func New(cfg config.Config, s *store.Store, r *redis.Client) (*Server, error) {
 	app.Payments = &checkout.Manager{Store: s, Gateways: gateways}
 	if cfg.Mail.Address != "" {
 		app.Mail = mailer.SMTP{Config: cfg.Mail}
+	}
+	app.Messages = &messaging.Manager{Store: s, Redis: r, Config: cfg, Mail: app.Mail}
+	if cfg.Telegram.Token != "" {
+		app.Messages.Bot = &telegram.Client{Token: cfg.Telegram.Token}
 	}
 	router.Use(func(c *gin.Context) {
 		defer func() {

@@ -403,7 +403,7 @@ func (s *Server) resetNodeTraffic(c *gin.Context) {
 	s.mutation(c, "node", "reset_traffic", map[string]any{"upload": 0, "download": 0, "updated_at": time.Now().UTC()})
 }
 func (s *Server) resetUserTraffic(c *gin.Context) {
-	s.mutation(c, "user", "reset_traffic", map[string]any{"upload": 0, "download": 0, "updated_at": time.Now().UTC()})
+	s.mutation(c, "user", "reset_traffic", map[string]any{"notification_traffic_epoch": gorm.Expr("notification_traffic_epoch + 1"), "upload": 0, "download": 0, "updated_at": time.Now().UTC()})
 }
 func (s *Server) rotateNodeKey(c *gin.Context) {
 	key := secret.Token()

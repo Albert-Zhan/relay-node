@@ -157,7 +157,7 @@ func (s *Store) advanceCommerceUser(ctx context.Context, id uint64, now time.Tim
 			if err = archiveCycle(tx, user, service, index, boundary, now); err != nil {
 				return err
 			}
-			if err = tx.Model(&User{}).Where("id = ?", id).Updates(map[string]any{"quota": service.BaseQuota, "upload": 0, "download": 0, "updated_at": now}).Error; err != nil {
+			if err = tx.Model(&User{}).Where("id = ?", id).Updates(map[string]any{"notification_traffic_epoch": gorm.Expr("notification_traffic_epoch + 1"), "quota": service.BaseQuota, "upload": 0, "download": 0, "updated_at": now}).Error; err != nil {
 				return err
 			}
 			next := cycleAt(service, index+1)
