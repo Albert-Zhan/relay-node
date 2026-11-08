@@ -125,12 +125,12 @@ func (s *Server) nodeInfo(c *gin.Context) {
 	if !activeNode(c, node) {
 		return
 	}
-	view, err := s.nodeConfigView(node)
+	view, err := s.nodeConfigView(c.Request.Context(), node)
 	if err != nil {
 		nodeError(c, 503, "Service unavailable.")
 		return
 	}
-	data, _, err := s.nodeRuntimeData(node, view)
+	data, _, err := s.nodeRuntimeData(c.Request.Context(), node, view)
 	if err != nil {
 		nodeError(c, 503, "Node configuration unavailable.")
 		return
@@ -149,7 +149,7 @@ func (s *Server) nodeUsers(c *gin.Context) {
 		nodeError(c, 503, "Service unavailable.")
 		return
 	}
-	view, err := s.nodeConfigView(node)
+	view, err := s.nodeConfigView(c.Request.Context(), node)
 	if err != nil {
 		nodeError(c, 503, "Service unavailable.")
 		return
@@ -174,6 +174,9 @@ func (s *Server) nodeUserRows(ctx context.Context, node store.Node, settings pro
 		return nil, err
 	}
 	for _, user := range users {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		data, err := s.Store.Box.Open(user.CredentialsCipher, "user.credentials.v1")
 		if err != nil {
 			return nil, err

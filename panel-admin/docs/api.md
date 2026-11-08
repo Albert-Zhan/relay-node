@@ -20,6 +20,7 @@ JSON 编解码使用 Go JSON v2。请求字段名区分大小写，重复字段�
 | GET                | `/dashboard`                     | 配置数量、在线统计、累计原始流量与最近七天日统计                                     |
 | GET / POST         | `/nodes`                         | 分页列表 / 新建，支持 q 搜索                                                         |
 | GET / PUT / DELETE | `/nodes/:id`                     | 配置详情与接入密钥 / 完整替换配置 / 软删除                                           |
+| GET                | `/nodes/:id/runtime`             | 按需读取运行详情及配置、用户、规则目标摘要，不返回接入密钥                            |
 | POST               | `/nodes/:id/status`              | `{enabled:true/false}`                                                               |
 | POST               | `/nodes/:id/rotate-key`          | 旧接入密钥立即失效，详情接口获取新值                                                 |
 | POST               | `/nodes/:id/reset-traffic`       | 清零节点当前配额计数                                                                 |
@@ -414,7 +415,7 @@ applied 必须匹配该证书的真实历史版本与指纹，实际应用版本
 
 状态字段为 `observed_at/state/listener_ready/applied_config_revision/applied_rules_revision/rules_disabled/xrayr_version/core_version/report_interval/pending_batches/pending_bytes/unsaved_bytes/oldest_pending_at/storage_bytes/last_error/traffic_error/storage_error`。`observed_at` 为 Unix 秒，`oldest_pending_at` 为可空 RFC3339 时间。错误字段使用受控分类，不接收任意错误正文；`report_interval` 为 1–86400 秒。状态记录的节点 ID 与接收时间由服务器设置，节点传入的身份字段不能改变归属。
 
-管理员节点响应包含 `runtime/runtime_fresh/desired_config_revision/desired_users_revision/desired_rules_revision/listening`。在线状态依据新鲜的监听上报，接口拉取时间单独保留。计量、备份、容量与故障语义见[可靠性说明](reliability.md)。
+管理员节点列表批量读取 `runtime/runtime_fresh/audit_runtime/listening`，不计算目标摘要。展开运行详情时调用 `GET /api/admin/nodes/:id/runtime`，返回相同节点视图并补充 `desired_config_revision/desired_users_revision/desired_rules_revision`；配置详情接口 `/nodes/:id` 也保留这些摘要。在线状态依据新鲜的监听上报，接口拉取时间单独保留。计量、备份、容量与故障语义见[可靠性说明](reliability.md)。
 
 ## 用户状态与在线统计扩展
 

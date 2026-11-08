@@ -400,10 +400,23 @@ test("node runtime distinguishes applied configuration and an update failure", a
         })
       ).ok(),
     ).toBeTruthy();
+    const runtimeRequests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith(`/api/admin/nodes/${id}/runtime`))
+        runtimeRequests.push(request.url());
+    });
+    const list = await (await page.request.get("/api/admin/nodes")).json();
+    expect(
+      list.items.find((n: { id: number }) => n.id === id)
+        .desired_users_revision,
+    ).toBeUndefined();
     await page.getByRole("link", { name: "节点管理", exact: true }).click();
     const row = page.getByRole("row").filter({ hasText: "E2E Runtime" });
+    await expect(row.getByText("监听已启动", { exact: true })).toBeVisible();
+    expect(runtimeRequests).toHaveLength(0);
     await row.getByText("监听已启动", { exact: true }).click();
     await expect(row).toContainText("节点配置：已应用");
+    expect(runtimeRequests).toHaveLength(1);
     await expect(row).toContainText("访问规则：已应用");
     await expect(row).toContainText("用户权限：已应用");
     await expect(row).toContainText("待报流量：42 B / 1 批");

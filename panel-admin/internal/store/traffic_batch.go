@@ -28,11 +28,7 @@ func billBytes(raw, rate, carry int64) (int64, int64, error) {
 func (s *Store) ApplyTrafficBatch(ctx context.Context, nodeID uint64, batchID string, rows []Traffic) error {
 	return s.ApplyTrafficBatchAt(ctx, nodeID, batchID, rows, nil)
 }
-func trafficPolicyTx(tx *gorm.DB, nodeID uint64, at time.Time) (NodeBillingPolicy, int64, error) {
-	var n Node
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&n, nodeID).Error; err != nil {
-		return NodeBillingPolicy{}, 0, err
-	}
+func trafficPolicyTx(tx *gorm.DB, n Node, at time.Time) (NodeBillingPolicy, int64, error) {
 	p, err := billingPolicyAtTx(tx, n, at)
 	if err != nil {
 		return p, 0, err
@@ -82,11 +78,11 @@ func (s *Store) ApplyTrafficBatchAt(ctx context.Context, nodeID uint64, batchID 
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		policy, rate, err := trafficPolicyTx(tx, nodeID, at)
+		policy, rate, err := trafficPolicyTx(tx, node, at)
 		if err != nil {
 			return err
 		}
-		if err := applyTrafficTx(tx, nodeID, rows, at, rate); err != nil {
+		if err := applyTrafficTx(tx, node, rows, at, rate); err != nil {
 			return err
 		}
 		return tx.Create(&TrafficReceipt{NodeID: nodeID, BatchID: batchID, PayloadHash: digest, CreatedAt: now, BillingPolicyID: policy.ID, RateMillis: rate, CollectedAt: collectedAt}).Error

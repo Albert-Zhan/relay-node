@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -24,13 +25,13 @@ func digest(value any) (string, error) {
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:]), nil
 }
-func (s *Server) nodeRuntimeData(node store.Node, view nodeView) (gin.H, string, error) {
+func (s *Server) nodeRuntimeData(ctx context.Context, node store.Node, view nodeView) (gin.H, string, error) {
 	sort, custom := protocol.Runtime(node.Protocol, view.Settings)
 	ext := gin.H{"version": 1, "traffic_version": 1, "traffic_time_version": 1, "status_version": 1, "audit_status_version": 1, "users_status_version": 1}
 	data := gin.H{"sort": sort, "server": node.Address, "node_speedlimit": node.SpeedLimit, "custom_config": custom, "type": "Panel Admin", "version": "2026.11", "api_version": "sspanel-master-v1", "extensions": gin.H{"xrayr": ext}}
 	if view.CertificateID != 0 {
 		var profile store.Certificate
-		if err := s.Store.DB.First(&profile, view.CertificateID).Error; err != nil {
+		if err := s.Store.DB.WithContext(ctx).First(&profile, view.CertificateID).Error; err != nil {
 			return nil, "", err
 		}
 		host := view.Settings.ServerName
@@ -46,9 +47,9 @@ func (s *Server) nodeRuntimeData(node store.Node, view nodeView) (gin.H, string,
 	ext["config_revision"] = revision
 	return data, revision, nil
 }
-func (s *Server) currentRulesRevision(nodeID uint64) (string, error) {
+func (s *Server) currentRulesRevision(ctx context.Context, nodeID uint64) (string, error) {
 	rules := []store.DetectionRule{}
-	if err := s.Store.DB.Where("deleted_at IS NULL AND enabled = ? AND (node_id = 0 OR node_id = ?)", true, nodeID).Order("id ASC").Find(&rules).Error; err != nil {
+	if err := s.Store.DB.WithContext(ctx).Where("deleted_at IS NULL AND enabled = ? AND (node_id = 0 OR node_id = ?)", true, nodeID).Order("id ASC").Find(&rules).Error; err != nil {
 		return "", err
 	}
 	rows := []gin.H{}

@@ -16,9 +16,11 @@ export async function api<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetch(`/api/admin${path}`, {
     method,
+    signal,
     credentials: "same-origin",
     headers: {
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
@@ -112,9 +114,9 @@ export type Node = {
   runtime: NodeRuntime | null;
   runtime_fresh: boolean;
   listening: boolean;
-  desired_users_revision: string;
-  desired_config_revision: string;
-  desired_rules_revision: string;
+  desired_users_revision?: string;
+  desired_config_revision?: string;
+  desired_rules_revision?: string;
   certificate_id: number;
   certificate_status: {
     status: string;

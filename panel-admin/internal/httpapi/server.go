@@ -120,6 +120,7 @@ func New(cfg config.Config, s *store.Store, r *redis.Client) (*Server, error) {
 	managed.POST("/certificate/status", app.reportCertificate)
 	admin.GET("/nodes", app.listNodes)
 	admin.GET("/nodes/:id", app.getNode)
+	admin.GET("/nodes/:id/runtime", app.getNodeRuntime)
 	admin.POST("/nodes", app.saveNode)
 	admin.PUT("/nodes/:id", app.saveNode)
 	admin.DELETE("/nodes/:id", app.deleteNode)

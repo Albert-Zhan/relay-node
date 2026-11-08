@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -362,9 +363,9 @@ func (s *Server) validateCertificateBinding(c *gin.Context, input nodeInput) boo
 	}
 	return true
 }
-func (s *Server) loadCertificateBinding(node *store.Node) error {
+func (s *Server) loadCertificateBinding(ctx context.Context, node *store.Node) error {
 	var b store.NodeCertificate
-	err := s.Store.DB.First(&b, "node_id = ?", node.ID).Error
+	err := s.Store.DB.WithContext(ctx).First(&b, "node_id = ?", node.ID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}

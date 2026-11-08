@@ -36,9 +36,9 @@ type nodeView struct {
 	AuditRuntime          *store.NodeAuditRuntime `json:"audit_runtime"`
 	AuditRuntimeFresh     bool                    `json:"audit_runtime_fresh"`
 	Runtime               *store.NodeRuntime      `json:"runtime"`
-	DesiredConfigRevision string                  `json:"desired_config_revision"`
-	DesiredUsersRevision  string                  `json:"desired_users_revision"`
-	DesiredRulesRevision  string                  `json:"desired_rules_revision"`
+	DesiredConfigRevision string                  `json:"desired_config_revision,omitempty"`
+	DesiredUsersRevision  string                  `json:"desired_users_revision,omitempty"`
+	DesiredRulesRevision  string                  `json:"desired_rules_revision,omitempty"`
 	RuntimeFresh          bool                    `json:"runtime_fresh"`
 	store.Node
 	Settings    protocol.Settings `json:"settings"`
@@ -64,12 +64,9 @@ type userView struct {
 	PortalDisabled bool     `json:"portal_disabled"`
 }
 
-func (s *Server) nodeConfigView(node store.Node) (nodeView, error) {
-	if err := s.loadCertificateBinding(&node); err != nil {
-		return nodeView{}, err
-	}
+func decodeNodeView(node store.Node, box *secret.Box) (nodeView, error) {
 	view := nodeView{AccessState: node.AccessState(), Node: node, TrafficRate: float64(node.RateMillis) / 1000, Allowed: []string{}}
-	data, err := s.Store.Box.Open(node.SettingsCipher, "node.settings.v1")
+	data, err := box.Open(node.SettingsCipher, "node.settings.v1")
 	if err != nil {
 		return view, err
 	}
@@ -81,44 +78,120 @@ func (s *Server) nodeConfigView(node store.Node) (nodeView, error) {
 	}
 	return view, nil
 }
-func (s *Server) nodeView(node store.Node) (nodeView, error) {
-	view, err := s.nodeConfigView(node)
+func (s *Server) nodeConfigView(ctx context.Context, node store.Node) (nodeView, error) {
+	if err := s.loadCertificateBinding(ctx, &node); err != nil {
+		return nodeView{}, err
+	}
+	return decodeNodeView(node, s.Store.Box)
+}
+func (s *Server) nodeView(ctx context.Context, node store.Node) (nodeView, error) {
+	views, err := s.nodeListViews(ctx, []store.Node{node})
+	if err != nil {
+		return nodeView{}, err
+	}
+	view := views[0]
+	_, view.DesiredConfigRevision, err = s.nodeRuntimeData(ctx, node, view)
 	if err != nil {
 		return view, err
 	}
-	var runtime store.NodeRuntime
-	if err = s.Store.DB.First(&runtime, "node_id = ?", node.ID).Error; err == nil {
-		view.Runtime = &runtime
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return view, err
-	}
-	_, view.DesiredConfigRevision, err = s.nodeRuntimeData(node, view)
+	view.DesiredRulesRevision, err = s.currentRulesRevision(ctx, node.ID)
 	if err != nil {
 		return view, err
 	}
-	view.DesiredRulesRevision, err = s.currentRulesRevision(node.ID)
+	rows, err := s.nodeUserRows(ctx, node, view.Settings)
 	if err != nil {
 		return view, err
-	}
-	rows, e := s.nodeUserRows(context.Background(), node, view.Settings)
-	if e != nil {
-		return view, e
 	}
 	view.DesiredUsersRevision, err = digest(rows)
+	return view, err
+}
+
+// List views load bounded, page-scoped associations without reading users or
+// computing target revisions. Runtime details resolve those only on demand.
+func (s *Server) nodeListViews(ctx context.Context, nodes []store.Node) ([]nodeView, error) {
+	views := make([]nodeView, 0, len(nodes))
+	if len(nodes) == 0 {
+		return views, nil
+	}
+	ids := make([]uint64, 0, len(nodes))
+	for _, node := range nodes {
+		ids = append(ids, node.ID)
+	}
+	db := s.Store.DB.WithContext(ctx)
+	var bindings []store.NodeCertificate
+	if err := db.Where("node_id IN ?", ids).Find(&bindings).Error; err != nil {
+		return nil, err
+	}
+	byNode := make(map[uint64]*store.NodeCertificate, len(bindings))
+	for i := range bindings {
+		byNode[bindings[i].NodeID] = &bindings[i]
+	}
+	var runtimes []store.NodeRuntime
+	if err := db.Where("node_id IN ?", ids).Find(&runtimes).Error; err != nil {
+		return nil, err
+	}
+	runtimeByNode := make(map[uint64]*store.NodeRuntime, len(runtimes))
+	for i := range runtimes {
+		runtimeByNode[runtimes[i].NodeID] = &runtimes[i]
+	}
+	var audits []store.NodeAuditRuntime
+	if err := db.Where("node_id IN ?", ids).Find(&audits).Error; err != nil {
+		return nil, err
+	}
+	auditByNode := make(map[uint64]*store.NodeAuditRuntime, len(audits))
+	for i := range audits {
+		auditByNode[audits[i].NodeID] = &audits[i]
+	}
+	for _, node := range nodes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if b := byNode[node.ID]; b != nil {
+			node.CertificateID, node.CertificateStatus = b.CertificateID, b
+		}
+		view, err := decodeNodeView(node, s.Store.Box)
+		if err != nil {
+			return nil, err
+		}
+		view.Runtime, view.AuditRuntime = runtimeByNode[node.ID], auditByNode[node.ID]
+		view.RuntimeFresh = runtimeFresh(view.Runtime)
+		view.Listening = listenerOnline(view.Runtime)
+		view.Online = node.AccessState() == store.AccessAvailable && view.Listening
+		if view.AuditRuntime != nil {
+			interval := 0
+			if view.Runtime != nil {
+				interval = view.Runtime.ReportInterval
+			}
+			view.AuditRuntimeFresh = time.Since(view.AuditRuntime.LastSeenAt) < time.Duration(max(180, interval*3))*time.Second
+		}
+		views = append(views, view)
+	}
+	return views, nil
+}
+
+func redactNodeView(view *nodeView) {
+	view.Settings.ServerKey, view.Settings.VLESSKey = "", ""
+	if view.Settings.Reality != nil {
+		view.Settings.Reality.PrivateKey = ""
+	}
+}
+func (s *Server) getNodeRuntime(c *gin.Context) {
+	id, ok := idFrom(c)
+	if !ok {
+		return
+	}
+	var node store.Node
+	if err := s.Store.DB.WithContext(c.Request.Context()).First(&node, "id = ? AND deleted_at IS NULL", id).Error; err != nil {
+		fail(c, err)
+		return
+	}
+	view, err := s.nodeView(c.Request.Context(), node)
 	if err != nil {
-		return view, err
+		fail(c, err)
+		return
 	}
-	var auditRuntime store.NodeAuditRuntime
-	if e := s.Store.DB.First(&auditRuntime, "node_id = ?", node.ID).Error; e == nil {
-		view.AuditRuntime = &auditRuntime
-		view.AuditRuntimeFresh = time.Since(auditRuntime.LastSeenAt) < time.Duration(max(180, runtime.ReportInterval*3))*time.Second
-	} else if !errors.Is(e, gorm.ErrRecordNotFound) {
-		return view, e
-	}
-	view.RuntimeFresh = runtimeFresh(view.Runtime)
-	view.Listening = listenerOnline(view.Runtime)
-	view.Online = node.AccessState() == store.AccessAvailable && view.Listening
-	return view, nil
+	redactNodeView(&view)
+	writeJSON(c, 200, view)
 }
 
 func (s *Server) listNodes(c *gin.Context) {
@@ -137,19 +210,13 @@ func (s *Server) listNodes(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	views := make([]nodeView, 0, len(nodes))
-	for _, node := range nodes {
-		view, err := s.nodeView(node)
-		if err != nil {
-			fail(c, err)
-			return
-		}
-		view.Settings.ServerKey = ""
-		view.Settings.VLESSKey = ""
-		if view.Settings.Reality != nil {
-			view.Settings.Reality.PrivateKey = ""
-		}
-		views = append(views, view)
+	views, err := s.nodeListViews(c.Request.Context(), nodes)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	for i := range views {
+		redactNodeView(&views[i])
 	}
 	writeJSON(c, 200, gin.H{"items": views, "total": total, "page": page, "page_size": size})
 }
@@ -163,7 +230,7 @@ func (s *Server) getNode(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	view, err := s.nodeView(node)
+	view, err := s.nodeView(c.Request.Context(), node)
 	if err != nil {
 		fail(c, err)
 		return

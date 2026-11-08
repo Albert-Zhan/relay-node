@@ -4,6 +4,7 @@ package checkout
 import (
 	"context"
 	"log"
+	"sort"
 	"time"
 
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/payments"
@@ -44,28 +45,45 @@ func (m *Manager) Run(ctx context.Context) {
 			func() {
 				batch, cancel := context.WithTimeout(ctx, 12*time.Second)
 				defer cancel()
-				var rows []store.PaymentAttempt
-				err := m.Store.DB.WithContext(batch).Where("next_check_at <= ? AND created_at > ? AND (paid_at IS NULL OR status = ?)", now, now.Add(-7*24*time.Hour), "review").Order("next_check_at ASC").Limit(5).Find(&rows).Error
-				if err != nil {
+				if err := m.Reconcile(batch, now); err != nil {
 					log.Print("payment reconciliation scan failed")
-					return
-				}
-				for _, row := range rows {
-					if batch.Err() != nil {
-						return
-					}
-					if m.Gateways[row.Provider] == nil {
-						continue
-					}
-					claimed, err := m.Store.ClaimPaymentQuery(batch, row.ID, now, false)
-					if err == nil && claimed {
-						if m.Query(batch, row, "worker") != nil {
-							log.Print("payment reconciliation deferred")
-						}
-					}
 				}
 				m.Store.DB.WithContext(batch).Where("expires_at < ?", now.Add(-24*time.Hour)).Limit(1000).Delete(&store.EmailChallenge{})
 			}()
 		}
 	}
+}
+
+// Reconcile selects supported providers before limiting the scan. Disabled
+// providers retain their original schedule so re-enabling resumes reconciliation.
+func (m *Manager) Reconcile(ctx context.Context, now time.Time) error {
+	providers := make([]string, 0, len(m.Gateways))
+	for name, gateway := range m.Gateways {
+		if gateway != nil {
+			providers = append(providers, name)
+		}
+	}
+	if len(providers) == 0 {
+		return nil
+	}
+	sort.Strings(providers)
+	var rows []store.PaymentAttempt
+	if err := m.Store.DB.WithContext(ctx).Where("provider IN ?", providers).
+		Where("next_check_at <= ? AND created_at > ? AND (paid_at IS NULL OR status = ?)", now, now.Add(-7*24*time.Hour), "review").
+		Order("next_check_at ASC,id ASC").Limit(5).Find(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		claimed, err := m.Store.ClaimPaymentQuery(ctx, row.ID, now, false)
+		if err != nil {
+			return err
+		}
+		if claimed && m.Query(ctx, row, "worker") != nil {
+			log.Print("payment reconciliation deferred")
+		}
+	}
+	return nil
 }

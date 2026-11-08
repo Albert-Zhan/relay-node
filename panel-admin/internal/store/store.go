@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -292,90 +291,14 @@ func (s *Store) EligibleUsers(ctx context.Context, nodeID uint64) ([]User, error
 func (s *Store) ApplyTraffic(ctx context.Context, nodeID uint64, rows []Traffic) error {
 	now := time.Now().UTC()
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		_, rate, err := trafficPolicyTx(tx, nodeID, now)
+		var node Node
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&node, nodeID).Error; err != nil {
+			return err
+		}
+		_, rate, err := trafficPolicyTx(tx, node, now)
 		if err != nil {
 			return err
 		}
-		return applyTrafficTx(tx, nodeID, rows, now, rate)
+		return applyTrafficTx(tx, node, rows, now, rate)
 	})
-}
-func applyTrafficTx(tx *gorm.DB, nodeID uint64, rows []Traffic, at time.Time, rate int64) error {
-	if len(rows) > 5000 {
-		return errors.New("too many traffic rows")
-	}
-	aggregated := make(map[uint64]Traffic)
-	const capBytes int64 = 1 << 40
-	var totalUp, totalDown int64
-	for _, row := range rows {
-		if row.UserID == 0 || row.Upload < 0 || row.Download < 0 || row.Upload > capBytes || row.Download > capBytes {
-			return errors.New("invalid traffic row")
-		}
-		v := aggregated[row.UserID]
-		v.UserID = row.UserID
-		v.Upload += row.Upload
-		v.Download += row.Download
-		if v.Upload > capBytes || v.Download > capBytes {
-			return errors.New("traffic batch too large")
-		}
-		aggregated[row.UserID] = v
-		totalUp += row.Upload
-		totalDown += row.Download
-		if totalUp > capBytes || totalDown > capBytes {
-			return errors.New("traffic batch too large")
-		}
-	}
-	ids := make([]uint64, 0, len(aggregated))
-	for id := range aggregated {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	var node Node
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&node, nodeID).Error; err != nil {
-		return err
-	}
-	for _, id := range ids {
-		var binding NodeUser
-		if err := tx.First(&binding, "node_id = ? AND user_id = ?", nodeID, id).Error; err != nil {
-			return errors.New("traffic references an unassigned user")
-		}
-		var user User
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, id).Error; err != nil {
-			return err
-		}
-		row := aggregated[id]
-		carry := TrafficRemainder{NodeID: nodeID, UserID: id}
-		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&carry).Error; err != nil {
-			return err
-		}
-		if err := tx.First(&carry, "node_id = ? AND user_id = ?", nodeID, id).Error; err != nil {
-			return err
-		}
-		billedUp, nextUp, err := billBytes(row.Upload, rate, carry.UploadRemainder)
-		if err != nil {
-			return err
-		}
-		billedDown, nextDown, err := billBytes(row.Download, rate, carry.DownloadRemainder)
-		if err != nil {
-			return err
-		}
-		if err := tx.Model(&carry).Updates(map[string]any{"upload_remainder": nextUp, "download_remainder": nextDown}).Error; err != nil {
-			return err
-		}
-		const max int64 = 1<<63 - 1
-		if user.Upload > max-user.Download || billedUp > max-billedDown || user.Upload+user.Download > max-billedUp-billedDown {
-			return errors.New("traffic counter overflow")
-		}
-		if err := tx.Model(&User{}).Where("id = ?", id).Updates(map[string]any{"upload": gorm.Expr("upload + ?", billedUp), "download": gorm.Expr("download + ?", billedDown)}).Error; err != nil {
-			return err
-		}
-		daily := DailyUsage{Day: at.UTC().Format("2006-01-02"), NodeID: nodeID, UserID: id, Upload: row.Upload, Download: row.Download, BilledUpload: billedUp, BilledDownload: billedDown, BillingComplete: true}
-		if err := tx.Clauses(clause.OnConflict{DoUpdates: clause.Assignments(map[string]any{"upload": gorm.Expr("upload + ?", row.Upload), "download": gorm.Expr("download + ?", row.Download), "billed_upload": gorm.Expr("billed_upload + ?", billedUp), "billed_download": gorm.Expr("billed_download + ?", billedDown)})}).Create(&daily).Error; err != nil {
-			return err
-		}
-	}
-	const max int64 = 1<<63 - 1
-	if node.Upload > max-node.Download || totalUp > max-totalDown || node.Upload+node.Download > max-totalUp-totalDown {
-		return errors.New("traffic counter overflow")
-	}
-	return tx.Model(&Node{}).Where("id = ?", nodeID).Updates(map[string]any{"upload": gorm.Expr("upload + ?", totalUp), "download": gorm.Expr("download + ?", totalDown)}).Error
 }
