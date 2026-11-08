@@ -281,7 +281,7 @@ GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。rota
 - `POST /api/admin/payments/:id/query`：管理员查单补单，返回最近核对事件。
 - `GET /api/admin/capabilities`：管理员查看已配置能力。
 
-除公开验证码请求、重置密码和网关回调，所有写接口保留对应角色会话、Origin 和 CSRF 校验。金额使用 CNY 分整数，网关传输十进制字符串。详见 [邮件与支付](payments.md)。
+除公开认证流程（验证码、密码找回、Telegram 登录）和网关回调，写接口保留对应角色会话、Origin 和 CSRF 校验；Telegram 登录使用下述浏览器证明及 Origin 校验。金额使用 CNY 分整数，网关传输十进制字符串。详见 [邮件与支付](payments.md)。
 
 ## 工单、账户安全与状态
 
@@ -318,6 +318,20 @@ GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。rota
 后台接口位于 `/api/admin/messaging`：`GET /` 状态、`POST /telegram/check|register|delete`、`GET/POST /groups`、`PUT /groups/:id`（包含当前 `version`）、`POST /groups/:id/check`、`GET /moderation`、`GET /deliveries`（分页 / 状态筛选）、`POST /deliveries/:id/retry`、`GET/POST /broadcasts`。公告提交 `title`、`body`、`audience=users|groups|all`、`node_id`（0 全部用户）、`group_ids`（内部群 ID 数组）、幂等 `request_id`。
 
 `POST /api/telegram/webhook` 仅接受启动配置的 `X-Telegram-Bot-Api-Secret-Token`；不使用管理员或用户 Cookie。更新类型容许 Telegram 新增字段，更新 ID 在 SQL 中去重，成功持久化后返回 200。
+
+### Telegram 网站登录
+
+`GET /api/public/capabilities` 增加 `telegram_login_enabled`，表示机器人可用；用户是否授权以绑定记录的 `login_enabled` 为准，默认 false。
+
+| 接口 | 身份与参数 |
+| --- | --- |
+| `POST /api/user/telegram/login` | 用户会话、Origin、CSRF；`{enabled,password,code}`，code 为已开启的 TOTP / 恢复码 |
+| `POST /api/user/telegram-login/start` | 匿名、Origin；创建 5 分钟请求，返回 `status,verification_code,expires_at,bot_url` 并设置 HttpOnly 浏览器证明 Cookie |
+| `GET /api/user/telegram-login/status` | 仅浏览器证明 Cookie；返回状态、有效期、是否需要 MFA；批准后包含账户名和掩码邮箱 |
+| `POST /api/user/telegram-login/cancel` | 浏览器证明 Cookie、Origin；取消并删除证明 Cookie |
+| `POST /api/user/telegram-login/complete` | 浏览器证明 Cookie、Origin；`{confirm:true,code}`，缺 MFA 时返回 `{mfa_required:true}`，成功返回普通用户登录响应和用户 Cookie |
+
+证明 Cookie `panel_telegram_login` 的 Path 为 `/api/user/telegram-login`，SameSite=Strict，服务器仅保存摘要。状态为 `pending/confirming/approved/cancelled/expired/used`，轮询不创建会话。Telegram 确认只接受已绑定并授权账户的私聊真实发送者，通过 Webhook 校验、更新去重、限流及版本复查；成功请求只可使用一次。登录会话及历史新增 `auth_method=password|telegram`。完整边界见 [Telegram 登录](telegram-login.md)。
 
 
 ## 管理员安全与运营

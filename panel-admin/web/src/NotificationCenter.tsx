@@ -30,7 +30,12 @@ type Preferences = {
 type Binding = {
   enabled: boolean;
   username: string;
-  binding: { telegram_id: number; username: string; created_at: string } | null;
+  binding: {
+    telegram_id: number;
+    username: string;
+    created_at: string;
+    login_enabled?: boolean;
+  } | null;
 };
 const kinds: Record<string, string> = {
   daily_usage: "每日用量报告",
@@ -143,6 +148,30 @@ export function NotificationCenter({
       setExpires(Date.now() + d.expires_in * 1000);
       if (action === "unbind") notify("Telegram 已解绑");
       setRev((x) => x + 1);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function toggleLogin() {
+    if (!password) {
+      setError("请输入当前密码后修改 Telegram 登录设置");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const enabled = !binding?.binding?.login_enabled;
+      await userApi("/telegram/login", "POST", { enabled, password, code });
+      setPassword("");
+      setCode("");
+      setRev((v) => v + 1);
+      notify(
+        enabled
+          ? "Telegram 登录已开启"
+          : "Telegram 登录已关闭，相关登录会话已撤销",
+      );
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -388,6 +417,26 @@ export function NotificationCenter({
               <button className="button" disabled={busy}>
                 {binding.binding ? "解除绑定" : "生成绑定链接"}
               </button>
+              {binding.binding && (
+                <>
+                  <p className="muted">
+                    Telegram 登录：
+                    {binding.binding.login_enabled ? "已开启" : "未开启"}
+                    。开启后可用机器人确认登录，仍保留网站双重认证；关闭或解绑会撤销
+                    Telegram 登录会话。
+                  </p>
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={busy}
+                    onClick={toggleLogin}
+                  >
+                    {binding.binding.login_enabled
+                      ? "关闭 Telegram 登录"
+                      : "开启 Telegram 登录"}
+                  </button>
+                </>
+              )}
               {confirm && (
                 <div className="messaging-confirm">
                   <p>
@@ -431,7 +480,9 @@ export function NotificationCenter({
             <>
               <h4>机器人私聊菜单</h4>
               <p className="muted">
-                账户、流量、余额、最近订单、订阅、节点状态入口、消息偏好与解绑。
+                /login 登录网站；/logins 登录记录；/online 在线连接；/subhistory
+                订阅历史；/usage 昨日用量；/audit 审计命中；/rates
+                倍率。账户、流量、余额、订单、订阅、状态和解绑菜单也可继续使用。
               </p>
               <a
                 href={`https://t.me/${binding.username}`}

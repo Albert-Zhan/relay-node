@@ -625,3 +625,18 @@
   width: calc(100% - 48px);
   margin: 0 24px 22px;
 }
+.telegram-login {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid #e1e8f3;
+  display: grid;
+  gap: 14px;
+}
+.telegram-login h3,
+.telegram-login p {
+  margin: 0;
+}
+.telegram-login-code {
+  font-family: monospace;
+  letter-spacing: 0.08em;
+}

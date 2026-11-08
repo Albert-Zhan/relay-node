@@ -250,40 +250,54 @@ test("mixed checkout shows a reserved wallet share and registration renders the 
         },
       }),
     );
-    await user.route("**/api/user/orders/999999/payments", (r) =>
-      r.fulfill({ json: { order, items: [] } }),
-    );
+    let latestPayment = { order, items: [] as Record<string, unknown>[] };
+    let holdRead = false;
+    let releaseRead!: () => void,
+      readStarted!: () => void,
+      readFinished!: () => void;
+    const started = new Promise<void>((resolve) => {
+      readStarted = resolve;
+    });
+    const finished = new Promise<void>((resolve) => {
+      readFinished = resolve;
+    });
+    await user.route("**/api/user/orders/999999/payments", async (r) => {
+      const snapshot = latestPayment;
+      if (holdRead) {
+        holdRead = false;
+        readStarted();
+        await new Promise<void>((resolve) => {
+          releaseRead = resolve;
+        });
+        await r.fulfill({ json: snapshot });
+        readFinished();
+      } else await r.fulfill({ json: snapshot });
+    });
     let useWallet = false;
     await user.route("**/api/user/orders/999999/checkout", async (r) => {
       useWallet = r.request().postDataJSON().use_wallet;
-      await r.fulfill({
-        json: {
-          order: { ...order, checkout_mode: "mixed", wallet_reserved: 400 },
-          items: [
-            {
-              id: 999999,
-              number: "ui-mixed",
-              order_id: order.id,
-              provider: "cryptomus",
-              amount: 600,
-              wallet_amount: 400,
-              currency: "CNY",
-              status: "pending",
-              expires_at: new Date(Date.now() + 1800000).toISOString(),
-              checkout: "https://pay.cryptomus.com/test",
-              created_at: now,
-            },
-          ],
-        },
-      });
+      latestPayment = {
+        order: { ...order, checkout_mode: "mixed", wallet_reserved: 400 },
+        items: [
+          {
+            id: 999999,
+            number: "ui-mixed",
+            order_id: order.id,
+            provider: "cryptomus",
+            amount: 600,
+            wallet_amount: 400,
+            currency: "CNY",
+            status: "pending",
+            expires_at: new Date(Date.now() + 1800000).toISOString(),
+            checkout: "https://pay.cryptomus.com/test",
+            created_at: now,
+          },
+        ],
+      };
+      await r.fulfill({ json: latestPayment });
     });
     await user.route("**/api/user/orders/999999/query-payment", (r) =>
-      r.fulfill({
-        json: {
-          order: { ...order, checkout_mode: "mixed", wallet_reserved: 400 },
-          items: [],
-        },
-      }),
+      r.fulfill({ json: latestPayment }),
     );
     await user.getByRole("link", { name: "订单账单", exact: true }).click();
     await user
@@ -291,8 +305,17 @@ test("mixed checkout shows a reserved wallet share and registration renders the 
       .first()
       .click();
     await user.getByLabel(/使用账户余额抵扣/).check();
+    // A read started before checkout must not overwrite its newer result.
+    holdRead = true;
+    await user.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await started;
     await user.getByRole("button", { name: "Cryptomus", exact: true }).click();
     expect(useWallet).toBeTruthy();
+    await expect(
+      user.getByText(/已预付余额.*4\.00.*网关需支付.*6\.00/),
+    ).toBeVisible();
+    releaseRead();
+    await finished;
     await expect(
       user.getByText(/已预付余额.*4\.00.*网关需支付.*6\.00/),
     ).toBeVisible();

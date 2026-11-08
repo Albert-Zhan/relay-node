@@ -1,4 +1,5 @@
 import { Turnstile } from "./Turnstile";
+import { TelegramLogin } from "./TelegramLogin";
 import { UserActivity } from "./UserActivity";
 import { NotificationCenter } from "./NotificationCenter";
 import { AccountSafety } from "./AccountSafety";
@@ -544,6 +545,7 @@ function Auth({ site, register }: { site: PublicSite; register: boolean }) {
               )}
             </form>
           )}
+          {!register && caps.data?.telegram_login_enabled && <TelegramLogin />}
         </div>
       </section>
     </main>
@@ -1131,6 +1133,9 @@ function PortalSecurity({
     "ticket.reopen": "重新打开工单",
     "account.register": "注册账户",
     "account.login": "登录用户中心",
+    "account.telegram_login": "通过 Telegram 登录",
+    "telegram.login_enable": "开启 Telegram 登录",
+    "telegram.login_disable": "关闭 Telegram 登录",
     "account.password": "修改登录密码",
     "account.email_verify": "验证登录邮箱",
     "account.email_change": "更换登录邮箱",

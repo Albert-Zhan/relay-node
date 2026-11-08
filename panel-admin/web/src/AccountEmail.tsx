@@ -5,6 +5,7 @@ import { userApi, type UserSession } from "./portal-api";
 import { errorText } from "./commerce-api";
 
 export type Capabilities = {
+  telegram_login_enabled?: boolean;
   captcha?: { enabled: boolean; available: boolean; site_key: string };
   mail_enabled: boolean;
   registration_verification: boolean;

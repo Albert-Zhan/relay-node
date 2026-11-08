@@ -78,6 +78,7 @@ test("email verification and password recovery forms submit scoped codes", async
   await page
     .getByRole("button", { name: "发送邮箱验证码", exact: true })
     .click();
+  await expect(page.getByRole("status")).toContainText("验证码已发送");
   await page.getByLabel("邮箱验证码", { exact: false }).fill("87654321");
   await page
     .getByLabel("新登录密码", { exact: false })

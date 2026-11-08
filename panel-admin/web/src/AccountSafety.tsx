@@ -11,6 +11,7 @@ type FactorState = {
   recovery_remaining: number;
 };
 type LoginSession = {
+  auth_method: string;
   id: string;
   ip: string;
   user_agent: string;
@@ -362,6 +363,11 @@ function SessionManager({ notify }: { notify: (s: string) => void }) {
                     {s.current && <span className="badge green">当前会话</span>}
                   </strong>
                   <small>{s.user_agent || "未提供设备信息"}</small>
+                  <small>
+                    {s.auth_method === "telegram"
+                      ? "Telegram 登录"
+                      : "密码登录"}
+                  </small>
                 </td>
                 <td>{when(s.created_at)}</td>
                 <td>{when(s.last_seen_at)}</td>

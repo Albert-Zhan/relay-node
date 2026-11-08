@@ -73,6 +73,8 @@ export function PaymentCheckout({
     [balance, setBalance] = useState(0),
     tick = useVisibleRefresh(5000),
     callback = useRef(changed),
+    generation = useRef(0),
+    mutating = useRef(false),
     lastQuery = useRef(0),
     lastStatus = useRef(order.status);
   callback.current = changed;
@@ -82,10 +84,12 @@ export function PaymentCheckout({
       .catch(() => {});
   }, [order.id, rev, data?.order.wallet_reserved]);
   useEffect(() => {
+    if (mutating.current) return;
     let active = true;
+    const version = generation.current;
     userApi<PaymentList>(`/orders/${order.id}/payments`)
       .then((d) => {
-        if (!active) return;
+        if (!active || version !== generation.current) return;
         setData(d);
         if (lastStatus.current !== d.order.status) {
           lastStatus.current = d.order.status;
@@ -93,7 +97,7 @@ export function PaymentCheckout({
         }
       })
       .catch((e) => {
-        if (active) setError(errorText(e));
+        if (active && version === generation.current) setError(errorText(e));
       });
     return () => {
       active = false;
@@ -106,29 +110,34 @@ export function PaymentCheckout({
     );
     if (
       !pending ||
+      mutating.current ||
       data?.order.status !== "pending" ||
       Date.now() - lastQuery.current < 15000
     )
       return;
     lastQuery.current = Date.now();
     let active = true;
+    const version = generation.current;
     userApi<PaymentList>(`/orders/${order.id}/query-payment`, "POST", {
       payment_id: pending.id,
     })
       .then((d) => {
-        if (active) {
+        if (active && version === generation.current) {
           setData(d);
           setError("");
         }
       })
       .catch((e) => {
-        if (active) setError(errorText(e));
+        if (active && version === generation.current) setError(errorText(e));
       });
     return () => {
       active = false;
     };
   }, [tick, order.id]);
   async function start(provider: string) {
+    if (mutating.current) return;
+    mutating.current = true;
+    generation.current++;
     setBusy(true);
     setError("");
     try {
@@ -144,6 +153,7 @@ export function PaymentCheckout({
     } catch (e) {
       setError(errorText(e));
     } finally {
+      mutating.current = false;
       setBusy(false);
     }
   }
@@ -268,6 +278,9 @@ export function PaymentCheckout({
           className="button"
           disabled={busy}
           onClick={async () => {
+            if (mutating.current) return;
+            mutating.current = true;
+            generation.current++;
             setBusy(true);
             setError("");
             try {
@@ -282,6 +295,7 @@ export function PaymentCheckout({
             } catch (e) {
               setError(errorText(e));
             } finally {
+              mutating.current = false;
               setBusy(false);
             }
           }}
