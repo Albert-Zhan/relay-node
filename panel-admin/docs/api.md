@@ -261,3 +261,22 @@ GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。rota
 优惠码 `kind=percent` 时 `value=10` 表示减免 10%；`kind=fixed` 时单位为分。可指定 `product_id`、`min_amount`、`max_uses`、`per_user_limit` 与 `expires_at`。
 
 业务条件冲突返回 409，字段格式错误返回 400；账户会话失效返回 401，其他用户的订单返回 404。相同用户和 `request_id` 的下单内容必须一致，否则拒绝；余额调整重试也必须保持金额和说明一致。详见[业务规则](commerce.md)。
+
+## 邮件验证与支付
+
+- `GET /api/public/capabilities`：邮件和网关可用性，不包含凭据。
+- `POST /api/user/email-code`：公开请求注册 / 找回验证码，字段 `purpose` (`register/reset`)、`email`。统一返回 `challenge_id`、`expires_in`。
+- `POST /api/user/register`：启用 SMTP 时额外必填 `challenge_id`、`code`。
+- `POST /api/user/reset-password`：`challenge_id`、`code`、`password`、`password_confirmation`。成功撤销全部旧会话。
+- `POST /api/user/email/code`：已登录请求验证 / 换邮箱验证码，字段 `purpose` (`verify/change`)、`email`，换邮箱额外需要当前 `password`。
+- `POST /api/user/email/confirm`：`challenge_id`、`code`，换邮箱附当前 `password`；换邮箱后需重新登录。
+- `POST /api/user/orders/:id/checkout`：`provider` (`alipay/cryptomus`)，创建或恢复同订单同网关的支付单。
+- `GET /api/user/orders/:id/payments`：自己的订单与支付单。
+- `POST /api/user/orders/:id/query-payment`：`payment_id`，主动查单。
+- `GET /api/user/payments/:id/qr`：自己的支付宝 PNG 二维码。
+- `POST /api/payment/:provider/notify`：网关原始签名回调，不使用浏览器 Cookie / CSRF，验签后主动查单。
+- `GET /api/admin/payments`：分页交易记录，可筛选 `status/provider/user_id/order_id`。
+- `POST /api/admin/payments/:id/query`：管理员查单补单，返回最近核对事件。
+- `GET /api/admin/capabilities`：管理员查看已配置能力。
+
+除公开验证码请求、重置密码和网关回调，所有写接口保留对应角色会话、Origin 和 CSRF 校验。金额使用 CNY 分整数，网关传输十进制字符串。详见 [邮件与支付](payments.md)。

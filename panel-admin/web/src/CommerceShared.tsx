@@ -101,6 +101,20 @@ export function OrderDetails({ order }: { order: Order }) {
         <dt>创建时间</dt>
         <dd>{when(order.created_at)}</dd>
       </div>
+      {order.payment_method && (
+        <div>
+          <dt>支付方式</dt>
+          <dd>
+            {{
+              wallet: "账户余额",
+              manual: "人工收款",
+              free: "零元订单",
+              alipay: "支付宝当面付",
+              cryptomus: "Cryptomus",
+            }[order.payment_method] || order.payment_method}
+          </dd>
+        </div>
+      )}
       <div>
         <dt>支付时间</dt>
         <dd>{when(order.paid_at)}</dd>

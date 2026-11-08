@@ -197,8 +197,7 @@ test("administrator sells plans, user pays with coupon, queued refund and manual
       .getByRole("button", { name: "核实并确认收款", exact: true })
       .click();
     await expect(dialog).not.toBeVisible();
-    await user.reload();
-    await expect(user.locator(".billing-amount")).toHaveText("¥28.00");
+    await expect(user.locator(".billing-amount")).toHaveText("¥28.00", {timeout:15000});
     await user.screenshot({
       path: "test-results/commerce-wallet.png",
       fullPage: true,

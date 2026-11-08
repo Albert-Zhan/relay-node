@@ -1,3 +1,10 @@
+import {
+  EmailCode,
+  EmailSettings,
+  ForgotPassword,
+  useCapabilities,
+  type Proof,
+} from "./AccountEmail";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   PublicPlans,
@@ -167,7 +174,7 @@ function Guide() {
           [
             "02",
             "确认服务权限",
-            "管理员开通后，查看已分配节点、流量配额、有效期与来源 IP 限制。",
+            "登录后选择套餐并支付，首次购买自动开通；已有套餐的续购将排队接续。可查看节点、流量与有效期。",
           ],
           [
             "03",
@@ -313,7 +320,7 @@ function Home({ site }: { site: PublicSite }) {
           <h2>准备好开始了吗？</h2>
           <p>
             {site.registration_enabled
-              ? "创建账户，登录后查看服务开通与节点分配情况。"
+              ? "创建账户，登录后选购套餐并管理节点订阅。"
               : "已有账户可直接登录；暂未开放注册时，请联系管理员开通。"}
           </p>
         </div>
@@ -329,6 +336,8 @@ function Home({ site }: { site: PublicSite }) {
   );
 }
 function Auth({ site, register }: { site: PublicSite; register: boolean }) {
+  const caps = useCapabilities();
+  const [proof, setProof] = useState<Proof>({ challenge_id: "", code: "" });
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -345,6 +354,7 @@ function Auth({ site, register }: { site: PublicSite; register: boolean }) {
         await userApi("/register", "POST", {
           name,
           email,
+          ...proof,
           password,
           password_confirmation: confirmation,
         });
@@ -393,13 +403,13 @@ function Auth({ site, register }: { site: PublicSite; register: boolean }) {
           </h2>
           <p>
             {register
-              ? "注册后由管理员开通服务与分配节点。"
+              ? "注册后即可选购套餐，付款后按订单规则开通服务。"
               : "使用你的登录邮箱和密码进入用户中心。"}
           </p>
-          <ErrorBox message={error} />
+          <ErrorBox message={error || caps.error} />
           {created ? (
             <div role="status">
-              <p>账户已创建，请登录查看开通状态。</p>
+              <p>账户已创建，请登录选购套餐并查看服务状态。</p>
               <a className="button primary login-submit" href="/login">
                 前往登录
               </a>
@@ -471,7 +481,24 @@ function Auth({ site, register }: { site: PublicSite; register: boolean }) {
                   />
                 </Field>
               )}
-              <button className="button primary login-submit" disabled={busy}>
+              {register && caps.data?.registration_verification && (
+                <EmailCode email={email} purpose="register" change={setProof} />
+              )}
+              {!register &&
+                new URLSearchParams(location.search).get("email") ===
+                  "changed" && (
+                  <p className="notice">邮箱已更换，请使用新邮箱登录。</p>
+                )}
+              <button
+                className="button primary login-submit"
+                disabled={
+                  busy ||
+                  (register &&
+                    (!caps.data ||
+                      (caps.data.registration_verification &&
+                        !proof.challenge_id)))
+                }
+              >
                 {busy
                   ? "正在处理…"
                   : register
@@ -487,7 +514,8 @@ function Auth({ site, register }: { site: PublicSite; register: boolean }) {
               </p>
               {!register && (
                 <p className="subtle">
-                  忘记密码请联系管理员重置。<a href="/admin">管理员登录</a>
+                  忘记密码？<a href="/forgot-password">通过邮箱找回</a>。
+                  <a href="/admin">管理员登录</a>
                 </p>
               )}
             </form>
@@ -643,7 +671,7 @@ function UserPortal({ site }: { site: PublicSite }) {
               changed={() => setRevision((v) => v + 1)}
             />
           ) : route === "wallet" ? (
-            <MyWallet notify={notify} />
+            <MyWallet notify={notify} revision={revision} />
           ) : route === "nodes" ? (
             <PortalNodes />
           ) : route === "subscription" ? (
@@ -1009,12 +1037,16 @@ function PortalSecurity({
     "account.register": "注册账户",
     "account.login": "登录用户中心",
     "account.password": "修改登录密码",
+    "account.email_verify": "验证登录邮箱",
+    "account.email_change": "更换登录邮箱",
+    "account.email_reset": "通过邮箱重置密码",
     "user.subscription_create": "创建订阅",
     "user.subscription_reset": "重置订阅与连接凭据",
     "user.subscription_status": "更改订阅状态",
   };
   return (
     <div className="portal-overview-grid">
+      <EmailSettings email={email} notify={notify} />
       <section className="card">
         <div className="card-heading">
           <div>
@@ -1059,13 +1091,6 @@ function PortalSecurity({
           </Field>
           <button className="button primary" disabled={busy}>
             {busy ? "正在更新…" : "更新登录密码"}
-          </button>
-          <button
-            type="button"
-            className="button"
-            onClick={() => notify("如需修改登录邮箱，请联系站点管理员。")}
-          >
-            邮箱修改说明
           </button>
         </form>
       </section>
@@ -1161,6 +1186,8 @@ export default function PublicApp() {
           <PublicPlans />
         ) : path === "/guide" ? (
           <Guide />
+        ) : path === "/forgot-password" ? (
+          <ForgotPassword />
         ) : (
           <section className="empty">
             <h1>页面不存在</h1>

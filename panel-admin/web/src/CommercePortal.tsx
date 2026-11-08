@@ -1,3 +1,4 @@
+import { PaymentCheckout, useVisibleRefresh } from "./PaymentCheckout";
 import { useEffect, useState, type FormEvent } from "react";
 import { userApi } from "./portal-api";
 import { Field } from "./FormField";
@@ -305,7 +306,7 @@ export function Shop({
         <div>
           <span className="eyebrow">YOUR NEXT PLAN</span>
           <h1>购买套餐</h1>
-          <p>选择套餐或附加包，确认价格后使用账户余额支付。</p>
+          <p>选择套餐或附加包，确认价格后使用余额或在线网关支付。</p>
         </div>
         <a className="button" href="#/wallet">
           查看账户余额
@@ -378,9 +379,18 @@ export function Shop({
             ) : (
               <>
                 <OrderDetails order={order} />
+                {order.status === "pending" && order.amount > 0 && (
+                  <PaymentCheckout
+                    order={order}
+                    changed={(o) => {
+                      setOrder((old) => (old ? { ...old, ...o } : o));
+                      changed();
+                    }}
+                  />
+                )}
                 {order.status === "pending" && (
                   <p className="notice">
-                    确认支付将扣除账户余额，并按商品规则开通或排队。余额不足时可在钱包页创建人工充值订单。
+                    确认支付将扣除账户余额，并按商品规则开通或排队。也可选择在线网关直接付款，或先充值余额。
                   </p>
                 )}
                 {order.status !== "pending" && (
@@ -438,6 +448,7 @@ export function MyOrders({
     [selected, setSelected] = useState<Order | null>(null),
     [action, setAction] = useState(""),
     [busy, setBusy] = useState(false);
+  const refresh = useVisibleRefresh();
   useEffect(() => {
     let active = true;
     userApi<Listing<Order>>(`/orders?page=${page}`)
@@ -453,7 +464,7 @@ export function MyOrders({
     return () => {
       active = false;
     };
-  }, [rev, page]);
+  }, [rev, page, refresh]);
   async function process() {
     if (!selected) return;
     setBusy(true);
@@ -589,6 +600,17 @@ export function MyOrders({
           <div className="modal-body billing-stack">
             <CommerceError error={error} />
             <OrderDetails order={selected} />
+            {selected.amount > 0 && action !== "cancel" && (
+              <PaymentCheckout
+                order={selected}
+                changed={(o) => {
+                  setSelected((old) => (old ? { ...old, ...o } : o));
+                  setAction("");
+                  setRev((v) => v + 1);
+                  changed();
+                }}
+              />
+            )}
             {action === "activate" && (
               <p className="notice">
                 立即切换会终止当前套餐剩余有效期及额度，按新套餐重新计算有效期和流量；原套餐剩余权益不折算退款。保留排队可在到期后自动接续。
@@ -596,7 +618,7 @@ export function MyOrders({
             )}
             {selected.kind === "topup" && selected.status === "pending" && (
               <p className="notice">
-                请通过站点支持渠道联系管理员完成付款，并提供订单号。管理员核实实际收款后，金额才会入账。
+                可选择在线网关付款。人工收款请联系站点支持并提供订单号；确认到账后余额自动更新。
               </p>
             )}
             {action === "cancel" && (
@@ -623,7 +645,14 @@ export function MyOrders({
     </div>
   );
 }
-export function MyWallet({ notify }: { notify: Notify }) {
+export function MyWallet({
+  notify,
+  revision,
+}: {
+  notify: Notify;
+  revision: number;
+}) {
+  const refresh = useVisibleRefresh();
   const [data, setData] = useState<Billing | null>(null),
     [page, setPage] = useState(1),
     [error, setError] = useState(""),
@@ -646,7 +675,7 @@ export function MyWallet({ notify }: { notify: Notify }) {
     return () => {
       active = false;
     };
-  }, [page]);
+  }, [page, revision, refresh]);
   async function topup(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -662,7 +691,7 @@ export function MyWallet({ notify }: { notify: Notify }) {
         }),
       );
       setKey(crypto.randomUUID());
-      notify("充值订单已创建，请联系管理员核实收款");
+      notify("充值订单已创建，请选择付款方式");
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -698,7 +727,7 @@ export function MyWallet({ notify }: { notify: Notify }) {
             />
           </Field>
           <p className="notice">
-            当前采用人工核实充值。创建订单后，通过站点支持渠道联系管理员付款；核实收款后到账。
+            创建订单后可选择在线支付。人工付款请联系站点支持，确认收款后到账；页面会自动刷新余额。
           </p>
           <button className="button primary" disabled={busy}>
             创建充值订单
@@ -773,8 +802,12 @@ export function MyWallet({ notify }: { notify: Notify }) {
         <CommerceDialog title="充值订单已创建" close={() => setOrder(null)}>
           <div className="modal-body billing-stack">
             <OrderDetails order={order} />
+            <PaymentCheckout
+              order={order}
+              changed={(o) => setOrder((old) => (old ? { ...old, ...o } : o))}
+            />
             <p className="notice">
-              请保留订单号并联系管理员付款。未支付订单 24 小时后自动取消。
+              请选择付款方式，并保留订单号。未支付订单 24 小时后自动取消。
             </p>
             <a
               className="button primary"

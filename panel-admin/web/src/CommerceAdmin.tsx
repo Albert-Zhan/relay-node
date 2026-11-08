@@ -1,3 +1,4 @@
+import { AdminPayments } from "./PaymentCheckout";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type Node, type Page, type User } from "./api";
 import { Field } from "./FormField";
@@ -60,6 +61,7 @@ export function CommerceAdmin({
           ["products", "商品管理"],
           ["orders", "订单账单"],
           ["coupons", "优惠码"],
+          ["payments", "支付网关"],
           ["wallets", "余额账户"],
         ].map(([id, label]) => (
           <button
@@ -72,7 +74,9 @@ export function CommerceAdmin({
           </button>
         ))}
       </nav>
-      {tab === "products" ? (
+      {tab === "payments" ? (
+        <AdminPayments />
+      ) : tab === "products" ? (
         <AdminProducts revision={revision} notify={notify} />
       ) : tab === "orders" ? (
         <AdminOrders revision={revision} notify={notify} />

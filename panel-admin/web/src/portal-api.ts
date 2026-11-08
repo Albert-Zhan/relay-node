@@ -42,6 +42,7 @@ export type UserSession = {
   role: "user";
   name: string;
   email: string;
+  email_verified_at: string | null;
   csrf_token: string;
 };
 export type PortalProfile = {

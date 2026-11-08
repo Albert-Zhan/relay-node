@@ -39,7 +39,7 @@ SSPanel 兼容层提供 VLESS / REALITY 扩展，协议层进行组合验证与�
 
 `cmd/panel` 只负责 Cobra 命令、参数和随机配置生成。`internal/config` 使用独立 Viper 实例合并文件、环境变量与非敏感 CLI 覆盖值，严格解码为配置结构体并验证。`.env` 注册兼容解码器，保留密码中的字面字符；不会将文件导入全局进程环境。配置检查与服务启动共用加载 / 校验入口。
 
-`internal/app.Run(ctx, cfg)` 持有 MySQL、Redis、HTTP server 与证书 worker。完成数据服务准备并成功绑定 HTTP 端口后启动 worker；父 context 控制两者的退出，HTTP 有 15 秒的优雅关闭窗口，数据库在后台任务退出后关闭。后台任务不由 HTTP 请求触发，`help`、`version`、`init-env`、`config check` 不启动它。
+`internal/app.Run(ctx, cfg)` 持有 MySQL、Redis、HTTP server 与证书、审计维护、套餐周期和支付核对 worker。完成数据服务准备并成功绑定 HTTP 端口后启动 worker；父 context 控制两者的退出，HTTP 有 15 秒的优雅关闭窗口，数据库在后台任务退出后关闭。后台任务不由 HTTP 请求触发，`help`、`version`、`init-env`、`config check` 不启动它。
 
 基础配置只在启动时读取，无热更新。业务层不持有 Viper 或从全局读取可变配置；节点、用户及证书业务状态继续经由 MySQL 管理。
 
@@ -63,3 +63,9 @@ SSPanel 兼容层提供 VLESS / REALITY 扩展，协议层进行组合验证与�
 `products` / `product_prices` 管理商品与时长，`commerce_orders` 保存价格与权益快照。`wallets` / `wallet_entries` 记录余额与不可变流水，`coupons` 在付款事务内占用使用次数。`user_services` 只保存当前生效服务，排队套餐留在订单表；`service_cycles` 为重置前计费流量提供历史记录。
 
 所有用户业务写入先锁用户行，随后校验门户会话版本、订单、商品库存和优惠码，再提交资金及权益。业务 worker 与证书、审计维护 worker 一同随 Go 服务启动和退出，每 30 秒推进到期订单和周期重置，通过数据库锁与唯一周期键协调副本。无需额外 Cron 或新服务。
+
+## 邮件与支付核对
+
+`internal/mailer` 使用经过证书验证的 SMTP TLS 发送安全验证码；`email_challenges` 保存 HMAC 摘要、用途、目标、会话版本及有效期。成功验证与账户更改在一个事务中，重置密码和换邮箱同时撤销旧会话。
+
+`internal/payments` 实现支付宝 RSA2 和 Cryptomus 协议，`internal/checkout` 管理有界查单任务，HTTP 层处理所有权、CSRF 与回调验签。签名通知只触发服务器主动查单；`payment_attempts`、唯一 `payment_receipts`、`payment_events` 记录核对过程，结算复用商品订单事务。到账与交付冲突时保留凭据并进入待核对，不丢弃款项或重复开通。见 [邮件与支付](payments.md)。

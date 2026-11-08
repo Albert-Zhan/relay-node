@@ -78,8 +78,16 @@
   margin: 0;
   line-height: 1.6;
 }
-.billing-dialog {
-  max-width: 900px;
+dialog.billing-dialog {
+  width: min(900px, calc(100vw - 28px));
+  max-width: calc(100vw - 28px);
+}
+.billing-dialog .billing-stack {
+  min-width: 0;
+}
+.payment-checkout .button {
+  white-space: normal;
+  text-align: center;
 }
 .billing-form-grid {
   display: grid;
@@ -279,4 +287,32 @@
   .billing-panel {
     padding: 18px;
   }
+}
+
+.account-recovery {
+  max-width: 560px;
+  margin: 48px auto;
+  display: grid;
+  gap: 20px;
+}
+.payment-checkout {
+  padding-top: 18px;
+  border-top: 1px solid var(--line, #e2e8f0);
+}
+.payment-attempt {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line, #e2e8f0);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.payment-attempt img {
+  max-width: 100%;
+  height: auto;
+  background: white;
+}
+.payment-attempt small {
+  display: block;
+  color: #64748b;
 }
