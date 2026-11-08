@@ -57,3 +57,9 @@ SSPanel 兼容层提供 VLESS / REALITY 扩展，协议层进行组合验证与�
 `portal_accounts` 以 user_id 一对一绑定代理用户，独立保存规范化邮箱、bcrypt 登录密码、网页登录开关和会话版本；管理员身份继续保存在 `admins`。代理服务开关、配额与节点分配只由管理员管理。`portal_site_settings` 保存公开站点配置，注册默认关闭。注册在事务中读取注册开关并创建待开通用户、账户与活动；重复邮箱回滚整笔创建。
 
 用户 Redis 会话使用 `user-session:` 命名空间和 `panel_user_session` Cookie，管理员保持原命名空间与 Cookie；门户授权每次核对数据库会话版本、账户开关和用户未删除状态。写操作在事务内重验版本并按用户行 → 门户账户行的统一顺序加锁，密码重置与订阅轮换不会通过旧会话越权提交。用户活动保存于 `portal_audits`，不把用户 ID 当成管理员 ID。详细边界和开通流程见[官网与门户](portal.md)。
+
+## 业务与周期
+
+`products` / `product_prices` 管理商品与时长，`commerce_orders` 保存价格与权益快照。`wallets` / `wallet_entries` 记录余额与不可变流水，`coupons` 在付款事务内占用使用次数。`user_services` 只保存当前生效服务，排队套餐留在订单表；`service_cycles` 为重置前计费流量提供历史记录。
+
+所有用户业务写入先锁用户行，随后校验门户会话版本、订单、商品库存和优惠码，再提交资金及权益。业务 worker 与证书、审计维护 worker 一同随 Go 服务启动和退出，每 30 秒推进到期订单和周期重置，通过数据库锁与唯一周期键协调副本。无需额外 Cron 或新服务。

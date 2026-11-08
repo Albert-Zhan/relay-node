@@ -4,9 +4,12 @@
 
 后端使用 Go / Gin / GORM / go-redis v9，Cobra 管理启动命令、Viper 解析启动配置；前端使用 React / TypeScript / Vite。MySQL 保存配置与计量，Redis 保存会话、登录限流和近期在线 IP。应用提供 SSPanel WebAPI 兼容接口，使用独立数据库。
 
-[官网与用户门户](docs/portal.md) · [客户端订阅](docs/subscriptions.md) · [可靠计量与状态](docs/reliability.md) · [访问审计](docs/detection.md) · [部署与备份](docs/deployment.md) · [接口规范](docs/api.md) · [开发与测试](CONTRIBUTING.md) · [独立仓库配置](docs/repository.md)
+[套餐与订单](docs/commerce.md) · [官网与用户门户](docs/portal.md) · [客户端订阅](docs/subscriptions.md) · [可靠计量与状态](docs/reliability.md) · [访问审计](docs/detection.md) · [部署与备份](docs/deployment.md) · [接口规范](docs/api.md) · [开发与测试](CONTRIBUTING.md) · [独立仓库配置](docs/repository.md)
 
 ## 当前功能
+
+- 套餐、时间包、流量包与多周期价格；订单快照、排队续购、余额支付、人工收款、优惠码与余额流水。
+- 按购买日每 N 天 / 每 N 月重置流量，支持月底、闰年、多实例并发与重启补跑；待生效套餐退款到余额。
 
 - 官网介绍与公告、注册开关；用户注册 / 登录、个人流量与节点、订阅管理和账户安全。
 - 管理员与用户独立认证、会话与接口权限；管理员可为现有代理用户建立门户账户、重置登录密码。
@@ -34,7 +37,7 @@ REALITY 支持 TCP/RAW、gRPC、XHTTP。未启用 VLESS Encryption 时，Vision 
 
 传统 SS 多端口、TUIC、mKCP 尚未接入；旧 `h2/http` 不接受保存。
 
-当前提供官网、用户门户、管理后台及令牌授权的客户端订阅，不含支付、套餐、邮件验证 / 找回、远程执行节点命令或完整 SSPanel 数据导入。不同客户端按协议能力筛选节点，后台展示兼容范围。
+当前提供官网、用户门户、管理后台及令牌授权的客户端订阅，不含在线支付网关、邮件验证 / 找回、远程执行节点命令或完整 SSPanel 数据导入。不同客户端按协议能力筛选节点，后台展示兼容范围。
 
 ## Docker 部署
 

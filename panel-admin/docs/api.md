@@ -230,3 +230,34 @@ GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。rota
 除注册、登录与公开站点接口外，`/api/user` 要求独立的 `panel_user_session` Cookie。写接口要求门户 `X-CSRF-Token`，Origin 校验沿用 `PANEL_PUBLIC_URL`。不能使用管理员 Cookie 或节点密钥认证。注册 / 登录拒绝未知字段，不接受 role、node_ids、quota 或任意目标用户 ID。门户所有数据范围取自服务器会话。网页账户和网络服务权限的区别见[门户说明](portal.md)。
 
 注册每 IP 每小时 6 次；登录每 IP 每分钟 20 次、每规范化邮箱每分钟 10 次；修改密码每用户每分钟 5 次；订阅写操作每用户每分钟 10 次。超限返回 429 与 Retry-After，Redis 故障返回 503，注册关闭返回 403，邮箱冲突返回 409。新注册不会创建管理员，也不会自动授予网络访问权。
+
+## 套餐与订单
+
+金额均为人民币分，必须为整数；价格、优惠和权益由服务器计算。用户接口从门户会话确定归属，不能指定其他用户。所有写接口使用对应会话的 CSRF / Origin 校验。
+
+| 方法与地址 | 功能 |
+| --- | --- |
+| `GET /api/public/products` | 公开的已上架商品与价格，不返回节点分配 |
+| `GET /api/user/products` | 可购买商品 |
+| `GET /api/user/billing` | 本人余额、服务、待生效数量、余额流水与周期记录 |
+| `GET /api/user/orders` | 本人订单，支持 `page`、`page_size`、`status` |
+| `POST /api/user/orders` | 下单：`kind=product` + `price_id` + 可选 `coupon`，或 `kind=topup` + `amount`；必须带 `request_id` |
+| `POST /api/user/orders/:id/pay` | 用余额支付商品订单；重复支付幂等 |
+| `POST /api/user/orders/:id/cancel` | 取消本人的未付订单 |
+| `POST /api/user/orders/:id/activate` | 立即切换到本人待生效套餐；要求 `{"confirm":true}` |
+| `GET/POST /api/admin/products` | 商品列表 / 新建商品 |
+| `PUT /api/admin/products/:id` | 修改商品与价格选项 |
+| `GET/POST /api/admin/coupons` | 优惠码分页列表 / 新建 |
+| `PUT /api/admin/coupons/:id` | 修改优惠码，保留已使用次数 |
+| `GET /api/admin/orders` | 全部订单，可筛选 `user_id`、`status`，支持分页 |
+| `POST /api/admin/orders/:id/pay` | 人工确认实际收款，要求 `note`；商品开通或充值入账 |
+| `POST /api/admin/orders/:id/cancel` | 取消未付订单 |
+| `POST /api/admin/orders/:id/refund` | 将待生效套餐退到账户余额 |
+| `GET /api/admin/users/:id/billing` | 用户业务账户与流水 |
+| `POST /api/admin/users/:id/wallet` | 管理员余额调整：`amount`、`note`、`request_id` |
+
+商品 `kind` 为 `plan` / `time` / `traffic`，价格选项为 `label`、`amount`、`months` 或 `days`，流量包二者均为 0。权益包括 `quota`（字节）、`node_ids`、`speed_limit`、`ip_limit`、`reset_unit`（`none` / `month` / `day`）和 `reset_every`。可配置 `target_product_id`、`stock`、`per_user_limit`、`new_user_only` 与 `sort_order`。
+
+优惠码 `kind=percent` 时 `value=10` 表示减免 10%；`kind=fixed` 时单位为分。可指定 `product_id`、`min_amount`、`max_uses`、`per_user_limit` 与 `expires_at`。
+
+业务条件冲突返回 409，字段格式错误返回 400；账户会话失效返回 401，其他用户的订单返回 404。相同用户和 `request_id` 的下单内容必须一致，否则拒绝；余额调整重试也必须保持金额和说明一致。详见[业务规则](commerce.md)。

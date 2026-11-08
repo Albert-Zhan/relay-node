@@ -116,3 +116,5 @@ go test -count=1 ./internal/protocol -run TestNativeSubscriptionClients
 脚本还会重置订阅并验证旧 URL、VMess / VLESS / Trojan / SS2022 旧凭据无法新建连接，四种协议已建立的 TCP 连接被取消，新订阅能连接，并等待节点确认用户版本后断言。sing-box 启动需要执行环境允许创建 netlink socket；受限环境可显式设置 `PANEL_TEST_ALLOW_SINGBOX_UNAVAILABLE=1`，只跳过这一已识别的系统权限错误，输出 SKIP。该设置不跳过配置检查，也不掩盖其他协议或连接错误；不能将 SKIP 当作实际连接验证通过。
 
 门户回归覆盖注册关闭 / 待开通、邮箱冲突回滚、管理员 / 用户会话隔离、CSRF、个人数据范围、密码会话撤销与订阅凭据重置。浏览器管理入口为 `/admin`；`web/tests/portal.spec.ts` 另覆盖公开官网、移动布局和完整用户开通流程。测试仅操作独立测试数据库。
+
+业务模块的真实数据库回归包含并发库存 / 优惠码、余额流水、订单快照、跨用户权限、排队续购、退款、闰年月底及多实例重置；`web/tests/commerce.spec.ts` 验证商品上架、购买支付、钱包与人工收款。使用独立测试数据库，测试会创建商品和资金记录。

@@ -51,4 +51,6 @@
 
 现有 `scripts/check.sh` 执行包含门户权限隔离的真实 MySQL / Redis 回归；`scripts/test-browser.sh` 验证官网、注册、待开通、管理员开通、个人节点、订阅重置和密码变更。浏览器测试需使用独立数据库。
 
-流程参考 [SSPanel-UIM AuthController](https://github.com/Anankke/SSPanel-Uim/blob/c2ab3003cc4bf70237eb6ae82b3c65f31fb1f051/src/Controllers/AuthController.php) 的邮箱规范化、独立登录密码和用户中心组织方式，使用现有 Go 存储与节点准入实现。首版不包含 PHP 面板的数据迁移、支付 / 套餐 / 订单、签到、邀请、邮件验证 / 找回或 MFA。
+套餐、购买、充值与周期重置见[套餐与订单](commerce.md)。
+
+流程参考 [SSPanel-UIM AuthController](https://github.com/Anankke/SSPanel-Uim/blob/c2ab3003cc4bf70237eb6ae82b3c65f31fb1f051/src/Controllers/AuthController.php) 的邮箱规范化、独立登录密码和用户中心组织方式，使用现有 Go 存储与节点准入实现。首版不包含 PHP 面板的数据迁移、在线支付网关、签到、邀请、邮件验证 / 找回或 MFA。
