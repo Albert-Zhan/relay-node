@@ -6,18 +6,18 @@
 
 维护修改在 `dev` 上开发和验证，再按仓库发布安排合入默认分支或发布版本。Go 工具链及依赖版本以 `go.mod` 为准。
 
-| 目录 | 职责 |
-| --- | --- |
-| `cmd/` | CLI、主配置读取、文件监听、退出信号 |
-| `panel/` | SSPanel 连接配置、核心配置、实例启动与重载 |
-| `api/` | SSPanel WebAPI、数据转换与受控诊断 |
-| `service/controller/` | 节点准备、用户同步、计量、证书与故障恢复 |
-| `app/mydispatcher/` | 官方路由出站管理器上的策略接入 |
-| `common/limiter/` / `common/rule/` | 速率、IP 租约与目标规则 |
-| `common/mylego/` | 证书签发、存储与 DNS 服务商选择 |
-| `release/` | 示例配置、服务模板、发行资源 |
-| `tools/mockpanel/` | 手动开发用模拟面板 |
-| `panel-admin/` | 独立的 Gin / GORM 管理后台与 React 前端 |
+| 目录                               | 职责                                       |
+| ---------------------------------- | ------------------------------------------ |
+| `cmd/`                             | CLI、主配置读取、文件监听、退出信号        |
+| `panel/`                           | SSPanel 连接配置、核心配置、实例启动与重载 |
+| `api/`                             | SSPanel WebAPI、数据转换与受控诊断         |
+| `service/controller/`              | 节点准备、用户同步、计量、证书与故障恢复   |
+| `app/mydispatcher/`                | 官方路由出站管理器上的策略接入             |
+| `common/limiter/` / `common/rule/` | 速率、IP 租约与目标规则                    |
+| `common/mylego/`                   | 证书签发、存储与 DNS 服务商选择            |
+| `release/`                         | 示例配置、服务模板、发行资源               |
+| `tools/mockpanel/`                 | 手动开发用模拟面板                         |
+| `panel-admin/`                     | 独立的 Gin / GORM 管理后台与 React 前端    |
 
 ## 验证命令
 
@@ -74,10 +74,10 @@ bash scripts/test-docker.sh xrayr:ci
 
 普通依赖、Go 工具链和 Xray-core 升级分别评估。更新核心要核对发行提交与实际 Go 模块版本，检查面板参数、协议 API、真实代理链路、TLS / REALITY、SS2022 和目标架构。漏洞扫描基线规则见 [security/README.md](security/README.md)。
 
-当前代码不接受已移除的 Shadowsocks `none/plain`、SS2022 多用户 ChaCha20、`DisableIVCheck: true` 及旧的部分传输伪装头。MPTCP 默认由固定核心及模块 `godebug` 关闭。证书使用控制器管理的快照，未启用核心的后台 OCSP 刷新；不要绕过相关回归直接恢复旧机制。
+不支持的配置包括 Shadowsocks `none/plain`、SS2022 多用户 ChaCha20、`DisableIVCheck: true` 及不受支持的传输伪装头。MPTCP 默认由固定核心及模块 `godebug` 关闭。证书使用控制器管理的快照，未启用核心的后台 OCSP 刷新；修改这些行为需要对应回归。
 
-修改配置时同步更新字段参考、相关操作说明和 `config.yml.example`。首页保持导航与快速运行，具体行为放到对应文档，避免把历史修复过程持续堆积到 README。发行包会附带 `docs/`，新增相对链接时也要检查归档内是否有对应文件。
+修改配置时同步更新字段参考、相关操作说明和 `config.yml.example`。首页保持导航与快速运行，详细行为集中在对应文档。项目尚未正式发布，文档说明当前能力，不追加开发轮次、修复经过或逐功能升级记录。协议版本、数据格式与依赖兼容基线须保留。发行包会附带 `docs/`，新增相对链接时也要检查归档内是否有对应文件。
 
-默认示例只有 ApiHost、ApiKey、NodeID；可选后端参考在 `config.full.yml.example`，不再维护协议 profile。`release/config` 嵌入同源模板供 `XrayR init` 读取。主配置通过严格 YAML / mapstructure 解码到文件模型，再转换为内部运行模型；不要把内部字段重新暴露为面板协议覆盖。
+默认示例只有 ApiHost、ApiKey、NodeID；可选后端参考在 `config.full.yml.example`，协议由面板下发。`release/config` 嵌入同源模板供 `XrayR init` 读取。主配置通过严格 YAML / mapstructure 解码到文件模型，再转换为内部运行模型；不要把内部字段重新暴露为面板协议覆盖。
 
-SSPanel 基线见 [docs/sspanel.md](docs/sspanel.md)。更新适配前重新核对 master 的节点、用户、认证和计量接口，记录核对提交。sort=0 的传统 SS 多端口和 sort=2 的 TUIC 暂缓；不要通过猜测协议或静默降级处理它们。其他面板适配已移除。
+SSPanel 基线见 [docs/sspanel.md](docs/sspanel.md)。更新适配前重新核对 master 的节点、用户、认证和计量接口，记录核对提交。sort=0 的传统 SS 多端口和 sort=2 的 TUIC 不支持；不要通过猜测协议或静默降级处理它们。panel-admin 通过同一 WebAPI 和显式扩展能力接入。

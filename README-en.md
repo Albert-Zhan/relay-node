@@ -2,30 +2,26 @@
 
 [中文](README.md)
 
-An SSPanel node backend powered by Xray-core. Configure the panel URL, API key and node ID; the panel supplies the protocol, listening port, transport, users and limits. XrayR runs the proxy listeners and reports traffic and online IPs.
+A node backend powered by Xray-core. Configure the panel URL, API key and node ID; the panel supplies the protocol, listening port, transport, users and limits. XrayR runs the proxy listeners and reports traffic and online IPs.
 
-The backend follows the official SSPanel master WebAPI and also works with [Panel Admin](https://github.com/Albert-Zhan/xrayR/tree/dev/panel-admin), the independent administration app in this repository.
+The project is in development and has no formal release yet. We recommend [panel-admin](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/README.md) for managing nodes, users, plans, subscriptions, payments and certificates. XrayR also supports the **SSPanel-UIM WebAPI** with the same three connection fields; see [panel integration](docs/sspanel.md) for the differences.
 
-Panel Admin can distribute destination rules for exact/suffix domains, IPs, CIDRs and regular expressions, with block or log-only actions and aggregated match reports. Empty or invalid rules are rejected. Traffic is acknowledged in bounded chunks; legacy traffic retries are not idempotent. See the [destination audit guide (Chinese)](panel-admin/docs/detection.md) for setup and limitations.
-
-Audit events use a separate bounded SQLite quota with stable IDs, retry receipts and visible backlog/omission/error statistics. Panel Admin supports batched ingestion and configurable automatic log retention, disabled by default. See the [audit guide](panel-admin/docs/detection.md).
-
-Configuration sync, reporting and audit persistence run independently. Panel Admin shows applied user revisions; successful synchronization revokes active links for disabled, expired, exhausted or rotated credentials. See the [reliability guide (Chinese)](docs/reliability.md) for timing and upgrade requirements.
+With panel-admin, XrayR supports idempotent accounting, scheduled traffic rates, applied configuration and permission reporting, managed certificates and destination auditing. Configuration sync, network reporting and local persistence run independently; see the [reliability guide (Chinese)](docs/reliability.md).
 
 ## Protocols
 
-| Protocol | Transport and security |
-| --- | --- |
-| SS2022 | AES-128 / AES-256, multi-user TCP / UDP |
-| VMess | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP; optional TLS |
-| Trojan | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP; TLS |
+| Protocol        | Transport and security                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------- |
+| SS2022          | AES-128 / AES-256, multi-user TCP / UDP                                                           |
+| VMess           | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP; optional TLS                                        |
+| Trojan          | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP; TLS                                                 |
 | VLESS extension | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP; TLS / REALITY, Vision and optional VLESS Encryption |
 
 REALITY supports TCP/RAW, gRPC and XHTTP. Standard Vision requires TCP/RAW with TLS or REALITY. With VLESS Encryption enabled, Vision also works over the other supported transports. VLESS client exports support XUDP and the Vision UDP443 variant.
 
-VLESS/REALITY, XHTTP modes and VLESS Encryption use this project's custom panel extensions. Panel, backend and client settings must match; see [SSPanel integration](docs/sspanel.md). Panel Admin includes the corresponding forms, client exports and [token-authorized subscriptions (Chinese)](panel-admin/docs/subscriptions.md), plus a [public website and user portal (Chinese)](panel-admin/docs/portal.md) with registration, separate user login and personal subscription management.
+VLESS/REALITY, XHTTP modes and VLESS Encryption use this project's custom panel extensions. Panel Admin provides configuration forms, client exports and [subscriptions (Chinese)](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/docs/subscriptions.md). With SSPanel-UIM, verify the panel fields and client configuration; see [panel integration](docs/sspanel.md).
 
-Traditional multi-port Shadowsocks and TUIC are not supported. Removed `h2/http` transports and `security: xtls` produce configuration guidance at startup.
+Traditional multi-port Shadowsocks, TUIC, `h2/http` transports and `security: xtls` are not supported.
 
 ## Build and run
 
@@ -46,11 +42,11 @@ ApiKey: CHANGE_ME
 NodeID: 1
 ```
 
-| Field | Description |
-| --- | --- |
-| `ApiHost` | Panel root HTTP(S) URL; do not use a subscription URL or an admin page |
-| `ApiKey` | SSPanel WebAPI `muKey`, or the node's individual access key in Panel Admin |
-| `NodeID` | Positive node ID from the panel |
+| Field     | Description                                                                |
+| --------- | -------------------------------------------------------------------------- |
+| `ApiHost` | Panel root HTTP(S) URL; do not use a subscription URL or an admin page     |
+| `ApiKey`  | SSPanel WebAPI `muKey`, or the node's individual access key in Panel Admin |
+| `NodeID`  | Positive node ID from the panel                                            |
 
 Configure the protocol, listening port and transport in the panel, then run:
 
@@ -78,16 +74,16 @@ docker compose run --rm xrayr --check
 docker compose up -d --no-build
 ```
 
-Compose uses Linux host networking and persists configuration and certificates in `node/`. See [deployment](docs/deployment.md) for permissions, image updates and panel deployment.
+Compose uses Linux host networking and persists configuration and certificates in `node/`. See [deployment](docs/deployment.md) for permissions, persistence and panel deployment.
 
-| Guide | Contents |
-| --- | --- |
-| [Deployment](docs/deployment.md) | Release archives, source builds, systemd, Docker, upgrades and rollback |
-| [Configuration](docs/configuration.md) | Multiple nodes, Backend, certificates, DNS, routing and relative paths |
-| [SSPanel integration](docs/sspanel.md) | WebAPI, node types, protocol parameters and custom extensions |
-| [Usage](docs/usage.md) | Commands, reloads, pause/resume, accounting and retries |
-| [Troubleshooting](docs/troubleshooting.md) | Panel API, certificates, listeners and traffic diagnostics |
-| [Migration](docs/migration.md) | Upgrading an older configuration |
+| Guide                                      | Contents                                                               |
+| ------------------------------------------ | ---------------------------------------------------------------------- |
+| [Deployment](docs/deployment.md)           | Source builds, systemd, Docker, data and backups                       |
+| [Configuration](docs/configuration.md)     | Multiple nodes, Backend, certificates, DNS, routing and relative paths |
+| [Panel integration](docs/sspanel.md)       | panel-admin, SSPanel-UIM, WebAPI and custom extensions                 |
+| [Usage](docs/usage.md)                     | Commands, reloads, pause/resume, accounting and retries                |
+| [Troubleshooting](docs/troubleshooting.md) | Panel API, certificates, listeners and traffic diagnostics             |
+| [Certificates](docs/certificates.md)       | Panel-managed certificates, local files and renewal                    |
 
 Detailed operator guides are currently in Chinese. The panel must be reachable on first startup. Traffic batches are persisted locally in SQLite. Panel Admin provides idempotent accounting and applied-configuration/runtime reporting; reloads and listener reconstruction interrupt existing connections. See the usage guide for the operational behavior.
 

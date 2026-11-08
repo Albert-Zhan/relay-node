@@ -8,20 +8,20 @@
 
 环境变量与 `.env` 使用下表名称；YAML 使用去掉 `PANEL_` 的小写字段。例如 `smtp_address`、`alipay_private_key`。PEM 私钥可在 YAML 中使用 `|` 多行文本，在 `.env` 双引号内使用 `\n`。修改后重启服务；Compose 已透传这些变量。
 
-| 配置 | 用途 |
-| --- | --- |
-| `PANEL_SMTP_ADDRESS` | 邮件服务器 `host:port`，例如 `smtp.example.com:587` |
-| `PANEL_SMTP_USERNAME` / `PANEL_SMTP_PASSWORD` | SMTP 登录凭据 |
-| `PANEL_SMTP_FROM` | 发件邮箱，可含显示名称 |
-| `PANEL_SMTP_TLS` | `starttls`（默认）或 `tls`（隐式 TLS，通常 465），不允许明文降级 |
-| `PANEL_ALIPAY_APP_ID` | 已开通当面付的支付宝应用 ID |
-| `PANEL_ALIPAY_PRIVATE_KEY` | 应用 RSA2 私钥，PKCS#8 / PKCS#1 PEM 或 Base64 内容 |
-| `PANEL_ALIPAY_PUBLIC_KEY` | 支付宝 RSA2 公钥，PKIX PEM 或 Base64 内容 |
-| `PANEL_ALIPAY_SELLER_ID` | 收款支付宝商户 PID，回调核对商户 |
-| `PANEL_CRYPTOMUS_MERCHANT` | Cryptomus 商户 UUID |
-| `PANEL_CRYPTOMUS_KEY` | 商户 **Payment API key**，不是 Payout key |
+| 配置                                          | 用途                                                             |
+| --------------------------------------------- | ---------------------------------------------------------------- |
+| `PANEL_SMTP_ADDRESS`                          | 邮件服务器 `host:port`，例如 `smtp.example.com:587`              |
+| `PANEL_SMTP_USERNAME` / `PANEL_SMTP_PASSWORD` | SMTP 登录凭据                                                    |
+| `PANEL_SMTP_FROM`                             | 发件邮箱，可含显示名称                                           |
+| `PANEL_SMTP_TLS`                              | `starttls`（默认）或 `tls`（隐式 TLS，通常 465），不允许明文降级 |
+| `PANEL_ALIPAY_APP_ID`                         | 已开通当面付的支付宝应用 ID                                      |
+| `PANEL_ALIPAY_PRIVATE_KEY`                    | 应用 RSA2 私钥，PKCS#8 / PKCS#1 PEM 或 Base64 内容               |
+| `PANEL_ALIPAY_PUBLIC_KEY`                     | 支付宝 RSA2 公钥，PKIX PEM 或 Base64 内容                        |
+| `PANEL_ALIPAY_SELLER_ID`                      | 收款支付宝商户 PID，回调核对商户                                 |
+| `PANEL_CRYPTOMUS_MERCHANT`                    | Cryptomus 商户 UUID                                              |
+| `PANEL_CRYPTOMUS_KEY`                         | 商户 **Payment API key**，不是 Payout key                        |
 
-支付宝四项必须一起配置，使用 RSA2 公钥模式，不使用证书模式。Cryptomus 两项必须一起配置。SMTP 启用后，新注册必须填写邮件验证码；已有账户仍可登录，在账户安全中补充验证。未配置 SMTP 时，找回页面提示联系管理员，避免升级锁住已有用户。
+支付宝四项必须一起配置，使用 RSA2 公钥模式，不使用证书模式。Cryptomus 两项必须一起配置。SMTP 启用后，新注册必须填写邮件验证码；已有账户仍可登录，在账户安全中补充验证。未配置 SMTP 时，找回页面提示联系管理员。
 
 服务须能访问 SMTP、`https://openapi.alipay.com` 和 `https://api.cryptomus.com`；用户浏览器需要访问付款页面。生产 `PANEL_PUBLIC_URL` 配置为外部可达 HTTPS origin，反代须原样转发以下地址的请求体，关闭缓存与额外登录验证：
 
@@ -57,10 +57,10 @@
 
 换邮箱需要当前密码和新邮箱验证码；换邮箱及找回密码撤销全部旧会话。管理员修改邮箱清除验证标记。找回 / 注册发码统一返回受理提示，避免直接暴露账户是否存在。SMTP 失败不回显服务器凭据，不记录验证码。邮件由请求同步提交给 SMTP，不代表邮箱服务一定已投递，失败后可稍后重发。
 
-## 验证与上线
+## 部署验证
 
 测试覆盖 RSA2 请求 / 回调 / 响应签名、Cryptomus 有序 PHP JSON 签名、篡改金额、币种 / 订单绑定、并发重复结算、少付、取消后到账，以及邮箱验证码用途、有效期、次数和会话撤销。协议测试使用模拟网关，不发起真实扣款。
 
-生产商户密钥与 SMTP 凭据由部署环境配置。上线时使用自有商户的小额订单验证预下单、回调、查单、充值与直接购买，核对网关后台账单。参考：[支付宝官方 SDK](https://github.com/alipay/alipay-sdk-java-all)、[Cryptomus Merchant API](https://doc.cryptomus.com/merchant-api/payments/creating-invoice)、[Cryptomus 回调签名](https://doc.cryptomus.com/merchant-api/payments/webhook)。
+生产商户密钥与 SMTP 凭据由部署环境配置。部署时使用自有商户的小额测试订单验证预下单、回调、查单、充值与直接购买，核对网关后台账单。参考：[支付宝官方 SDK](https://github.com/alipay/alipay-sdk-java-all)、[Cryptomus Merchant API](https://doc.cryptomus.com/merchant-api/payments/creating-invoice)、[Cryptomus 回调签名](https://doc.cryptomus.com/merchant-api/payments/webhook)。
 
 组合支付、余额预付释放和原收款重试交付见 [运营与安全](operations.md)。

@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [接口规范](api.md) · [部署说明](deployment.md)
 
-订阅读取 panel-admin 自己的用户、节点和分配关系，XrayR 沿用既有同步与本地认证流程。格式入口参考 [SSPanel-UIM master 的订阅实现](https://github.com/Anankke/SSPanel-Uim/tree/c2ab3003cc4bf70237eb6ae82b3c65f31fb1f051/src/Services/Subscribe)，按本项目协议和当前客户端配置规范生成，不共享 PHP 数据库或令牌。
+订阅读取 panel-admin 自己的用户、节点和分配关系，XrayR 负责同步配置与本地认证。格式入口参考 [SSPanel-UIM master 的订阅实现](https://github.com/Anankke/SSPanel-Uim/tree/c2ab3003cc4bf70237eb6ae82b3c65f31fb1f051/src/Services/Subscribe)，按本项目协议和当前客户端配置规范生成，不共享 PHP 数据库或令牌。
 
 ## 使用步骤
 
@@ -18,27 +18,27 @@
 
 基础地址为 `https://panel.example.com/sub/{token}`。以下九个后缀与参考 PHP 面板的入口一致：
 
-| 后缀 | 输出及适用范围 |
-| --- | --- |
-| `/json` | SSPanel 风格 version 4 元数据：用户、上传 / 下载、总配额、到期时间及其他格式链接；不含连接配置 |
-| `/clash` | 通用 Clash YAML，包含 VMess / Trojan / SS2022 的 TCP / WS / gRPC 节点 |
-| `/singbox` | 完整 sing-box JSON，包含该客户端支持的协议组合 |
-| `/v2rayjson` | V2Fly 原生 JSON V5；包含 VMess / Trojan / SS2022，不能当作 Xray JSON 使用 |
-| `/sip008` | Shadowsocks SIP008 JSON 服务器列表，使用本项目的 SS2022 参数 |
-| `/sip002` | SS2022 SIP002 分享链接列表 |
-| `/ss` | Shadowsocks 分享列表；当前只开放 SS2022，使用现代 SIP002 编码 |
-| `/v2ray` | VMess 分享链接列表，与参考 PHP 入口一样只包含 VMess |
-| `/trojan` | Trojan 原始分享链接列表 |
+| 后缀         | 输出及适用范围                                                                                 |
+| ------------ | ---------------------------------------------------------------------------------------------- |
+| `/json`      | SSPanel 风格 version 4 元数据：用户、上传 / 下载、总配额、到期时间及其他格式链接；不含连接配置 |
+| `/clash`     | 通用 Clash YAML，包含 VMess / Trojan / SS2022 的 TCP / WS / gRPC 节点                          |
+| `/singbox`   | 完整 sing-box JSON，包含该客户端支持的协议组合                                                 |
+| `/v2rayjson` | V2Fly 原生 JSON V5；包含 VMess / Trojan / SS2022，不能当作 Xray JSON 使用                      |
+| `/sip008`    | Shadowsocks SIP008 JSON 服务器列表，使用本项目的 SS2022 参数                                   |
+| `/sip002`    | SS2022 SIP002 分享链接列表                                                                     |
+| `/ss`        | Shadowsocks 分享列表；当前只开放 SS2022，使用现代 SIP002 编码                                  |
+| `/v2ray`     | VMess 分享链接列表，与参考 PHP 入口一样只包含 VMess                                            |
+| `/trojan`    | Trojan 原始分享链接列表                                                                        |
 
 另提供这些入口：
 
-| 后缀 | 输出 |
-| --- | --- |
-| 无后缀或 `/auto` | 按 User-Agent 识别 Clash、Mihomo / Clash.Meta、sing-box；其他客户端使用通用 Base64 |
-| `/mihomo` | 现代 Mihomo YAML，支持 VLESS / REALITY、HTTPUpgrade、VLESS XHTTP、Vision 和 VLESS Encryption |
-| `/base64` | VLESS / VMess / Trojan / SS2022 分享链接列表的整体 Base64 编码，适合 Shadowrocket 等客户端 |
-| `/links` | 上述分享链接的原始逐行文本 |
-| `/xray` | 本面板所有协议组合的完整 Xray 配置数组，每个节点一项 |
+| 后缀             | 输出                                                                                         |
+| ---------------- | -------------------------------------------------------------------------------------------- |
+| 无后缀或 `/auto` | 按 User-Agent 识别 Clash、Mihomo / Clash.Meta、sing-box；其他客户端使用通用 Base64           |
+| `/mihomo`        | 现代 Mihomo YAML，支持 VLESS / REALITY、HTTPUpgrade、VLESS XHTTP、Vision 和 VLESS Encryption |
+| `/base64`        | VLESS / VMess / Trojan / SS2022 分享链接列表的整体 Base64 编码，适合 Shadowrocket 等客户端   |
+| `/links`         | 上述分享链接的原始逐行文本                                                                   |
+| `/xray`          | 本面板所有协议组合的完整 Xray 配置数组，每个节点一项                                         |
 
 `/sing-box` 是 `/singbox` 的别名。自动识别也可用 `?format=singbox` 等指定固定格式；明确的路径后缀优先。格式不存在返回 400。客户端可能改写 User-Agent，遇到格式不符时使用固定后缀。
 
@@ -78,11 +78,11 @@ upload=3038689362; download=42949672960; total=139586437120; expire=0
 
 ## 重置与停用
 
-**“重置订阅与连接凭据”会在一个事务中同时更换订阅令牌、UUID 和协议密码。**旧订阅地址对后续请求失效，已经下载的旧连接配置在 XrayR 下一轮同步后不能再新建连接，旧凭据建立的活动策略连接也会取消。需要同步升级新版后端；旧后端仅移除认证账户时不保证已有连接断开。VMess、VLESS、Trojan 的凭据和 SS2022 派生用户密钥都会变化，所有客户端需要重新导入新链接。
+**“重置订阅与连接凭据”会在一个事务中同时更换订阅令牌、UUID 和协议密码。**旧订阅地址对后续请求失效，已经下载的旧连接配置在 XrayR 下一轮同步后不能再新建连接，旧凭据建立的活动策略连接也会取消。VMess、VLESS、Trojan 的凭据和 SS2022 派生用户密钥都会变化，所有客户端需要重新导入新链接。
 
 操作保留用户配额、已用流量、有效期、节点分配及订阅开关；处于禁用状态的订阅重置后仍禁用。写入凭据、令牌或操作审计失败时整个事务回滚。订阅授权与凭据读取使用同一数据库快照，重置期间的旧链接请求不会拿到新凭据。PHP 参考实现将“重置链接”和“重置 UUID / 密码”分开，本项目按此管理流程合并。
 
-“禁用订阅”只阻止后续获取配置，重新启用仍使用当前链接。要停止用户准入，应停用用户；已经建立的连接不承诺立即断开。用户列表单独的“重置凭据”只轮换连接凭据，仍允许通过现有订阅链接获取新配置。
+“禁用订阅”只阻止后续获取配置，重新启用仍使用当前链接。要停止用户准入，应停用用户；XrayR 在下一次成功同步后撤销准入并取消该用户的活动连接。用户列表单独的“重置凭据”只轮换连接凭据，仍允许通过现有订阅链接获取新配置。
 
 ## 准入、缓存与错误语义
 
@@ -100,4 +100,4 @@ upload=3038689362; download=42949672960; total=139586437120; expire=0
 
 MySQL 保存持久授权、令牌查询哈希、绑定用户 ID 的加密原值和长期订阅历史。长期历史默认保留 365 天，支持分页、日期和响应状态查询，不保存令牌、完整 URL、原始 User-Agent 或配置正文。Redis 不缓存连接凭据，仍保存限流及每用户最多 100 条的兼容缓存，连续 7 天无访问后过期。日志归属、保留期和故障边界见[用户日志与时段倍率](user-activity.md)。
 
-部署无需增加启动参数。`PANEL_PUBLIC_URL` 使用用户可访问的 HTTPS 根地址；反代和 CDN 对 `/sub/` 绕过共享缓存，并关闭该路径日志或脱敏路径中的令牌。备份仍需同时保留 MySQL 与原主密钥。本次格式扩展和合并重置不修改既有数据表。
+部署无需增加启动参数。`PANEL_PUBLIC_URL` 使用用户可访问的 HTTPS 根地址；反代和 CDN 对 `/sub/` 绕过共享缓存，并关闭该路径日志或脱敏路径中的令牌。备份须同时保留 MySQL 与原主密钥。

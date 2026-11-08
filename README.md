@@ -2,28 +2,26 @@
 
 [English](README-en.md)
 
-基于 Xray-core 的 SSPanel 节点后端。节点只需填写面板地址、API 密钥和节点 ID；协议、监听端口、传输、用户和限制由面板下发，后端负责运行代理服务并上报流量与在线 IP。
+基于 Xray-core 的节点后端。节点只需填写面板地址、API 密钥和节点 ID；协议、监听端口、传输、用户和限制由面板下发，后端负责运行代理服务并上报流量与在线 IP。
 
-对接 SSPanel 官方 master WebAPI，也可使用仓库内独立开发的 [Panel Admin](https://github.com/Albert-Zhan/xrayR/tree/dev/panel-admin)。
+项目处于开发阶段，尚未正式发布。推荐搭配仓库内的 [panel-admin](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/README.md)，统一管理节点、用户、套餐、订阅、支付和证书；也适配 **SSPanel-UIM WebAPI**。两者使用相同的三字段接入配置，具体差异见 [面板对接](docs/sspanel.md)。
 
-访问规则支持 panel-admin 下发的域名、IP/CIDR、正则与拦截/仅记录动作，持久保存并上报聚合命中日志，支持积压/省略状态与面板保留策略。配置与边界见[访问审计](panel-admin/docs/detection.md)。
-
-配置同步、上报和审计落盘独立运行；Panel Admin 可查看用户权限应用状态。停用用户、到期、流量耗尽或轮换凭据，在节点成功同步后取消旧凭据的活动连接，详见[可靠性说明](docs/reliability.md)。
+配合 panel-admin 可使用幂等流量计费、时段倍率、运行与权限应用确认、托管证书和访问审计。配置同步、网络上报与本地持久化独立运行，详见[可靠性说明](docs/reliability.md)。
 
 ## 协议支持
 
-| 协议 | 传输与安全 |
-| --- | --- |
-| SS2022 | AES-128 / AES-256，多用户 TCP / UDP |
-| VMess | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；可选 TLS |
-| Trojan | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；TLS |
+| 协议       | 传输与安全                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| SS2022     | AES-128 / AES-256，多用户 TCP / UDP                                                        |
+| VMess      | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；可选 TLS                                     |
+| Trojan     | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；TLS                                          |
 | VLESS 扩展 | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；TLS / REALITY、Vision、可选 VLESS Encryption |
 
 REALITY 支持 TCP/RAW、gRPC 和 XHTTP。普通 Vision 使用 TCP/RAW + TLS/REALITY；启用 VLESS Encryption 后也可用于其他已支持传输。VLESS 客户端导出支持 XUDP 和 Vision UDP443 变体。
 
-VLESS / REALITY、XHTTP 模式和 VLESS Encryption 使用本项目的自定义面板扩展，面板、后端和客户端配置需匹配，见 [SSPanel 对接](docs/sspanel.md)。Panel Admin 已提供相应表单、客户端导出与[令牌授权订阅](panel-admin/docs/subscriptions.md)，并包含[官网与用户门户](panel-admin/docs/portal.md)，支持注册、独立用户登录和个人订阅管理。
+VLESS / REALITY、XHTTP 模式和 VLESS Encryption 使用本项目的自定义面板扩展。panel-admin 提供对应配置表单、客户端导出与[订阅](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/docs/subscriptions.md)；使用 SSPanel-UIM 时需核对面板下发字段和客户端配置，见[面板对接](docs/sspanel.md)。
 
-传统 SS 多端口、TUIC 暂未支持。旧 `h2/http` 传输和 `security: xtls` 不支持，启动时会提示调整配置。
+不支持传统 SS 多端口、TUIC、`h2/http` 传输和 `security: xtls`。
 
 ## 构建与运行
 
@@ -44,11 +42,11 @@ ApiKey: CHANGE_ME
 NodeID: 1
 ```
 
-| 字段 | 说明 |
-| --- | --- |
-| `ApiHost` | 面板根地址，必须是 HTTP(S) URL，不填写订阅或后台页面地址 |
-| `ApiKey` | SSPanel 的 WebAPI `muKey`；Panel Admin 使用该节点的独立接入密钥 |
-| `NodeID` | 面板中的节点 ID，必须是正整数 |
+| 字段      | 说明                                                            |
+| --------- | --------------------------------------------------------------- |
+| `ApiHost` | 面板根地址，必须是 HTTP(S) URL，不填写订阅或后台页面地址        |
+| `ApiKey`  | SSPanel 的 WebAPI `muKey`；Panel Admin 使用该节点的独立接入密钥 |
+| `NodeID`  | 面板中的节点 ID，必须是正整数                                   |
 
 在面板中设置协议、监听端口和传输，再运行：
 
@@ -76,16 +74,16 @@ docker compose run --rm xrayr --check
 docker compose up -d --no-build
 ```
 
-Compose 使用 Linux host 网络，配置与证书保存在 `node/`；详细权限、镜像更新和面板部署见[部署说明](docs/deployment.md)。
+Compose 使用 Linux host 网络，配置与证书保存在 `node/`；详细权限、持久化和面板部署见[部署说明](docs/deployment.md)。
 
-| 文档 | 内容 |
-| --- | --- |
-| [部署说明](docs/deployment.md) | 发行包、源码构建、systemd、Docker、更新与回退 |
-| [配置参考](docs/configuration.md) | 多节点、Backend、证书、DNS、路由和相对路径 |
-| [SSPanel 对接](docs/sspanel.md) | WebAPI、节点类型、协议参数与自定义扩展 |
-| [使用说明](docs/usage.md) | 命令、重载、停用恢复、计量与重试 |
-| [故障排查](docs/troubleshooting.md) | 接口、证书、监听和流量诊断 |
-| [配置迁移](docs/migration.md) | 从旧配置升级的步骤 |
+| 文档                                | 内容                                               |
+| ----------------------------------- | -------------------------------------------------- |
+| [部署说明](docs/deployment.md)      | 源码构建、systemd、Docker、数据与备份              |
+| [配置参考](docs/configuration.md)   | 多节点、Backend、证书、DNS、路由和相对路径         |
+| [面板对接](docs/sspanel.md)         | panel-admin 与 SSPanel-UIM、WebAPI、协议参数与扩展 |
+| [使用说明](docs/usage.md)           | 命令、重载、停用恢复、计量与重试                   |
+| [故障排查](docs/troubleshooting.md) | 接口、证书、监听和流量诊断                         |
+| [证书管理](docs/certificates.md)    | 面板托管、本地文件与续期                           |
 
 首次启动需要面板可访问。流量批次默认持久化到本机 SQLite，panel-admin 支持幂等计量和运行状态确认；重载和入站重建会中断现有连接，详见[可靠性说明](docs/reliability.md)。
 

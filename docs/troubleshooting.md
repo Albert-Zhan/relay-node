@@ -10,7 +10,7 @@
 XrayR -c /etc/XrayR/config.yml --check
 ```
 
-- `decode configuration`：核对 YAML 缩进、字段拼写，主配置不接受任意未知字段。旧版包装字段需按[迁移说明](migration.md)转换。
+- `decode configuration`：核对 YAML 缩进、字段拼写，主配置不接受任意未知字段。字段结构以[配置参考](configuration.md)及初始化模板为准。
 - 文件读取失败：用绝对路径，确认运行用户权限；Docker 中检查容器内路径。
 - 未知出站 / 路由构建失败：检查 JSON 格式和 tag，演示 WARP 配置需要配套出站。
 
@@ -18,13 +18,13 @@ XrayR -c /etc/XrayR/config.yml --check
 
 ## 面板认证失败或节点离线
 
-| 现象 | 检查项 |
-| --- | --- |
-| HTTP 401 / 403 | `ApiHost`、API 密钥、面板 WebAPI 开关、实际出口 IP 白名单、前置代理 Host 配置 |
-| HTTP 404 | 是否启用了 SSPanel master WebAPI；`ApiHost` 只填根地址 |
-| `invalid panel data` | 面板版本与返回 JSON 格式、用户资格和错误日志；原始响应正文不会写入普通诊断日志 |
-| `invalid JSON field type` | 数字、字符串、布尔字段类型是否与所用后端版本匹配 |
-| 面板显示离线但代理仍可用 | 查看节点同步请求、面板心跳机制；现代 SSPanel 不通过旧状态上传接口接收 CPU / 内存 |
+| 现象                      | 检查项                                                                                             |
+| ------------------------- | -------------------------------------------------------------------------------------------------- |
+| HTTP 401 / 403            | `ApiHost`、API 密钥、面板 WebAPI 开关、实际出口 IP 白名单、前置代理 Host 配置                      |
+| HTTP 404                  | 是否启用了 SSPanel master WebAPI；`ApiHost` 只填根地址                                             |
+| `invalid panel data`      | 面板版本与返回 JSON 格式、用户资格和错误日志；原始响应正文不会写入普通诊断日志                     |
+| `invalid JSON field type` | 数字、字符串、布尔字段类型是否与所用后端版本匹配                                                   |
+| 面板显示离线但代理仍可用  | 查看节点同步请求、面板心跳机制；SSPanel-UIM 通过用户接口拉取更新心跳；panel-admin 另有运行状态确认 |
 
 核对服务器时间、节点到面板的 HTTPS 证书和 DNS。接口故障时保留的旧状态不表示面板变更已经应用。首次启动仍需获取节点与用户；托管证书的磁盘缓存不提供节点配置的离线恢复。
 
@@ -37,7 +37,7 @@ ss -lntup
 
 检查端口是否被旧进程、Docker、Nginx 或其他节点占用；`Backend.ListenIP` / `SendIP` 是否存在于机器上；绑定低端口时运行用户是否有权限。
 
-传统 SS 多端口和 TUIC 本版暂缓，看到相应提示时不会建立该监听。旧 `h2/http` 需要同时迁移面板订阅和客户端。面板更新失败会尝试恢复旧节点，底层端口冲突或删除操作持续失败时仍需解除原因。不要仅凭进程存活判断所有节点正在正常监听。
+传统 SS 多端口、TUIC 和 `h2/http` 不支持，不会建立相应监听。面板与客户端需采用[协议范围](sspanel.md#协议范围)内的配置。面板更新失败会尝试恢复旧节点，底层端口冲突或删除操作持续失败时仍需解除原因。不要仅凭进程存活判断所有节点正在正常监听。
 
 ## 客户端连接失败
 
@@ -46,7 +46,7 @@ ss -lntup
 - REALITY 核对公私钥是否成对、Short ID、serverName、flow 和目标可达性。
 - 访问私网失败时同时检查 `Backend.AllowPrivateIP`、自定义 routing 与出站 `finalRules`。
 - 开启 PROXY protocol 后，前置服务必须按对应协议发送信息；直接客户端流量可能无法握手。
-- 面板支持某协议不表示本后端已支持，旧 H2 / HTTP 等设置需核对固定核心。
+- 面板支持某协议不表示本后端已支持，协议和传输组合需核对[支持范围](sspanel.md)。
 
 ## 证书问题
 
@@ -56,11 +56,11 @@ Panel Admin 托管模式先查看“证书管理”的签发状态、期望版�
 
 检查证书和私钥路径、读取权限、PEM 格式、配对及有效期。自动签发核对域名解析、DNS 凭据和 ACME 验证端口；TLS-ALPN 续期要考虑已有 443 监听冲突。
 
-默认文件证书位于配置旁 `certs/<NodeID>/`。文件证书更新按 `Backend.UpdatePeriodic` 分钟检测。受控节点换证会重建监听并中断连接；自定义 TLS 入站应设置 `oneTimeLoading: true`，更新后重载主配置。服务目录中的 `cert/accounts` 是续期账户资料，迁移时要一起保留。
+默认文件证书位于配置旁 `certs/<NodeID>/`。文件证书更新按 `Backend.UpdatePeriodic` 分钟检测。受控节点换证会重建监听并中断连接；自定义 TLS 入站应设置 `oneTimeLoading: true`，更新后重载主配置。服务目录中的 `cert/accounts` 是续期账户资料，备份时要一起保留。
 
 ## 限速或设备数不符合预期
 
-本地不再提供 SpeedLimit / DeviceLimit 覆盖；检查面板实际返回的节点和用户限制。master 可能在面板侧筛选用户并省略字段，后端不会推测未返回的限制。自动限速按实际采样时长计算，`WarnTimes: 0` 在首次超限时触发。
+本地不提供 SpeedLimit / DeviceLimit 覆盖；检查面板实际返回的节点和用户限制。master 可能在面板侧筛选用户并省略字段，后端不会推测未返回的限制。自动限速按实际采样时长计算，`WarnTimes: 0` 在首次超限时触发。
 
 设备数实际按来源 IP 计算；NAT、IPv4/IPv6 和移动网络会影响结果。在线快照包含最近两分钟记录，连接断开后 Redis 租约也可能保留到过期。面板自身的 IP 限制与本地 / Redis 限制可能同时生效。
 
@@ -70,4 +70,4 @@ Redis 失败时，`FailClosed` 控制新连接准入；`LeaseLossPolicy` 控制�
 
 先确认 `Backend.DisableUploadTraffic` 未开启、面板接口支持该协议和节点，等待至少一个实际轮询周期。SSPanel 接收原始字节并自行应用倍率，不能在节点再乘一次。
 
-已落盘的流量批次会保留重试；panel-admin 扩展去重，旧 SSPanel 接口不保证幂等。检查状态目录权限、磁盘容量和后台积压；未落盘数据仍可能在进程崩溃时丢失，见[可靠性说明](reliability.md)。配置成功重载会中断连接；主配置中字段错误则拒绝切换。单独修改 DNS / 路由文件不会自动触发主配置重载。
+已落盘的流量批次会保留重试；panel-admin 扩展去重，SSPanel 的 `/mod_mu/users/traffic` 不保证幂等。检查状态目录权限、磁盘容量和后台积压；未落盘数据仍可能在进程崩溃时丢失，见[可靠性说明](reliability.md)。配置成功重载会中断连接；主配置中字段错误则拒绝切换。单独修改 DNS / 路由文件不会自动触发主配置重载。

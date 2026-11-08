@@ -1,8 +1,8 @@
 # 配置参考
 
-[文档目录](README.md) · [SSPanel 对接](sspanel.md) · [旧版迁移](migration.md)
+[文档目录](README.md) · [面板对接](sspanel.md)
 
-本版只有 SSPanel 一种面板适配。主配置使用 `.yml` 或 `.yaml`，未知字段会报错，不再接受 `PanelType`、`ApiConfig`、`NodeType`、`ControllerConfig` 等旧格式。
+主配置使用 `.yml` 或 `.yaml`，接入 panel-admin 或 SSPanel-UIM WebAPI；未知字段会报错。协议和端口由面板下发，本地填写连接信息及可选的进程设置。
 
 ## 最小配置
 
@@ -12,11 +12,11 @@ ApiKey: CHANGE_ME
 NodeID: 1
 ```
 
-| 字段 | 要求 |
-| --- | --- |
+| 字段      | 要求                                                                                     |
+| --------- | ---------------------------------------------------------------------------------------- |
 | `ApiHost` | 必填 HTTP(S) 根地址；允许端口和尾部 `/`，不接受路径、查询参数、URL 用户名密码或 fragment |
-| `ApiKey` | 必填，SSPanel WebAPI 的 `muKey` |
-| `NodeID` | 必填正整数，面板后台节点 ID |
+| `ApiKey`  | 必填，panel-admin 节点独立接入密钥或 SSPanel WebAPI 的 `muKey`                           |
+| `NodeID`  | 必填正整数，面板后台节点 ID                                                              |
 
 协议从 `/mod_mu/nodes/<NodeID>/info` 的 `sort` 识别，端口和传输从 `custom_config` 读取。返回的 `type` 是应用名称，不是协议。用户密码、UUID、SS2022 用户密钥及限制从用户接口读取，不在本地重复填写。
 
@@ -42,25 +42,25 @@ Backend:
 
 以下参数都可省略，需要时在 `Backend` 中填写。协议、端口和面板提供的用户限制没有本地覆盖项。
 
-| 参数 | 默认值 / 用途 |
-| --- | --- |
-| `ListenIP` | `0.0.0.0`，节点监听地址 |
-| `SendIP` | `0.0.0.0`，默认出站源地址 |
-| `RequestTimeout` | `5` 秒，单次面板请求超时 |
-| `UpdatePeriodic` | `60`；面板同步、上报与托管证书版本检查按秒，本地证书检查按分钟；省略或 `0` 用默认值，负数无效 |
-| `AllowPrivateIP` | `false`，是否允许默认出站访问私网和回环；本地演示需显式开启 |
-| `EnableDNS` / `DNSType` | `false` / `AsIs`，默认出站 DNS 策略 |
-| `DisableSniffing` | `false`，关闭核心嗅探 |
-| `EnableProxyProtocol` | `false`，需要前置服务配合 |
-| `RuleListPath` | 空；逐行 Go 正则；空行与 `#` 注释忽略，本地规则不上传为面板违规记录 |
-| `DisableGetRule` | `false`；开启后同时跳过面板和本地规则安装 |
-| `DisableUploadTraffic` | `false`；开启后丢弃待报流量，不是暂停后补报 |
-| `CertConfig` | 证书策略，见下文 |
-| `GlobalDeviceLimitConfig` | 可选 Redis 跨节点来源 IP 限制 |
-| `AutoSpeedLimitConfig` | 可选流量阈值自动限速 |
-| `EnableFallback` / `FallBackConfigs` | 可选 VLESS / Trojan 回落，需要匹配传输与核心限制 |
+| 参数                                 | 默认值 / 用途                                                                                 |
+| ------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `ListenIP`                           | `0.0.0.0`，节点监听地址                                                                       |
+| `SendIP`                             | `0.0.0.0`，默认出站源地址                                                                     |
+| `RequestTimeout`                     | `5` 秒，单次面板请求超时                                                                      |
+| `UpdatePeriodic`                     | `60`；面板同步、上报与托管证书版本检查按秒，本地证书检查按分钟；省略或 `0` 用默认值，负数无效 |
+| `AllowPrivateIP`                     | `false`，是否允许默认出站访问私网和回环；本地演示需显式开启                                   |
+| `EnableDNS` / `DNSType`              | `false` / `AsIs`，默认出站 DNS 策略                                                           |
+| `DisableSniffing`                    | `false`，关闭核心嗅探                                                                         |
+| `EnableProxyProtocol`                | `false`，需要前置服务配合                                                                     |
+| `RuleListPath`                       | 空；逐行 Go 正则；空行与 `#` 注释忽略，本地规则不上传为面板违规记录                           |
+| `DisableGetRule`                     | `false`；开启后同时跳过面板和本地规则安装                                                     |
+| `DisableUploadTraffic`               | `false`；开启后丢弃待报流量，不是暂停后补报                                                   |
+| `CertConfig`                         | 证书策略，见下文                                                                              |
+| `GlobalDeviceLimitConfig`            | 可选 Redis 跨节点来源 IP 限制                                                                 |
+| `AutoSpeedLimitConfig`               | 可选流量阈值自动限速                                                                          |
+| `EnableFallback` / `FallBackConfigs` | 可选 VLESS / Trojan 回落，需要匹配传输与核心限制                                              |
 
-`Log`、`ConnectionConfig` 和核心 JSON 文件路径仍放在顶层：
+`Log`、`ConnectionConfig` 和核心 JSON 文件路径放在顶层：
 
 ```yaml
 ApiHost: https://panel.example.com
@@ -97,7 +97,7 @@ Backend:
 
 本节和后续 Backend 片段需要与三个连接字段合并。多节点下显式配置的同一 `CertConfig` 会对所有节点生效，适合共享证书；独立证书优先使用默认分目录约定。
 
-保留 `dns`、`http`、`tls` 三种 ACME 验证模式。例如 DNS-01：
+支持 `dns`、`http`、`tls` 三种 ACME 验证模式。例如 DNS-01：
 
 ```yaml
 Backend:
@@ -134,7 +134,7 @@ Backend:
 
 Redis 的 `Timeout` 为秒且必须 >0，`Expiry` 至少 3 秒。还可设置 `RedisNetwork`（默认 tcp）、`RedisUsername`、`RedisPassword`、`RedisDB`。命名空间为空时使用面板根地址；跨节点应一致。`FailClosed` 控制 Redis 出错时的新连接；`LeaseLossPolicy: disconnect` 只在明确拒绝续租后中断相应 IP 的连接，`LeaseLossGrace` 为宽限秒数。
 
-限制依赖接口实际返回的用户 IP 上限；当前官方 master 会在面板侧筛选用户，后端不能凭空恢复被省略的字段。自动限速 `Limit` / `LimitSpeed` 为 Mbps，`LimitDuration` 为分钟；连续 `WarnTimes + 1` 次超过阈值后生效，`Limit <= 0` 关闭。
+限制依赖接口实际返回的用户 IP 上限；SSPanel-UIM 会在面板侧筛选用户，后端不能凭空恢复被省略的字段。自动限速 `Limit` / `LimitSpeed` 为 Mbps，`LimitDuration` 为分钟；连续 `WarnTimes + 1` 次超过阈值后生效，`Limit <= 0` 关闭。
 
 ## 路径与更新
 
@@ -146,4 +146,4 @@ Redis 的 `Timeout` 为秒且必须 >0，`Expiry` 至少 3 秒。还可设置 `R
 
 `StateDir` 默认使用配置目录的 `data/`（可由 `XRAYR_STATE_DIR` 环境变量提供默认路径）；`TrafficQueueLimitMiB` 默认 256，范围 16–4096。相对目录相对于主配置文件，运行账户需有写权限。`Backend.UpdatePeriodic` 范围为 1–86400 秒。详见[可靠计量、队列与运行状态](reliability.md)。
 
-`AuditQueueLimitMiB` 默认 64，范围 16–1024，独立限制审计事件正文容量；与流量队列共用 `StateDir`，详见[访问审计](../panel-admin/docs/detection.md)。
+`AuditQueueLimitMiB` 默认 64，范围 16–1024，独立限制审计事件正文容量；与流量队列共用 `StateDir`，详见[访问审计](https://github.com/Albert-Zhan/xrayR/blob/dev/panel-admin/docs/detection.md)。

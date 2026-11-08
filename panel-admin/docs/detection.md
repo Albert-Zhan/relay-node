@@ -4,7 +4,7 @@
 
 ## 使用
 
-1. 同时更新 panel-admin 与 XrayR。面板启动时自动执行新增的 `003_detection.sql` 迁移；更新前备份数据库。
+1. 部署 panel-admin 并接入 XrayR，保持节点规则同步开启。
 2. 登录后台 → **访问审计 → 规则管理 → 新建规则**。
 3. 选择匹配方式、内容、动作，以及全部节点或一个指定节点。使用“测试匹配”检查目标，例如 `tcp:sub.example.com:443`；此测试不发起网络连接。
 4. 保存后等待 XrayR 的下一次同步，默认周期见后端配置；现有连接不会因为新增规则而主动断开。
@@ -12,13 +12,13 @@
 
 规则不需要额外的节点配置。`Backend.DisableGetRule: true` 会关闭规则获取与安装。
 
-| 方式 | 内容示例 | 行为 |
-| --- | --- | --- |
-| `domain` | `example.com` | 只匹配该域名 |
-| `domain_suffix` | `example.com` | 匹配该域名和子域名，不匹配 `notexample.com` |
-| `ip` | `192.0.2.10` / `2001:db8::1` | 匹配目标 IP；IPv4 映射地址会规范化 |
-| `cidr` | `192.0.2.0/24` / `2001:db8::/32` | 匹配目标 IP 所属网段 |
-| `regex` | `^tcp:.*:443$` | Go 正则，匹配包含网络和端口的目标字符串 |
+| 方式            | 内容示例                         | 行为                                        |
+| --------------- | -------------------------------- | ------------------------------------------- |
+| `domain`        | `example.com`                    | 只匹配该域名                                |
+| `domain_suffix` | `example.com`                    | 匹配该域名和子域名，不匹配 `notexample.com` |
+| `ip`            | `192.0.2.10` / `2001:db8::1`     | 匹配目标 IP；IPv4 映射地址会规范化          |
+| `cidr`          | `192.0.2.0/24` / `2001:db8::/32` | 匹配目标 IP 所属网段                        |
+| `regex`         | `^tcp:.*:443$`                   | Go 正则，匹配包含网络和端口的目标字符串     |
 
 域名会转换为小写 ASCII/IDNA，去除末尾的点；不填 URL、路径或通配符。IP/CIDR 规则检查连接目标中的 IP，不另外解析域名来检查其所有解析结果。多条规则命中时各自记录；任何一条 `block` 规则命中即拦截，`log` 规则不会覆盖拦截结果。
 
@@ -38,7 +38,7 @@ XrayR 在每个采集周期按用户、规则、目标、动作聚合命中次�
 
 节点复用 `StateDir/traffic.db`，审计与流量有独立配额。`AuditQueueLimitMiB` 默认 64，范围 16–1024；同一状态目录下多节点共用这份额度，最多存 100000 个事件，每批最多 200 条，每轮最多发送 20 批。SQLite 索引和 WAL 额外占空间。审计额度耗尽不占用流量的逻辑额度。移除节点后的落盘记录仍占用额度，同一面板地址/节点 ID 再次接入后继续发送。状态数据库包含用户 ID 和目标，沿用私有目录和文件权限。
 
-连接分发路径只做内存匹配/聚合，不等待磁盘或面板。结构化规则由后台约每 5 秒采集落盘（同步周期更短时随之缩短），网络上报沿用 `Backend.UpdatePeriodic`。为保留旧 SSPanel 的计数语义，旧式目标正则仍按原上报周期聚合。每节点活动聚合最多 4096 个组合、暂存上限 8192 个事件；达到容量、目标过长或单组次数饱和时，继续执行拦截，但可能省略命中记录并累计省略次数。
+连接分发路径只做内存匹配/聚合，不等待磁盘或面板。结构化规则由后台约每 5 秒采集落盘（同步周期更短时随之缩短），网络上报沿用 `Backend.UpdatePeriodic`。连接 PHP SSPanel 时，旧式目标正则仍按原上报周期聚合。每节点活动聚合最多 4096 个组合、暂存上限 8192 个事件；达到容量、目标过长或单组次数饱和时，继续执行拦截，但可能省略命中记录并累计省略次数。
 
 队列写入失败保留尚未落盘的内存，失败上报保留原事件。配置重载转移未落盘事件和待保存的省略计数，正常停止尝试采集与落盘。尚未落盘的数据和计数在强制终止/断电时仍可能丢失，日志不是完整访问历史。
 
@@ -46,7 +46,7 @@ XrayR 在每个采集周期按用户、规则、目标、动作聚合命中次�
 
 “访问审计”页面的“审计上报状态”，以及节点运行详情，会显示：已落盘事件/命中次数、未落盘缓冲、队列正文占用、最早积压、最近成功上报、上报/存储错误和累计省略命中次数。省略次数按节点状态目录累计并保存到 SQLite，不代表全生命周期的全量统计。状态按节点运行上报周期更新，过期上报会标记。
 
-面板通过 `audit_status_version: 1` 声明扩展状态能力；节点只向支持该扩展的面板发送新增字段，旧面板不会因未知状态字段而拒绝原有运行上报。PHP SSPanel 的接收确认/日志去重仍取决于其接口实现。
+面板通过 `audit_status_version: 1` 声明扩展状态能力；节点只向支持该扩展的面板发送审计状态字段，未声明能力时只发送约定的运行字段。PHP SSPanel 的接收确认/日志去重仍取决于其接口实现。
 
 ### 自动清理
 
@@ -63,30 +63,53 @@ XrayR 在每个采集周期按用户、规则、目标、动作聚合命中次�
 `GET /mod_mu/func/detect_rules?key=...&node_id=...&audit_version=1` 返回启用的全局规则和该节点规则，支持 ETag / 304：
 
 ```json
-{"ret":1,"data":[{"id":1,"match_type":"domain_suffix","value":"example.com","action":"block"}]}
+{
+  "ret": 1,
+  "data": [
+    {
+      "id": 1,
+      "match_type": "domain_suffix",
+      "value": "example.com",
+      "action": "block"
+    }
+  ]
+}
 ```
 
-动作是 `block` 或 `log`。旧客户端未携带 `audit_version=1` 时，仅收到可兼容的 `regex + block` 规则；结构化规则、仅记录规则不会被转换为可能误拦截的空正则。生产使用结构化规则前需要同时更新节点。
+动作是 `block` 或 `log`。旧客户端未携带 `audit_version=1` 时，仅收到可兼容的 `regex + block` 规则；结构化规则、仅记录规则不会被转换为可能误拦截的空正则。结构化规则需要节点支持 `audit_version=1`。
 
 `POST /mod_mu/users/detectlog?key=...&node_id=...`：
 
 ```json
-{"data":[{"list_id":1,"user_id":2,"event_id":"12345678-1234-4321-8123-123456789abc","destination":"tcp:sub.example.com:443","action":"block","count":3,"first_seen":1794050000,"last_seen":1794050010}]}
+{
+  "data": [
+    {
+      "list_id": 1,
+      "user_id": 2,
+      "event_id": "12345678-1234-4321-8123-123456789abc",
+      "destination": "tcp:sub.example.com:443",
+      "action": "block",
+      "count": 3,
+      "first_seen": 1794050000,
+      "last_seen": 1794050010
+    }
+  ]
+}
 ```
 
-时间为 Unix 秒。面板验证节点鉴权、用户历史绑定、规则 ID、事件 ID 和字段范围，整批事务写入。旧式只含 `list_id/user_id` 的上报也会保存，但没有目标、真实命中次数或重试去重能力。新版 XrayR 连接 PHP SSPanel 仍使用原有接口；传统规则仅按目标正则执行，十六进制载荷类型会明确报错，不宣称载荷审计兼容。
+时间为 Unix 秒。面板验证节点鉴权、用户历史绑定、规则 ID、事件 ID 和字段范围，整批事务写入。旧式只含 `list_id/user_id` 的上报也会保存，但没有目标、真实命中次数或重试去重能力。XrayR 连接 PHP SSPanel 使用 `/mod_mu` 接口；传统规则仅按目标正则执行，十六进制载荷类型会明确报错，不宣称载荷审计兼容。
 
 管理员接口统一使用现有登录 Cookie、CSRF 和 Origin 校验：
 
-| 方法 | `/api/admin` 路径 | 用途 |
-| --- | --- | --- |
-| GET / POST | `/detection/rules` | 分页查询 / 新建规则 |
-| PUT / DELETE | `/detection/rules/:id` | 更新、启停 / 删除规则 |
-| POST | `/detection/test` | 离线测试目标匹配 |
-| GET | `/detection/logs` | 分页查询命中日志 |
-| POST | `/detection/logs/cleanup` | `{"days":30}`，清理旧日志 |
-| GET | `/detection/status` | 节点审计状态，可按 node_id 筛选，最多 500 个节点 |
-| GET / PUT | `/detection/retention` | 查询 / 保存自动清理策略 |
+| 方法         | `/api/admin` 路径         | 用途                                             |
+| ------------ | ------------------------- | ------------------------------------------------ |
+| GET / POST   | `/detection/rules`        | 分页查询 / 新建规则                              |
+| PUT / DELETE | `/detection/rules/:id`    | 更新、启停 / 删除规则                            |
+| POST         | `/detection/test`         | 离线测试目标匹配                                 |
+| GET          | `/detection/logs`         | 分页查询命中日志                                 |
+| POST         | `/detection/logs/cleanup` | `{"days":30}`，清理旧日志                        |
+| GET          | `/detection/status`       | 节点审计状态，可按 node_id 筛选，最多 500 个节点 |
+| GET / PUT    | `/detection/retention`    | 查询 / 保存自动清理策略                          |
 
 规则请求字段为 `name/match_type/value/action/enabled/node_id`；`node_id=0` 表示全部节点。测试请求使用 `match_type/value/action/destination`。日志查询支持 `page/page_size/node_id/user_id/rule_id/action/q`；规则查询支持 `page/page_size/q`。清理及规则写操作另存管理员操作日志。
 

@@ -1,7 +1,7 @@
 ## Changes
 
 Describe the problem and resulting behavior. For configuration or protocol changes,
-include defaults, compatibility and any migration steps.
+include defaults and supported panel/client combinations.
 
 ## Validation
 

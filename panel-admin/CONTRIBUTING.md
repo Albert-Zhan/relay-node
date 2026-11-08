@@ -10,7 +10,7 @@
 go run ./cmd/panel init-env
 ```
 
-将 `.env` 的 MySQL DSN / Redis URL 改为开发服务地址，数据库使用 utf8mb4。应用账户需要建表、索引和数据操作权限。开发时设置 `PANEL_LISTEN=127.0.0.1:8080`、`PANEL_PUBLIC_URL=http://127.0.0.1:5173`，与浏览器地址一致。
+将 `.env` 的 MySQL DSN / Redis URL 改为开发服务地址，数据库使用 utf8mb4。应用账户需要建表、变更表结构、索引和数据操作权限。开发时设置 `PANEL_LISTEN=127.0.0.1:8080`、`PANEL_PUBLIC_URL=http://127.0.0.1:5173`，与浏览器地址一致。
 
 ```bash
 # 终端一
@@ -92,7 +92,8 @@ PANEL_TEST_ADMIN_PASSWORD=browser-test-password bash scripts/test-browser.sh \
 ## 修改约定
 
 - 管理 API、节点协议和计量修改补接口或真实数据流回归，同步 `docs/api.md` 与节点后端。
-- 数据库变更新增迁移文件，保留已执行 SQL 的校验和；记录升级、回退与备份要求。
+- 数据库变更使用编号递增的 SQL，保留已执行文件的校验和；显式设计 DDL 中断恢复和数据一致性。
+- 文档按当前能力组织，功能说明集中在对应模块，首页提供导航；不追加开发轮次、修复经过或逐功能升级记录。协议版本、保留策略、备份与真实兼容限制应保留。
 - 界面修改使用真实 API 验证，配置和部署命令同步 README 与 `docs/deployment.md`。
 - 不提交 `.env`、数据库备份、会话、接入密钥、协议私钥或未经脱敏的日志。
 
