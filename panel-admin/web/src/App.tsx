@@ -1,3 +1,4 @@
+import { SupportAdmin } from "./SupportAdmin";
 import { CommerceAdmin } from "./CommerceAdmin";
 import { SiteSettings, PortalAccountEditor } from "./PortalAdmin";
 import { SubscriptionPanel, accessLabels } from "./Subscription";
@@ -41,6 +42,7 @@ const routes = [
   ["certificates", "证书管理", "shield"],
   ["users", "用户管理", "users"],
   ["commerce", "业务管理", "billing"],
+  ["support", "支持与教程", "support"],
   ["online", "在线 IP", "globe"],
   ["detection", "访问审计", "shield"],
   ["audits", "操作日志", "history"],
@@ -48,6 +50,11 @@ const routes = [
 ] as const;
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
   const paths: Record<string, ReactNode> = {
+    support: (
+      <>
+        <path d="M5 4h14v13H9l-4 4V4ZM8 8h8M8 12h6" />
+      </>
+    ),
     billing: (
       <>
         <rect x="3" y="6" width="18" height="14" rx="2" />
@@ -697,6 +704,9 @@ export default function App() {
           )}
           {route === "commerce" && (
             <CommerceAdmin revision={revision} notify={notify} />
+          )}
+          {route === "support" && (
+            <SupportAdmin nodes={nodeOptions} notify={notify} />
           )}
           {route === "audits" && <Audits revision={revision} />}
           {route === "settings" && (
@@ -2009,6 +2019,13 @@ function OnlinePage({ revision, nodes }: { revision: number; nodes: Node[] }) {
   );
 }
 const actionLabels: Record<string, string> = {
+  "ticket.reply": "回复用户工单",
+  "ticket.close": "关闭用户工单",
+  "ticket.reopen": "重新打开工单",
+  "help.save": "保存帮助文章",
+  "client_guide.save": "保存客户端指引",
+  "maintenance.save": "保存维护公告",
+  "user.mfa_reset": "重置用户双重认证",
   "user.subscription_create": "创建用户订阅",
   "user.subscription_rotate": "重置订阅链接",
   "user.subscription_reset": "重置订阅与连接凭据",

@@ -69,3 +69,9 @@ SSPanel 兼容层提供 VLESS / REALITY 扩展，协议层进行组合验证与�
 `internal/mailer` 使用经过证书验证的 SMTP TLS 发送安全验证码；`email_challenges` 保存 HMAC 摘要、用途、目标、会话版本及有效期。成功验证与账户更改在一个事务中，重置密码和换邮箱同时撤销旧会话。
 
 `internal/payments` 实现支付宝 RSA2 和 Cryptomus 协议，`internal/checkout` 管理有界查单任务，HTTP 层处理所有权、CSRF 与回调验签。签名通知只触发服务器主动查单；`payment_attempts`、唯一 `payment_receipts`、`payment_events` 记录核对过程，结算复用商品订单事务。到账与交付冲突时保留凭据并进入待核对，不丢弃款项或重复开通。见 [邮件与支付](payments.md)。
+
+## 用户支持与安全
+
+`internal/otp` 提供带 RFC 测试向量的 TOTP。登录第二因素与会话授予均重新验证账户、会话版本和 MFA 配置版本；MySQL 登录会话记录与 Redis 令牌共同鉴权。`internal/maintenance.Portal` 分批清理已过期 30 天的会话元数据，随服务启动并接受统一 context 取消。
+
+`support_tickets` 与 `ticket_messages` 在用户锁下提交，用户身份由会话取得，客服身份由管理员会话取得；请求编号约束提供提单和回复幂等。公开帮助查询只读已发布文章，客户端目录与维护公告由管理员维护。用户状态仅投影自己的分配节点和所需运行字段；在线报告同时更新用户隔离的 Redis 索引，用量查询沿用原始日统计。参见 [用户支持、安全与接入](user-services.md)。

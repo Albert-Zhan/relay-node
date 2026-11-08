@@ -136,7 +136,8 @@ export function SiteSettings({
               开放用户注册
             </label>
             <p className="notice">
-              新注册账户默认待开通，不会自动获得节点与配额。请在用户管理中审核、分配节点并启用服务。登录邮箱暂不验证；忘记密码由管理员重置。
+              新账户没有免费节点与配额，可购买套餐开通，也可由管理员分配。配置
+              SMTP 后启用注册邮箱验证与邮件找回。
             </p>
             <button className="button primary" disabled={busy}>
               {busy ? "正在保存…" : "保存站点设置"}
@@ -159,17 +160,24 @@ export function PortalAccountEditor({
     [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     [disabled, setDisabled] = useState(false),
+    [mfa, setMFA] = useState(false),
+    [resetNote, setResetNote] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   useEffect(() => {
     let active = true;
     api<{
       initialized: boolean;
-      account?: { email: string; disabled: boolean };
+      account?: {
+        email: string;
+        disabled: boolean;
+        totp_enabled_at: string | null;
+      };
     }>(`/users/${user.id}/account`)
       .then((data) => {
         if (active) {
           setInitialized(data.initialized);
+          setMFA(!!data.account?.totp_enabled_at);
           setEmail(data.account?.email || "");
           setDisabled(data.account?.disabled || false);
           setLoaded(true);
@@ -217,6 +225,43 @@ export function PortalAccountEditor({
               。已有代理用户可在此创建门户账户；修改登录密码不会更换 UUID
               或节点协议密码。
             </p>
+            {mfa && (
+              <section className="billing-stack services-recovery">
+                <h3>此账户已启用双重认证</h3>
+                <p>
+                  用户无法使用认证器和恢复码时，核对身份后可重置。重置会撤销全部登录会话。
+                </p>
+                <Field label="双重认证重置核对说明">
+                  <input
+                    maxLength={500}
+                    value={resetNote}
+                    onChange={(e) => setResetNote(e.target.value)}
+                  />
+                </Field>
+                <button
+                  type="button"
+                  className="button danger"
+                  disabled={busy || !resetNote.trim()}
+                  onClick={async () => {
+                    setBusy(true);
+                    setError("");
+                    try {
+                      await api(`/users/${user.id}/mfa/reset`, "POST", {
+                        note: resetNote,
+                      });
+                      setMFA(false);
+                      setResetNote("");
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : "重置失败");
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  核对后重置双重认证
+                </button>
+              </section>
+            )}
             <Field label="登录邮箱">
               <input
                 required

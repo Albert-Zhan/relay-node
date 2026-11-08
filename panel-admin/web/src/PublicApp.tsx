@@ -1,3 +1,7 @@
+import { AccountSafety } from "./AccountSafety";
+import { HelpCenter } from "./HelpCenter";
+import { SupportTickets } from "./SupportTickets";
+import { PortalStatus } from "./PortalStatus";
 import {
   EmailCode,
   EmailSettings,
@@ -65,6 +69,21 @@ function Mark({ site }: { site: PublicSite }) {
 }
 function Glyph({ kind }: { kind: string }) {
   const paths: Record<string, ReactNode> = {
+    support: (
+      <>
+        <path d="M5 4h14v13H9l-4 4V4ZM8 8h8M8 12h6" />
+      </>
+    ),
+    book: (
+      <>
+        <path d="M12 5C9 3 5 3 3 4v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1ZM12 5v15" />
+      </>
+    ),
+    status: (
+      <>
+        <path d="M3 12h4l3-8 4 16 3-8h4" />
+      </>
+    ),
     cart: (
       <>
         <path d="M3 3h2l2 12h12l2-8H6" />
@@ -160,55 +179,9 @@ function PublicHeader({ site }: { site: PublicSite }) {
   );
 }
 function Guide() {
-  return (
-    <div className="portal-guide">
-      <span className="eyebrow">GET CONNECTED</span>
-      <h1>从账户到连接，四步开始。</h1>
-      <div className="guide-steps">
-        {[
-          [
-            "01",
-            "创建账户",
-            "使用邮箱注册并登录用户中心。站点关闭注册时，可联系管理员创建账户。",
-          ],
-          [
-            "02",
-            "确认服务权限",
-            "登录后选择套餐并支付，首次购买自动开通；已有套餐的续购将排队接续。可查看节点、流量与有效期。",
-          ],
-          [
-            "03",
-            "创建并导入订阅",
-            "在“我的订阅”创建链接，选择客户端支持的格式并导入。链接包含连接凭据，请妥善保管。",
-          ],
-          [
-            "04",
-            "更新与管理",
-            "节点配置变化后，在客户端更新订阅。怀疑链接泄露时，可重置订阅和连接凭据。",
-          ],
-        ].map(([step, title, text]) => (
-          <article className="card" key={step}>
-            <span>{step}</span>
-            <div>
-              <h2>{title}</h2>
-              <p>{text}</p>
-            </div>
-          </article>
-        ))}
-      </div>
-      <section className="card guide-note">
-        <h2>选择适合客户端的格式</h2>
-        <p>
-          支持通用链接、Mihomo、sing-box、Xray JSON
-          等格式。订阅页面会展示兼容节点数与未包含节点的原因；高级协议请使用对应支持的客户端。
-        </p>
-        <p>
-          流量与到期状态以面板已接收的数据为准。服务到期或流量用尽后，仍可登录查看账户信息。
-        </p>
-      </section>
-    </div>
-  );
+  return <HelpCenter />;
 }
+
 function Home({ site }: { site: PublicSite }) {
   return (
     <>
@@ -345,6 +318,8 @@ function Auth({ site, register }: { site: PublicSite; register: boolean }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState(false);
+  const [mfa, setMFA] = useState(false),
+    [factor, setFactor] = useState("");
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -362,7 +337,15 @@ function Auth({ site, register }: { site: PublicSite; register: boolean }) {
         setConfirmation("");
         setCreated(true);
       } else {
-        await userApi<UserSession>("/login", "POST", { email, password });
+        const result = await userApi<UserSession & { mfa_required?: boolean }>(
+          "/login",
+          "POST",
+          { email, password, code: factor },
+        );
+        if (result.mfa_required) {
+          setMFA(true);
+          return;
+        }
         window.location.assign("/user");
       }
     } catch (e) {
@@ -481,6 +464,21 @@ function Auth({ site, register }: { site: PublicSite; register: boolean }) {
                   />
                 </Field>
               )}
+              {!register && mfa && (
+                <Field
+                  label="登录动态验证码或恢复码"
+                  hint="使用当前未用过的认证器验证码，或一条未使用的恢复码。"
+                >
+                  <input
+                    required
+                    autoComplete="one-time-code"
+                    autoFocus
+                    maxLength={40}
+                    value={factor}
+                    onChange={(e) => setFactor(e.target.value)}
+                  />
+                </Field>
+              )}
               {register && caps.data?.registration_verification && (
                 <EmailCode email={email} purpose="register" change={setProof} />
               )}
@@ -503,7 +501,9 @@ function Auth({ site, register }: { site: PublicSite; register: boolean }) {
                   ? "正在处理…"
                   : register
                     ? "创建用户账户"
-                    : "登录用户中心"}{" "}
+                    : mfa
+                      ? "验证并登录"
+                      : "登录用户中心"}{" "}
                 <span aria-hidden="true">↗</span>
               </button>
               <p className="auth-alternate">
@@ -533,7 +533,9 @@ const portalRoutes = [
   ["nodes", "我的节点", "nodes"],
   ["subscription", "我的订阅", "link"],
   ["security", "账户安全", "security"],
-  ["guide", "使用指南", "usage"],
+  ["guide", "帮助中心", "book"],
+  ["tickets", "我的工单", "support"],
+  ["status", "服务状态与用量", "status"],
 ];
 function UserPortal({ site }: { site: PublicSite }) {
   const [data, setData] = useState<PortalProfile | null>(null);
@@ -691,7 +693,18 @@ function UserPortal({ site }: { site: PublicSite }) {
               />
             </section>
           ) : route === "security" ? (
-            <PortalSecurity notify={notify} email={user.email} />
+            <div className="billing-stack">
+              <AccountSafety
+                name={user.name}
+                notify={notify}
+                changed={() => setRevision((v) => v + 1)}
+              />
+              <PortalSecurity notify={notify} email={user.email} />
+            </div>
+          ) : route === "tickets" ? (
+            <SupportTickets notify={notify} />
+          ) : route === "status" ? (
+            <PortalStatus />
           ) : route === "guide" ? (
             <Guide />
           ) : (
@@ -883,6 +896,9 @@ function PortalNodes() {
   const [connection, setConnection] = useState<{
     name: string;
     value: string;
+    node_id: number;
+    hasLink: boolean;
+    qr: boolean;
   } | null>(null);
   useEffect(() => {
     let active = true;
@@ -914,6 +930,9 @@ function PortalNodes() {
       if (!node) throw new Error("节点权限已变化，请刷新页面");
       setConnection({
         name: node.name,
+        node_id: id,
+        hasLink: !!node.share_link,
+        qr: false,
         value: node.share_link || JSON.stringify(node.config, null, 2),
       });
     } catch (e) {
@@ -976,6 +995,27 @@ function PortalNodes() {
               value={connection.value}
             />
           </Field>
+          {connection.hasLink && (
+            <>
+              <button
+                className="button"
+                onClick={() =>
+                  setConnection((c) => (c ? { ...c, qr: !c.qr } : c))
+                }
+              >
+                {connection.qr ? "收起节点二维码" : "显示节点二维码"}
+              </button>
+              {connection.qr && (
+                <img
+                  className="services-qr"
+                  width="240"
+                  height="240"
+                  src={`/api/user/connections/${connection.node_id}/qr`}
+                  alt="本账户节点分享二维码"
+                />
+              )}
+            </>
+          )}
           <button className="button" onClick={() => setConnection(null)}>
             关闭配置
           </button>
@@ -1034,6 +1074,16 @@ function PortalSecurity({
     }
   }
   const actions: Record<string, string> = {
+    "account.profile": "修改个人资料",
+    "account.mfa_enable": "启用双重认证",
+    "account.mfa_disable": "关闭双重认证",
+    "account.mfa_recovery": "重新生成恢复码",
+    "account.session_revoke": "退出登录会话",
+    "account.sessions_others": "退出其他会话",
+    "ticket.create": "提交工单",
+    "ticket.reply": "回复工单",
+    "ticket.close": "关闭工单",
+    "ticket.reopen": "重新打开工单",
     "account.register": "注册账户",
     "account.login": "登录用户中心",
     "account.password": "修改登录密码",

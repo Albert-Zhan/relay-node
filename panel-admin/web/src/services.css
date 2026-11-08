@@ -1,0 +1,256 @@
+.services-security {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+  align-items: start;
+}
+.services-span {
+  grid-column: 1/-1;
+}
+.services-security > *,
+.services-stack > * {
+  min-width: 0;
+}
+.services-recovery {
+  padding: 18px;
+  border: 1px solid #cbd4ff;
+  border-radius: 12px;
+  background: #f6f8ff;
+  display: grid;
+  gap: 14px;
+}
+.services-code-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.services-code-grid code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.services-qr {
+  max-width: 100%;
+  height: auto;
+  background: white;
+  justify-self: start;
+  image-rendering: pixelated;
+}
+.services-message {
+  padding: 18px;
+  border: 1px solid #e3e9f2;
+  border-radius: 12px;
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.services-message.staff {
+  background: #f5f7ff;
+  border-color: #d8e0ff;
+}
+.services-message header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.services-message p,
+.services-article {
+  white-space: pre-wrap;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+.services-message small {
+  color: #7e8ca7;
+}
+.services-article {
+  margin: 0;
+}
+.services-list {
+  display: grid;
+  gap: 14px;
+}
+.services-list-button {
+  padding: 20px;
+  text-align: left;
+  border: 1px solid #e4e9f3;
+  border-radius: 12px;
+  background: white;
+  color: inherit;
+  display: grid;
+  gap: 9px;
+  cursor: pointer;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.services-list-button:hover {
+  border-color: #8293ff;
+  background: #fafbff;
+}
+.services-client-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.services-client-card {
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.services-client-card p {
+  flex: 1;
+  line-height: 1.8;
+}
+.services-list-meta {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.services-filter {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: end;
+}
+.services-filter .field {
+  min-width: 150px;
+  flex: 1;
+  margin-bottom: 0;
+}
+.services-filter input,
+.services-filter select {
+  width: 100%;
+}
+.services-usage {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.services-usage article {
+  min-width: 0;
+  padding: 20px;
+}
+.services-usage strong {
+  display: block;
+  font-size: 26px;
+  margin-top: 12px;
+}
+.services-status-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.services-status-node {
+  padding: 22px;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+.services-status-node small {
+  color: #8590a7;
+}
+.services-maintenance {
+  padding: 20px;
+  border: 1px solid #f2d291;
+  background: #fffbf1;
+  border-radius: 12px;
+  white-space: pre-wrap;
+  line-height: 1.8;
+}
+.services-summary {
+  margin: 0;
+  color: #7d8aa2;
+  font-size: 12px;
+}
+.services-client-access {
+  display: grid;
+  gap: 18px;
+  padding-top: 20px;
+  border-top: 1px solid #e7ecf5;
+}
+.services-error {
+  color: #b44d4d;
+}
+.services-form-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.services-security h2,
+.services-status-node h2,
+.services-client-card h2 {
+  margin: 0;
+}
+.services-recovery p {
+  margin: 0;
+}
+.services-raw-link {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1000px) {
+  .services-client-grid,
+  .services-status-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .services-security {
+    grid-template-columns: 1fr;
+  }
+  .services-span {
+    grid-column: auto;
+  }
+}
+@media (max-width: 700px) {
+  .services-client-grid,
+  .services-status-grid {
+    grid-template-columns: 1fr;
+  }
+  .services-code-grid {
+    grid-template-columns: 1fr;
+  }
+  .services-filter {
+    align-items: stretch;
+  }
+  .services-filter .field {
+    min-width: 120px;
+  }
+  .services-client-card,
+  .services-status-node {
+    padding: 19px;
+  }
+  .services-usage {
+    grid-template-columns: 1fr;
+  }
+  .services-usage strong {
+    white-space: nowrap;
+  }
+  .services-message {
+    padding: 15px;
+  }
+  .services-form-actions .button {
+    white-space: normal;
+  }
+}
+.services-trend {
+  display: block;
+  width: 100%;
+  max-height: 200px;
+  background: #fafbff;
+  border-radius: 10px;
+}
+.billing-dialog .modal-head {
+  gap: 12px;
+}
+.billing-dialog .modal-head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.billing-dialog .modal-head > .button {
+  flex-shrink: 0;
+}
+.portal-subscription .subscription-panel {
+  max-height: none;
+  overflow: visible;
+}

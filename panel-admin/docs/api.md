@@ -280,3 +280,31 @@ GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。rota
 - `GET /api/admin/capabilities`：管理员查看已配置能力。
 
 除公开验证码请求、重置密码和网关回调，所有写接口保留对应角色会话、Origin 和 CSRF 校验。金额使用 CNY 分整数，网关传输十进制字符串。详见 [邮件与支付](payments.md)。
+
+## 工单、账户安全与状态
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET/POST /api/user/tickets` | 自己的工单列表 / 创建，创建字段 `subject/category/body/request_id` |
+| `GET /api/user/tickets/:id` | 工单详情及最新 50 条回复，`before_id` 加载更早回复 |
+| `POST /api/user/tickets/:id/:action` | `reply/close/reopen`，回复使用 `body/request_id`，其他操作提交 `{}` |
+| `GET /api/admin/support/tickets` | 后台工单，支持状态与 `user_id` 筛选 |
+| `GET /api/admin/support/tickets/:id`，`POST /api/admin/support/tickets/:id/:action` | 后台详情及回复 / 状态操作 |
+| `GET /api/public/help[/:id]` | 公开已发布教程，列表支持 `client_key/platform/q` |
+| `GET/POST /api/admin/help`，`PUT /api/admin/help/:id` | 后台教程管理 |
+| `GET /api/public/clients` | 启用的客户端目录 |
+| `GET/POST /api/admin/client-guides`，`PUT /api/admin/client-guides/:id` | 客户端目录与 HTTPS 下载地址 |
+| `GET/POST /api/admin/maintenance`，`PUT /api/admin/maintenance/:id` | 全站或节点维护公告 |
+| `PUT /api/user/profile` | 仅修改 `name` |
+| `GET /api/user/security` | TOTP 启用状态、剩余恢复码数量 |
+| `POST /api/user/security/setup` | 当前 `password` 验证后生成暂存密钥与二维码 |
+| `POST /api/user/security/:action` | `enable/disable/recovery`，字段 `password/code`；恢复码明文仅成功操作时返回 |
+| `GET /api/user/sessions` | 本账户有效登录会话 |
+| `POST /api/user/sessions/revoke` | `id` 为会话编号或 `others` |
+| `POST /api/admin/users/:id/mfa/reset` | 管理员核对重置，必须填写 `note` |
+| `GET /api/user/status` | 本账户节点状态、维护公告、近期在线 IP |
+| `GET /api/user/usage` | `from/to`（UTC YYYY-MM-DD）、可选 `node_id`，单次最多 93 天 |
+| `GET /api/user/subscription/qr` | 订阅 PNG，`format`、`info=0/1` |
+| `GET /api/user/connections/:id/qr` | 本账户有效单节点分享 PNG |
+
+`POST /api/user/login` 在密码正确但缺少已启用的第二因素时返回 `{mfa_required:true}`，不会授予 Cookie；继续提交原邮箱 / 密码和 `code` 完成登录。所有用户资源以服务端身份为准，写接口保留 Origin、角色及 CSRF 校验。详见 [用户支持、安全与接入](user-services.md)。

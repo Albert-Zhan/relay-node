@@ -36,3 +36,5 @@ GitHub 只执行仓库根目录 `.github/workflows/` 下的工作流。因此当
 手动运行发布工作流只验证和构建，不登录 GHCR、不推送镜像。当前项目仍在子目录中，这个工作流不会在 XrayR 仓库自动运行，也不会改变节点后端的镜像发布。
 
 发布镜像后，部署时用 Compose override 将 `panel.image` 改为实际标签并拉取，或继续使用默认的 `panel-admin:local` 从源码构建。不要在不核对镜像存在性的情况下把示例镜像名当成已发布产物。
+
+用户服务扩展：`internal/otp`（TOTP）、`store/account_security.go`（会话与第二因素）、`store/support.go`（工单与内容）、`httpapi/portal_status.go`（用户状态、用量和二维码）。前端分别由 `AccountSafety`、`SupportTickets`、`SupportAdmin`、`HelpCenter`、`PortalStatus` 承接，沿用现有请求和样式基础。

@@ -1,3 +1,4 @@
+import { ClientAccess } from "./HelpCenter";
 import { useEffect, useState } from "react";
 import { api, type User } from "./api";
 import { Field } from "./FormField";
@@ -192,6 +193,17 @@ export function SubscriptionPanel({
                   复制订阅链接
                 </button>
               </>
+            )}
+            {userMode && data.initialized && (
+              <ClientAccess
+                url={url}
+                format={format}
+                enabled={data.enabled}
+                selectFormat={setFormat}
+                formats={data.formats}
+                name={user.name}
+                info={infoNodes}
+              />
             )}
             <p className="notice">
               重置订阅会同时更换链接、UUID
