@@ -55,6 +55,34 @@ def receive(s, count):
     return result
 
 
+def wait_socks_ready(port, target, process):
+    """Wait for Mihomo's tunnel to run, using only a local DIRECT echo route."""
+    deadline = time.monotonic() + 10
+    last_error = None
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError('Mihomo exited before its tunnel became ready')
+        try:
+            with socket.create_connection(('127.0.0.1', port), 0.2) as tunnel:
+                tunnel.settimeout(0.2)
+                tunnel.sendall(b'\x05\x01\x00')
+                if receive(tunnel, 2) != b'\x05\x00':
+                    raise RuntimeError('readiness SOCKS negotiation failed')
+                tunnel.sendall(b'\x05\x01\x00\x01' + socket.inet_aton('127.0.0.1') + struct.pack('!H', target))
+                if receive(tunnel, 4) != b'\x05\x00\x00\x01':
+                    raise RuntimeError('readiness SOCKS connect failed')
+                receive(tunnel, 6)
+                payload = b'local-tunnel-readiness'
+                tunnel.sendall(payload)
+                if receive(tunnel, len(payload)) != payload:
+                    raise RuntimeError('readiness echo mismatch')
+            return
+        except (OSError, RuntimeError) as error:
+            last_error = error
+            time.sleep(0.02)
+    raise RuntimeError('Mihomo tunnel did not become ready') from last_error
+
+
 class Echo(socketserver.BaseRequestHandler):
     def handle(self):
         while True:
@@ -181,6 +209,14 @@ def main():
             with socketserver.ThreadingTCPServer(('127.0.0.1', 0), Echo) as echo, socketserver.ThreadingUDPServer(('127.0.0.1',0),UDPEcho) as udp_echo, contextlib.ExitStack() as held_streams:
                 threading.Thread(target=echo.serve_forever, daemon=True).start()
                 threading.Thread(target=udp_echo.serve_forever,daemon=True).start()
+                readiness_echo = held_streams.enter_context(socketserver.ThreadingTCPServer(('127.0.0.1', 0), Echo))
+                # Keep the DIRECT readiness route distinct from every TCP/UDP
+                # data target so it cannot bypass a subscription transport test.
+                while readiness_echo.server_address[1] == udp_echo.server_address[1]:
+                    readiness_echo.server_close()
+                    readiness_echo = held_streams.enter_context(socketserver.ThreadingTCPServer(('127.0.0.1', 0), Echo))
+                readiness_port = readiness_echo.server_address[1]
+                threading.Thread(target=readiness_echo.serve_forever, daemon=True).start()
                 def exchange(item, i):
                     socks = free_port()
                     client_config = item['config']
@@ -314,7 +350,7 @@ def main():
                         vision=item.get('flow','').startswith('xtls-rprx-vision')
                         if format=='mihomo':
                             item['skip-cert-verify']=True # self-signed local test certificates only
-                            cfg.update({'log-level':'debug','mixed-port':socks,'proxies':[item],'proxy-groups':[{'name':'test-select','type':'select','proxies':[name]}],'rules':['MATCH,test-select']})
+                            cfg.update({'log-level':'debug','mixed-port':socks,'proxies':[item],'proxy-groups':[{'name':'test-select','type':'select','proxies':[name]}],'rules':[f'DST-PORT,{readiness_port},DIRECT','MATCH,test-select']})
                             command=[str(binary.resolve()),'-f',str(work/'native.json'),'-d',str(work)]
                         elif format=='singbox':
                             if item.get('tls',{}).get('enabled'): item['tls']['insecure']=True
@@ -344,6 +380,11 @@ def main():
                                     print('SKIP sing-box live runtime: executor denies netlink sockets; native config checks run separately',flush=True)
                                     break
                                 raise
+                            if format == 'mihomo':
+                                # v1.19.33 opens listeners before OnRunning and
+                                # rejects SOCKS traffic during provider loading:
+                                # github.com/MetaCubeX/mihomo/blob/v1.19.33/hub/executor/executor.go
+                                wait_socks_ready(socks, readiness_port, process)
                             try:
                                 socks_exchange(socks,vision)
                             except Exception as error:
@@ -427,6 +468,7 @@ def main():
                 print('PASS subscription refresh after REALITY and user credential hot reload',flush=True)
                 udp_echo.shutdown()
                 echo.shutdown()
+                readiness_echo.shutdown()
             for _ in range(50):
                 row = api('/users?q=Interop%20test%20user')['items'][0]
                 reported = [api(f'/nodes/{node_id}')['node'] for node_id, _ in nodes]
