@@ -36,14 +36,24 @@ func (s *Server) registerPortalAPI(admin *gin.RouterGroup) {
 	s.Router.GET("/api/public/site", s.publicSite)
 	s.Router.POST("/api/user/register", s.portalRegister)
 	s.Router.POST("/api/user/login", s.portalLogin)
+	s.Router.POST("/api/user/email-code", s.requestPublicEmailCode)
+	s.Router.POST("/api/user/reset-password", s.applyEmailCode)
 	user := s.Router.Group("/api/user", s.authenticatePortal)
 	user.GET("/session", func(c *gin.Context) {
 		account := portalAccount(c)
 		sess := c.MustGet("portal_session").(portalSession)
-		writeJSON(c, 200, gin.H{"role": "user", "name": portalUser(c).Name, "email": account.Email, "csrf_token": sess.CSRF})
+		writeJSON(c, 200, gin.H{"role": "user", "name": portalUser(c).Name, "email": account.Email, "email_verified_at": account.EmailVerifiedAt, "csrf_token": sess.CSRF})
 	})
 	user.POST("/logout", s.portalLogout)
 	user.POST("/password", s.portalPassword)
+	user.POST("/email/code", s.requestEmailCode)
+	user.POST("/email/confirm", s.applyEmailCode)
+	user.GET("/payments/:id/qr", s.paymentQR)
+	user.GET("/orders/:id/payments", func(c *gin.Context) {
+		if id, ok := idFrom(c); ok {
+			s.orderPayments(c, id, portalUser(c).ID)
+		}
+	})
 	user.GET("/profile", s.portalProfile)
 	user.GET("/nodes", s.portalNodes)
 	user.GET("/connections", func(c *gin.Context) { s.connectionsFor(c, portalUser(c)) })
@@ -134,6 +144,8 @@ func (s *Server) portalRegister(c *gin.Context) {
 		Email        string `json:"email"`
 		Password     string `json:"password"`
 		Confirmation string `json:"password_confirmation"`
+		ChallengeID  string `json:"challenge_id"`
+		Code         string `json:"code"`
 	}
 	if !bind(c, &input) {
 		return
@@ -165,7 +177,23 @@ func (s *Server) portalRegister(c *gin.Context) {
 		writeJSON(c, 403, gin.H{"error": "当前暂未开放注册，请联系管理员"})
 		return
 	}
-	account, err := s.Store.RegisterPortal(c.Request.Context(), input.Name, email, input.Password, c.ClientIP())
+	var proofs []store.EmailProof
+	if s.Mail != nil {
+		row, proof, ok := s.emailProof(c, input.ChallengeID, input.Code)
+		if !ok {
+			return
+		}
+		if row.Purpose != "register" || row.Email != email {
+			bad(c, store.ErrEmailCode.Error())
+			return
+		}
+		proofs = append(proofs, proof)
+	}
+	account, err := s.Store.RegisterPortal(c.Request.Context(), input.Name, email, input.Password, c.ClientIP(), proofs...)
+	if errors.Is(err, store.ErrEmailCode) {
+		bad(c, err.Error())
+		return
+	}
 	if errors.Is(err, store.ErrRegistrationClosed) {
 		writeJSON(c, 403, gin.H{"error": "当前暂未开放注册，请联系管理员"})
 		return
@@ -178,7 +206,7 @@ func (s *Server) portalRegister(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	writeJSON(c, 201, gin.H{"role": "user", "email": account.Email, "message": "注册成功，请登录。服务权限由管理员开通。"})
+	writeJSON(c, 201, gin.H{"role": "user", "email": account.Email, "message": "注册成功，请登录后选择套餐，付款后将按订单规则开通服务。"})
 }
 func (s *Server) portalLogin(c *gin.Context) {
 	if !s.checkOrigin(c) || !s.portalLimit(c, "login-ip:"+secret.Hash(c.ClientIP()), 20, 60) {
@@ -239,7 +267,7 @@ func (s *Server) portalLogin(c *gin.Context) {
 		return
 	}
 	s.portalCookie(c, token, 8*3600)
-	writeJSON(c, 200, gin.H{"role": "user", "name": user.Name, "email": account.Email, "csrf_token": sess.CSRF})
+	writeJSON(c, 200, gin.H{"role": "user", "name": user.Name, "email": account.Email, "email_verified_at": account.EmailVerifiedAt, "csrf_token": sess.CSRF})
 }
 func (s *Server) portalCookie(c *gin.Context, token string, age int) {
 	http.SetCookie(c.Writer, &http.Cookie{Name: portalCookieName, Value: token, Path: "/api/user", MaxAge: age, HttpOnly: true, Secure: s.Config.SecureCookie, SameSite: http.SameSiteStrictMode})

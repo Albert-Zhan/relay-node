@@ -442,6 +442,15 @@ func (s *Store) PayOrder(ctx context.Context, userID, orderID uint64, version in
 		return result, commerceError("确认收款必须填写收款凭据或说明")
 	}
 	err := s.commerceTx(ctx, func(tx *gorm.DB) error {
+		var err error
+		result, err = payOrderTx(tx, userID, orderID, version, actor, note, ip, "", now)
+		return err
+	})
+	return result, err
+}
+func payOrderTx(tx *gorm.DB, userID, orderID uint64, version int64, actor uint64, note, ip, external string, now time.Time) (CommerceOrder, error) {
+	var result CommerceOrder
+	err := func() error {
 		user, err := commerceUser(tx, userID, version)
 		if err != nil {
 			return err
@@ -491,19 +500,22 @@ func (s *Store) PayOrder(ctx context.Context, userID, orderID uint64, version in
 			}
 		}
 		method := "wallet"
+		if external != "" {
+			method = external
+		}
 		if actor > 0 {
 			method = "manual"
 		} else if order.Amount == 0 {
 			method = "free"
 		}
 		if order.Kind == "topup" {
-			if actor == 0 {
+			if actor == 0 && external == "" {
 				return commerceError("充值订单需管理员核实收款")
 			}
 			if err = walletChange(tx, userID, order.Amount, fmt.Sprintf("topup:%d", order.ID), "充值订单 "+order.Number, actor); err != nil {
 				return err
 			}
-		} else if actor == 0 && order.Amount > 0 {
+		} else if actor == 0 && external == "" && order.Amount > 0 {
 			if err = walletChange(tx, userID, -order.Amount, fmt.Sprintf("order:%d", order.ID), "购买 "+order.ProductName, 0); err != nil {
 				return err
 			}
@@ -571,9 +583,10 @@ func (s *Store) PayOrder(ctx context.Context, userID, orderID uint64, version in
 		}
 		result = order
 		return err
-	})
+	}()
 	return result, err
 }
+
 func activatePlan(tx *gorm.DB, user *User, order *CommerceOrder, snapshot OrderSnapshot, start time.Time) error {
 	p := snapshot.Product
 	var previous UserService

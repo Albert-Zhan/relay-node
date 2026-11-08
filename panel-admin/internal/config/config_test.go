@@ -153,3 +153,25 @@ func TestConfigurationValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestMerchantAndMailConfiguration(t *testing.T) {
+	cleanEnvironment(t)
+	requiredEnv(t)
+	t.Setenv("PANEL_SMTP_ADDRESS", "smtp.example.com:587")
+	t.Setenv("PANEL_SMTP_FROM", "Panel <panel@example.com>")
+	t.Setenv("PANEL_CRYPTOMUS_MERCHANT", "test-merchant")
+	t.Setenv("PANEL_CRYPTOMUS_KEY", "test-payment-key")
+	c, err := Load(Options{File: writeConfig(t, "optional.env", "")})
+	if err != nil || c.Mail.TLS != "starttls" || c.Cryptomus.Key != "test-payment-key" {
+		t.Fatal(c.Mail.TLS, err)
+	}
+	t.Setenv("PANEL_SMTP_TLS", "plain")
+	if _, err = Load(Options{File: writeConfig(t, "optional.env", "")}); err == nil {
+		t.Fatal("plaintext SMTP accepted")
+	}
+	t.Setenv("PANEL_SMTP_TLS", "tls")
+	t.Setenv("PANEL_CRYPTOMUS_KEY", "")
+	if _, err = Load(Options{File: writeConfig(t, "optional.env", "")}); err == nil {
+		t.Fatal("partial merchant configuration accepted")
+	}
+}

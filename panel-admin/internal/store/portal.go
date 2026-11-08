@@ -28,13 +28,14 @@ type PortalSiteSettings struct {
 	UpdatedAt           time.Time `json:"updated_at"`
 }
 type PortalAccount struct {
-	UserID         uint64    `gorm:"primaryKey" json:"user_id"`
-	Email          string    `json:"email"`
-	PasswordHash   string    `json:"-"`
-	SessionVersion int64     `json:"-"`
-	Disabled       bool      `json:"disabled"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	UserID          uint64     `gorm:"primaryKey" json:"user_id"`
+	Email           string     `json:"email"`
+	EmailVerifiedAt *time.Time `json:"email_verified_at"`
+	PasswordHash    string     `json:"-"`
+	SessionVersion  int64      `json:"-"`
+	Disabled        bool       `json:"disabled"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 type PortalAudit struct {
 	ID        uint64    `json:"id"`
@@ -88,8 +89,8 @@ func (s *Store) SavePortalSite(ctx context.Context, site PortalSiteSettings, act
 }
 
 // Registration creates an unassigned, inactive proxy user. Logging in does not
-// grant network access; only administrators can enable users and assign nodes.
-func (s *Store) RegisterPortal(ctx context.Context, name, email, password, ip string) (PortalAccount, error) {
+// grant network access; a paid plan or an administrative grant enables service.
+func (s *Store) RegisterPortal(ctx context.Context, name, email, password, ip string, proofs ...EmailProof) (PortalAccount, error) {
 	var account PortalAccount
 	hash, err := PortalPasswordHash(password)
 	if err != nil {
@@ -112,6 +113,13 @@ func (s *Store) RegisterPortal(ctx context.Context, name, email, password, ip st
 			return err
 		}
 		account = PortalAccount{UserID: user.ID, Email: email, PasswordHash: hash, SessionVersion: 1}
+		if len(proofs) > 0 {
+			if err := consumeEmail(tx, proofs[0], "register", email, 0, 0); err != nil {
+				return err
+			}
+			now := time.Now().UTC()
+			account.EmailVerifiedAt = &now
+		}
 		if err := tx.Create(&account).Error; err != nil {
 			return err
 		}
@@ -150,6 +158,9 @@ func (s *Store) SavePortalAccount(ctx context.Context, id uint64, email, passwor
 			return err
 		} else {
 			values := map[string]any{"email": email, "disabled": disabled, "session_version": gorm.Expr("session_version + 1"), "updated_at": time.Now().UTC()}
+			if account.Email != email {
+				values["email_verified_at"] = nil
+			}
 			if hash != "" {
 				values["password_hash"] = hash
 			}

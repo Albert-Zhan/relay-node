@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/mail"
 	"net/netip"
 	"net/url"
 	"os"
@@ -26,7 +27,15 @@ type Config struct {
 	MasterKey                                                  []byte
 	TrustedProxies                                             []string
 	SecureCookie                                               bool
+	Mail                                                       Mail
+	Alipay                                                     Alipay
+	Cryptomus                                                  Cryptomus
 }
+
+// Secrets are startup settings and are never returned by the HTTP API.
+type Mail struct{ Address, Username, Password, From, TLS string }
+type Alipay struct{ AppID, PrivateKey, PublicKey, SellerID string }
+type Cryptomus struct{ Merchant, Key string }
 
 // Options selects a single file. An empty File loads an optional .env from the
 // working directory. Explicit files must exist. No process environment is mutated.
@@ -36,23 +45,34 @@ type Options struct {
 }
 
 type values struct {
-	Listen         string   `mapstructure:"listen"`
-	PublicURL      string   `mapstructure:"public_url"`
-	MySQLDSN       string   `mapstructure:"mysql_dsn"`
-	RedisURL       string   `mapstructure:"redis_url"`
-	RedisPrefix    string   `mapstructure:"redis_prefix"`
-	WebDir         string   `mapstructure:"web_dir"`
-	AdminName      string   `mapstructure:"admin_name"`
-	AdminPassword  string   `mapstructure:"admin_password"`
-	MasterKey      string   `mapstructure:"master_key"`
-	TrustedProxies []string `mapstructure:"trusted_proxies"`
+	SMTPAddress       string   `mapstructure:"smtp_address"`
+	SMTPUsername      string   `mapstructure:"smtp_username"`
+	SMTPPassword      string   `mapstructure:"smtp_password"`
+	SMTPFrom          string   `mapstructure:"smtp_from"`
+	SMTPTLS           string   `mapstructure:"smtp_tls"`
+	AlipayAppID       string   `mapstructure:"alipay_app_id"`
+	AlipayPrivateKey  string   `mapstructure:"alipay_private_key"`
+	AlipayPublicKey   string   `mapstructure:"alipay_public_key"`
+	AlipaySellerID    string   `mapstructure:"alipay_seller_id"`
+	CryptomusMerchant string   `mapstructure:"cryptomus_merchant"`
+	CryptomusKey      string   `mapstructure:"cryptomus_key"`
+	Listen            string   `mapstructure:"listen"`
+	PublicURL         string   `mapstructure:"public_url"`
+	MySQLDSN          string   `mapstructure:"mysql_dsn"`
+	RedisURL          string   `mapstructure:"redis_url"`
+	RedisPrefix       string   `mapstructure:"redis_prefix"`
+	WebDir            string   `mapstructure:"web_dir"`
+	AdminName         string   `mapstructure:"admin_name"`
+	AdminPassword     string   `mapstructure:"admin_password"`
+	MasterKey         string   `mapstructure:"master_key"`
+	TrustedProxies    []string `mapstructure:"trusted_proxies"`
 }
 
 var defaults = map[string]string{
 	"listen": "127.0.0.1:8080", "public_url": "http://127.0.0.1:8080",
 	"redis_prefix": "panel-admin", "web_dir": "web/dist", "admin_name": "admin",
 }
-var keys = []string{"listen", "public_url", "mysql_dsn", "redis_url", "redis_prefix", "web_dir", "admin_name", "admin_password", "master_key", "trusted_proxies"}
+var keys = []string{"listen", "public_url", "mysql_dsn", "redis_url", "redis_prefix", "web_dir", "admin_name", "admin_password", "master_key", "trusted_proxies", "smtp_address", "smtp_username", "smtp_password", "smtp_from", "smtp_tls", "alipay_app_id", "alipay_private_key", "alipay_public_key", "alipay_seller_id", "cryptomus_merchant", "cryptomus_key"}
 
 func Load(opts Options) (Config, error) {
 	var empty Config
@@ -128,6 +148,9 @@ func Load(opts Options) (Config, error) {
 		raw.AdminName = defaults["admin_name"]
 	}
 	c := Config{Listen: raw.Listen, PublicURL: strings.TrimRight(raw.PublicURL, "/"), MySQLDSN: raw.MySQLDSN, RedisURL: raw.RedisURL, RedisPrefix: raw.RedisPrefix, WebDir: raw.WebDir, AdminName: raw.AdminName, AdminPassword: raw.AdminPassword, TrustedProxies: raw.TrustedProxies}
+	c.Mail = Mail{raw.SMTPAddress, raw.SMTPUsername, raw.SMTPPassword, raw.SMTPFrom, raw.SMTPTLS}
+	c.Alipay = Alipay{raw.AlipayAppID, raw.AlipayPrivateKey, raw.AlipayPublicKey, raw.AlipaySellerID}
+	c.Cryptomus = Cryptomus{raw.CryptomusMerchant, raw.CryptomusKey}
 	c.MasterKey, err = hex.DecodeString(raw.MasterKey)
 	if err != nil || len(c.MasterKey) != 32 {
 		return empty, errors.New("PANEL_MASTER_KEY / master_key must contain 64 hexadecimal characters; generate it with init-env")
@@ -168,6 +191,32 @@ func (c *Config) Validate() error {
 	}
 	if c.AdminPassword != "" && (len(c.AdminPassword) < 12 || len(c.AdminPassword) > 72) {
 		return errors.New("initial administrator password must contain 12–72 bytes when provided")
+	}
+	if c.Mail.Address != "" {
+		if _, _, err := net.SplitHostPort(c.Mail.Address); err != nil {
+			return errors.New("smtp_address must be host:port")
+		}
+		_, fromErr := mail.ParseAddress(c.Mail.From)
+		if fromErr != nil || strings.ContainsAny(c.Mail.From+c.Mail.Username, "\r\n") {
+			return errors.New("smtp_from is required and mail headers must be single-line")
+		}
+		if c.Mail.Username == "" && c.Mail.Password != "" {
+			return errors.New("smtp_username is required when a password is set")
+		}
+		if c.Mail.TLS == "" {
+			c.Mail.TLS = "starttls"
+		}
+		if c.Mail.TLS != "starttls" && c.Mail.TLS != "tls" {
+			return errors.New("smtp_tls must be starttls or tls")
+		}
+	} else if c.Mail.From+c.Mail.Username+c.Mail.Password+c.Mail.TLS != "" {
+		return errors.New("smtp_address is required")
+	}
+	if (c.Alipay.AppID+c.Alipay.PrivateKey+c.Alipay.PublicKey+c.Alipay.SellerID != "") && (c.Alipay.AppID == "" || c.Alipay.PrivateKey == "" || c.Alipay.PublicKey == "" || c.Alipay.SellerID == "") {
+		return errors.New("all four alipay settings are required")
+	}
+	if (c.Cryptomus.Merchant == "") != (c.Cryptomus.Key == "") {
+		return errors.New("cryptomus merchant and payment key are both required")
 	}
 	proxies := make([]string, 0, len(c.TrustedProxies))
 	for _, value := range c.TrustedProxies {

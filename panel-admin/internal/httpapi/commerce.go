@@ -225,6 +225,9 @@ func (s *Server) commerceOrderAction(c *gin.Context, admin bool) {
 		}
 	}
 	action := c.Param("action")
+	if !admin && s.paymentAction(c, id) {
+		return
+	}
 	if action == "pay" && admin {
 		var input struct {
 			Note string `json:"note"`

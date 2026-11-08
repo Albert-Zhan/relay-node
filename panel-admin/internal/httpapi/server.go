@@ -15,7 +15,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Albert-Zhan/xrayR/panel-admin/internal/checkout"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/config"
+	"github.com/Albert-Zhan/xrayR/panel-admin/internal/mailer"
+	"github.com/Albert-Zhan/xrayR/panel-admin/internal/payments"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/secret"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/store"
 	"github.com/gin-gonic/gin"
@@ -26,10 +29,12 @@ import (
 )
 
 type Server struct {
-	Config config.Config
-	Store  *store.Store
-	Redis  *redis.Client
-	Router *gin.Engine
+	Mail     mailer.Sender
+	Payments *checkout.Manager
+	Config   config.Config
+	Store    *store.Store
+	Redis    *redis.Client
+	Router   *gin.Engine
 }
 type session struct {
 	AdminID uint64 `json:"admin_id"`
@@ -46,6 +51,14 @@ func New(cfg config.Config, s *store.Store, r *redis.Client) (*Server, error) {
 		return nil, errors.New("invalid trusted proxy configuration")
 	}
 	app := &Server{Config: cfg, Store: s, Redis: r, Router: router}
+	gateways, err := payments.New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	app.Payments = &checkout.Manager{Store: s, Gateways: gateways}
+	if cfg.Mail.Address != "" {
+		app.Mail = mailer.SMTP{Config: cfg.Mail}
+	}
 	router.Use(func(c *gin.Context) {
 		defer func() {
 			if recover() != nil {
@@ -131,6 +144,11 @@ func New(cfg config.Config, s *store.Store, r *redis.Client) (*Server, error) {
 	managed.POST("/status", app.managedRuntime)
 	app.registerNodeAPI()
 	app.registerPortalAPI(admin)
+	router.GET("/api/public/capabilities", app.paymentCapabilities)
+	admin.GET("/payments", app.adminPayments)
+	admin.POST("/payments/:id/query", app.adminQueryPayment)
+	admin.GET("/capabilities", app.paymentCapabilities)
+	router.POST("/api/payment/:provider/notify", app.paymentNotify)
 	router.NoRoute(app.static)
 	return app, nil
 }
