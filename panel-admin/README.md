@@ -1,14 +1,16 @@
 # Panel Admin
 
-面向 XrayR 节点的管理后台，集中管理节点协议、用户、配额、限速和来源 IP 限制，并查看流量与操作记录。
+面向 XrayR 节点的管理面板，提供官网、用户门户和管理员后台，集中管理节点协议、用户、配额、限速和来源 IP 限制，并查看流量与操作记录。
 
 后端使用 Go / Gin / GORM / go-redis v9，Cobra 管理启动命令、Viper 解析启动配置；前端使用 React / TypeScript / Vite。MySQL 保存配置与计量，Redis 保存会话、登录限流和近期在线 IP。应用提供 SSPanel WebAPI 兼容接口，使用独立数据库。
 
-[客户端订阅](docs/subscriptions.md) · [可靠计量与状态](docs/reliability.md) · [访问审计](docs/detection.md) · [部署与备份](docs/deployment.md) · [接口规范](docs/api.md) · [开发与测试](CONTRIBUTING.md) · [独立仓库配置](docs/repository.md)
+[官网与用户门户](docs/portal.md) · [客户端订阅](docs/subscriptions.md) · [可靠计量与状态](docs/reliability.md) · [访问审计](docs/detection.md) · [部署与备份](docs/deployment.md) · [接口规范](docs/api.md) · [开发与测试](CONTRIBUTING.md) · [独立仓库配置](docs/repository.md)
 
 ## 当前功能
 
-- 管理员登录、修改密码、退出登录；修改密码使所有旧会话失效。
+- 官网介绍与公告、注册开关；用户注册 / 登录、个人流量与节点、订阅管理和账户安全。
+- 管理员与用户独立认证、会话与接口权限；管理员可为现有代理用户建立门户账户、重置登录密码。
+- 管理员登录、修改密码、退出登录；修改密码使所有旧管理会话失效。
 - 节点增删改、启停、限速、流量配额与倍率、独立接入密钥及来源 IP / CIDR 白名单。
 - 用户增删改、节点分配、配额、有效期、限速、来源 IP 数上限、凭据轮换。
 - 复制三字段 XrayR 接入配置；导出有效节点的 Xray 出站配置与分享链接。
@@ -32,7 +34,7 @@ REALITY 支持 TCP/RAW、gRPC、XHTTP。未启用 VLESS Encryption 时，Vision 
 
 传统 SS 多端口、TUIC、mKCP 尚未接入；旧 `h2/http` 不接受保存。
 
-当前提供管理后台及令牌授权的客户端订阅，不含用户门户、注册、支付、套餐、远程执行节点命令或完整 SSPanel 数据导入。不同客户端按协议能力筛选节点，后台展示兼容范围。
+当前提供官网、用户门户、管理后台及令牌授权的客户端订阅，不含支付、套餐、邮件验证 / 找回、远程执行节点命令或完整 SSPanel 数据导入。不同客户端按协议能力筛选节点，后台展示兼容范围。
 
 ## Docker 部署
 
@@ -58,7 +60,9 @@ docker compose logs --tail=100 panel
 
 默认只在宿主机 `127.0.0.1:8080` 发布面板，MySQL / Redis 不发布端口。本机试用保持 `PANEL_PUBLIC_URL=http://127.0.0.1:8080`，浏览器使用这个地址。远程部署请按[部署说明](docs/deployment.md)配置 HTTPS 反向代理。
 
-登录后依次创建节点 → 创建用户并分配节点 → 复制节点接入配置 → 启动 XrayR。然后在用户列表打开“订阅管理”创建并复制客户端订阅；也可单独复制节点分享链接。不要对已使用的数据卷执行 `docker compose down -v`。
+访问 `/admin` 登录管理后台。根路径 `/` 为官网，用户从 `/login` 登录。注册默认关闭，可在“设置 → 官网与用户门户”开启；新注册用户需要管理员分配节点、配额并启用服务。完整流程见[官网与用户门户](docs/portal.md)。
+
+管理员登录后依次创建节点 → 创建用户并分配节点 → 复制节点接入配置 → 启动 XrayR。然后在用户列表打开“订阅管理”创建并复制客户端订阅；也可单独复制节点分享链接。不要对已使用的数据卷执行 `docker compose down -v`。
 
 ## 启动命令与配置
 

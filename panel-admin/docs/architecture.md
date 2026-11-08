@@ -11,9 +11,9 @@
 | `internal/secret` | 密钥生成与 AES-GCM 带用途认证的加密 |
 | `internal/protocol` | 协议验证、SSPanel runtime 映射、客户端出站、分享链接与配置集生成 |
 | `internal/store` | GORM 持久层、事务、计费、SQL 迁移 |
-| `internal/httpapi` | Gin 管理 API、会话 / CSRF、兼容节点接口 |
-| `web/src` | React 管理后台，真实 API 数据 |
-| `web/tests` | Playwright 管理流程测试 |
+| `internal/httpapi` | Gin 管理 / 用户 / 公开 API、独立会话 / CSRF、兼容节点接口 |
+| `web/src` | React 官网、用户门户与管理后台，按入口延迟加载 |
+| `web/tests` | Playwright 管理与门户流程测试 |
 
 MySQL 是业务状态来源。Redis 不参与流量入账，宕机会影响登录、健康检查与在线展示，但不会让已提交的流量丢失。敏感字段在 MySQL 中加密，哈希用于查询节点密钥和订阅令牌；主密钥与数据库分开保管。主密钥指纹用于阻止误配置，当前没有在线主密钥轮换工具。
 
@@ -47,6 +47,13 @@ SSPanel 兼容层提供 VLESS / REALITY 扩展，协议层进行组合验证与�
 
 `internal/store/access.go` 集中定义用户和节点的有效性规则及 SQL 筛选。节点用户下发、管理员客户端导出与订阅共用它；后台的 `access_state` 由同一规则计算，管理员开关继续单独保存。
 
-订阅管理沿用管理员会话 / CSRF，客户端通过独立令牌获取配置。MySQL 保存持久授权、令牌哈希和可重新展示的加密原值，修改与操作审计同事务，订阅重置在同一用户行锁中一并轮换 UUID 和协议密码。Redis 仅负责限流与有上限、带过期的请求记录；不缓存连接凭据。`internal/protocol` 提供客户端格式生成，Gin 层负责授权、响应元数据和格式错误，XrayR 不承担订阅生成。详见[使用与边界](subscriptions.md)。
+管理员和用户分别通过各自会话 / CSRF 管理授权范围内的订阅，客户端通过独立令牌获取配置。MySQL 保存持久授权、令牌哈希和可重新展示的加密原值，修改与操作审计同事务，订阅重置在同一用户行锁中一并轮换 UUID 和协议密码。Redis 仅负责限流与有上限、带过期的请求记录；不缓存连接凭据。`internal/protocol` 提供客户端格式生成，Gin 层负责授权、响应元数据和格式错误，XrayR 不承担订阅生成。详见[使用与边界](subscriptions.md)。
 
 客户端格式目录与兼容性筛选位于 `internal/protocol/formats.go`，Mihomo、Clash、sing-box 和 V2Fly 的原生字段生成位于 `client_formats.go`。同一节点保留公开连接参数并按目标格式生成；不支持的组合有明确筛选原因。流量信息使用已入账的用户计数，信息条目复用有效节点，不参与自动选择组。格式扩展不向 XrayR 下发任意客户端配置，也不引入额外数据库或后台更新任务。
+
+
+## 门户身份
+
+`portal_accounts` 以 user_id 一对一绑定代理用户，独立保存规范化邮箱、bcrypt 登录密码、网页登录开关和会话版本；管理员身份继续保存在 `admins`。代理服务开关、配额与节点分配只由管理员管理。`portal_site_settings` 保存公开站点配置，注册默认关闭。注册在事务中读取注册开关并创建待开通用户、账户与活动；重复邮箱回滚整笔创建。
+
+用户 Redis 会话使用 `user-session:` 命名空间和 `panel_user_session` Cookie，管理员保持原命名空间与 Cookie；门户授权每次核对数据库会话版本、账户开关和用户未删除状态。写操作在事务内重验版本并按用户行 → 门户账户行的统一顺序加锁，密码重置与订阅轮换不会通过旧会话越权提交。用户活动保存于 `portal_audits`，不把用户 ID 当成管理员 ID。详细边界和开通流程见[官网与门户](portal.md)。

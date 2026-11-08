@@ -6,7 +6,7 @@ JSON 编解码使用 Go JSON v2。请求字段名区分大小写，重复字段�
 
 ## 管理 API
 
-前缀 `/api/admin`。`POST /login` 输入 `{ "name": "admin", "password": "..." }`，成功返回 `{ "name": "admin", "csrf_token": "..." }`，并设置 HttpOnly、SameSite=Strict 会话 Cookie；HTTPS 使用 Secure。登录每来源 IP 每分钟最多 10 次。
+前缀 `/api/admin`。`POST /login` 输入 `{ "name": "admin", "password": "..." }`，成功返回 `{ "role": "admin", "name": "admin", "csrf_token": "..." }`，并设置 HttpOnly、SameSite=Strict 会话 Cookie；HTTPS 使用 Secure。登录每来源 IP 每分钟最多 10 次。
 
 除登录外均需 Cookie。写请求还需 `X-CSRF-Token`；如果存在 Origin，必须等于 `PANEL_PUBLIC_URL`。会话绝对有效期 8 小时，前端仅在内存持有 CSRF，不把凭据放入 localStorage。
 
@@ -200,3 +200,33 @@ GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。rota
 `extensions.xrayr.users_status_version=1` 协商用户权限回执。状态正文增加 `users_status_version`、`applied_users_revision`（64 位十六进制用户 ETag，去除双引号）和 `users_error`（空、`users_fetch_failed` 或 `users_apply_failed`）。未声明能力的旧面板不会收到这些字段。节点成功更新用户认证、限流和撤权栅栏后才更新已应用摘要；返回 304 会保留已应用状态。
 
 节点的 `listening` 仅表示新鲜状态中的监听已启动；`online` 还要求节点业务准入可用。概览 `listening_nodes` / `online_nodes` 分别采用这两个定义，后者检查节点启用与流量配额；`enabled_users` 采用与准入相同的到期、配额和启用规则。
+
+
+## 官网与门户 API
+
+| 方法与路径 | 权限 / 用途 |
+| --- | --- |
+| `GET /api/public/site` | 公开站点介绍、公告和注册开关 |
+| `POST /api/user/register` | `{name,email,password,password_confirmation}`；201 注册待开通用户 |
+| `POST /api/user/login` | `{email,password}`；返回 `{role:"user",name,email,csrf_token}` 并设置门户 Cookie |
+| `GET /api/user/session` | 当前门户身份与 CSRF |
+| `GET /api/user/profile` | 自己的用户状态、配额、已用流量、限制、有效期、有效节点数与七天原始用量 |
+| `GET /api/user/nodes` | 自己的有效节点摘要，省略服务端密钥 |
+| `GET /api/user/connections` | 自己的有效节点客户端出站 / 分享链接 |
+| `GET /api/user/activity` | 自己最近 20 条门户操作 |
+| `GET /api/user/subscription` | 自己的订阅与格式兼容范围 |
+| `POST /api/user/subscription` | 幂等创建个人订阅 |
+| `POST /api/user/subscription/rotate` | 原子轮换个人订阅令牌与连接凭据 |
+| `POST /api/user/subscription/status` | `{enabled}`，切换个人订阅 |
+| `POST /api/user/password` | `{current,password,password_confirmation}`；撤销全部门户会话 |
+| `POST /api/user/logout` | 撤销当前门户会话 |
+| `GET /api/admin/site`、`PUT /api/admin/site` | 管理员读取 / 保存站点公开配置 |
+| `GET /api/admin/users/:id/account` | 门户绑定状态；不存在时 `initialized:false` |
+| `PUT /api/admin/users/:id/account` | `{email,password,disabled}`；首次密码必填，之后留空保留；保存撤销全部门户会话 |
+| `GET /api/admin/users/:id/activity` | 管理员查看该用户的门户活动 |
+
+站点 PUT 正文为 `{name,tagline,description,announcement,support_url,registration_enabled}`，支持链接仅允许 HTTPS。用户列表可按名称或登录邮箱搜索，增加 `portal_email/portal_disabled`；不会返回密码哈希或会话版本。
+
+除注册、登录与公开站点接口外，`/api/user` 要求独立的 `panel_user_session` Cookie。写接口要求门户 `X-CSRF-Token`，Origin 校验沿用 `PANEL_PUBLIC_URL`。不能使用管理员 Cookie 或节点密钥认证。注册 / 登录拒绝未知字段，不接受 role、node_ids、quota 或任意目标用户 ID。门户所有数据范围取自服务器会话。网页账户和网络服务权限的区别见[门户说明](portal.md)。
+
+注册每 IP 每小时 6 次；登录每 IP 每分钟 20 次、每规范化邮箱每分钟 10 次；修改密码每用户每分钟 5 次；订阅写操作每用户每分钟 10 次。超限返回 429 与 Retry-After，Redis 故障返回 503，注册关闭返回 403，邮箱冲突返回 409。新注册不会创建管理员，也不会自动授予网络访问权。

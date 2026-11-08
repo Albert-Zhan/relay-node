@@ -23,7 +23,7 @@ Configuration sync, reporting and audit persistence run independently. Panel Adm
 
 REALITY supports TCP/RAW, gRPC and XHTTP. Standard Vision requires TCP/RAW with TLS or REALITY. With VLESS Encryption enabled, Vision also works over the other supported transports. VLESS client exports support XUDP and the Vision UDP443 variant.
 
-VLESS/REALITY, XHTTP modes and VLESS Encryption use this project's custom panel extensions. Panel, backend and client settings must match; see [SSPanel integration](docs/sspanel.md). Panel Admin includes the corresponding forms, client exports and [token-authorized subscriptions (Chinese)](panel-admin/docs/subscriptions.md).
+VLESS/REALITY, XHTTP modes and VLESS Encryption use this project's custom panel extensions. Panel, backend and client settings must match; see [SSPanel integration](docs/sspanel.md). Panel Admin includes the corresponding forms, client exports and [token-authorized subscriptions (Chinese)](panel-admin/docs/subscriptions.md), plus a [public website and user portal (Chinese)](panel-admin/docs/portal.md) with registration, separate user login and personal subscription management.
 
 Traditional multi-port Shadowsocks and TUIC are not supported. Removed `h2/http` transports and `security: xtls` produce configuration guidance at startup.
 
