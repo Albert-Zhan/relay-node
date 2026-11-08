@@ -2082,6 +2082,10 @@ function OnlinePage({ revision, nodes }: { revision: number; nodes: Node[] }) {
   );
 }
 const actionLabels: Record<string, string> = {
+  "commerce.gift_generate": "批量生成充值码",
+  "commerce.gift_disable": "停用充值码",
+  "commerce.gift_disable_batch": "停用整批充值码",
+  "commerce.gift_redeem": "兑换充值码至余额",
   "payment.retry_delivery": "核对原收款并重试交付",
   "admin.mfa_enable": "启用管理员双重认证",
   "admin.mfa_disable": "关闭管理员双重认证",

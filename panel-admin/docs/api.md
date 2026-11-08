@@ -330,3 +330,23 @@ GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。rota
 - 注册及公开注册发码请求可携带 `captcha_token`；启用策略时服务端强制检查。邮件验证码证明记录注册策略版本，完成注册时原子消费，不重复使用 Turnstile token。
 
 使用步骤、资金和报告口径见 [运营与安全](operations.md)。
+
+## 充值码与礼品余额
+
+| 接口 | 作用 |
+| --- | --- |
+| `GET /api/admin/gift-card-batches` | 批次分页，可用 `q` 查询说明或请求编号 |
+| `POST /api/admin/gift-card-batches` | 批量生成充值码，完整码仅此响应提供 |
+| `POST /api/admin/gift-card-batches/:id/disable` | 停用整批尚未兑换的码 |
+| `GET /api/admin/gift-cards` | 卡密分页，支持 `batch_id`、`user_id`、`status` |
+| `POST /api/admin/gift-cards/:id/disable` | 停用单张未兑换码 |
+| `POST /api/user/gift-cards/redeem` | 兑换完整码到当前账户余额 |
+| `GET /api/user/gift-cards` | 当前用户的兑换历史，分页参数同其他列表 |
+
+生成请求包含 `request_id`（8–64 位字母、数字、下划线或横线）、`amount`（分，正整数）、`count`（1–1000）、可选 `expires_at`（RFC3339 / null）和 `note`（最多 500 字节）。单批总面额不能超过 `MaxMoney`。成功返回 201：`{batch,codes,replay:false}`。相同请求重试返回同批元数据及 `codes:[],replay:true`；同编号不同参数拒绝。完整码不持久化，响应丢失后的处理见 [充值码说明](gift-cards.md)。
+
+停用请求包含 `confirm:true` 及必填说明 `note`。重复停用幂等；不能通过停用已兑换码扣回余额。列表只返回掩码 `code_hint`，不返回完整码或摘要；状态为 `active`、`redeemed`、`expired`、`disabled`，过期状态在读取时计算。
+
+兑换请求为 `{code:"RC-…"}`，不接受客户端提供金额或用户 ID。返回 `{id,code_hint,amount,redeemed_at,balance,already_redeemed}`，`balance` 为该事务内可用余额。同一用户重试自己的成功码返回 `already_redeemed:true`，不重复入账；其他不可用情况统一返回 409。受用户会话、CSRF、账户 / IP 限流约束，触限返回 429。
+
+财务响应 `totals` / `days` 新增 `gift_redemptions`（分），CSV 末尾追加充值码兑换列，定期报告同步列出；该项不计入现金收款或商品销售。

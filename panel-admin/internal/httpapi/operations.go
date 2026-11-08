@@ -82,14 +82,14 @@ func (s *Server) financeCSV(c *gin.Context) {
 	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="finance-%s-%s.csv"`, r.From, r.To))
 	c.Writer.Write([]byte{0xef, 0xbb, 0xbf})
 	writer := csv.NewWriter(c.Writer)
-	writer.Write([]string{"UTC日期", "网关确认收款(元)", "人工确认收款(元)", "商品支付总额(元)", "商品订单数", "其中余额支付(元)", "充值订单(元)", "退款至余额(元)"})
+	writer.Write([]string{"UTC日期", "网关确认收款(元)", "人工确认收款(元)", "商品支付总额(元)", "商品订单数", "其中余额支付(元)", "充值订单(元)", "退款至余额(元)", "充值码兑换(元)"})
 	for _, d := range r.Days {
 		v := []string{d.Day}
 		for _, n := range []int64{d.ExternalReceipts, d.ManualReceipts, d.ProductPayments} {
 			v = append(v, fmt.Sprintf("%d.%02d", n/100, n%100))
 		}
 		v = append(v, strconv.FormatInt(d.ProductOrders, 10))
-		for _, n := range []int64{d.WalletPayments, d.Topups, d.WalletRefunds} {
+		for _, n := range []int64{d.WalletPayments, d.Topups, d.WalletRefunds, d.GiftRedemptions} {
 			v = append(v, fmt.Sprintf("%d.%02d", n/100, n%100))
 		}
 		writer.Write(v)

@@ -12,6 +12,7 @@ type Day = {
   wallet_payments: number;
   wallet_refunds: number;
   topups: number;
+  gift_redemptions: number;
 };
 type Report = {
   today: { gateway: number; manual: number };
@@ -153,6 +154,10 @@ export function Finance() {
                 <dd>{money(report.totals.topups)}</dd>
               </div>
               <div>
+                <dt>充值码兑换入账</dt>
+                <dd>{money(report.totals.gift_redemptions)}</dd>
+              </div>
+              <div>
                 <dt>套餐退款至余额</dt>
                 <dd>{money(report.totals.wallet_refunds)}</dd>
               </div>
@@ -169,7 +174,7 @@ export function Finance() {
               </div>
             </dl>
             <p className="notice">
-              收款与商品消费是不同口径，请勿相加。充值不是再次购买；退到余额不等于网关退款。网关收款未扣手续费及网关侧退款；当前余额为查询时快照。
+              收款与商品消费是不同口径，请勿相加。充值码兑换不表示新增现金收款；退到余额不等于网关退款。网关收款未扣手续费及网关侧退款；当前余额为查询时快照。
             </p>
             <div className="messaging-log">
               <table>
@@ -183,6 +188,7 @@ export function Finance() {
                     <th>余额支付</th>
                     <th>充值</th>
                     <th>退到余额</th>
+                    <th>充值码兑换</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -196,6 +202,7 @@ export function Finance() {
                       <td>{money(d.wallet_payments)}</td>
                       <td>{money(d.topups)}</td>
                       <td>{money(d.wallet_refunds)}</td>
+                      <td>{money(d.gift_redemptions)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -1,4 +1,5 @@
 import { PaymentCheckout, useVisibleRefresh } from "./PaymentCheckout";
+import { RedeemGiftCard } from "./GiftCards";
 import { useEffect, useState, type FormEvent } from "react";
 import { userApi } from "./portal-api";
 import { Field } from "./FormField";
@@ -653,6 +654,7 @@ export function MyWallet({
   revision: number;
 }) {
   const refresh = useVisibleRefresh();
+  const [walletRevision, setWalletRevision] = useState(0);
   const [data, setData] = useState<Billing | null>(null),
     [page, setPage] = useState(1),
     [error, setError] = useState(""),
@@ -675,7 +677,7 @@ export function MyWallet({
     return () => {
       active = false;
     };
-  }, [page, revision, refresh]);
+  }, [page, revision, refresh, walletRevision]);
   async function topup(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -734,6 +736,7 @@ export function MyWallet({
           </button>
         </form>
       </section>
+      <RedeemGiftCard changed={() => setWalletRevision((v) => v + 1)} />
       <section className="card billing-panel">
         <h2>余额流水</h2>
         <div className="table-scroll">

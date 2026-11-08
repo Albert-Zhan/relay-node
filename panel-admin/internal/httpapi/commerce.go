@@ -15,6 +15,7 @@ import (
 )
 
 func (s *Server) registerCommerceAPI(admin, user *gin.RouterGroup) {
+	s.registerGiftCardsAPI(admin, user)
 	s.Router.GET("/api/public/products", func(c *gin.Context) { s.commerceProducts(c, true) })
 	user.GET("/products", func(c *gin.Context) { s.commerceProducts(c, true) })
 	user.GET("/billing", func(c *gin.Context) { s.billing(c, portalUser(c).ID) })

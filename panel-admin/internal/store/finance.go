@@ -17,6 +17,7 @@ type FinanceDay struct {
 	WalletPayments   int64  `json:"wallet_payments"`
 	WalletRefunds    int64  `json:"wallet_refunds"`
 	Topups           int64  `json:"topups"`
+	GiftRedemptions  int64  `json:"gift_redemptions"`
 }
 type FinanceProduct struct {
 	ProductID   uint64 `json:"product_id"`
@@ -109,13 +110,25 @@ func (s *Store) Finance(ctx context.Context, from, to string) (FinanceReport, er
 				d.WalletRefunds = x.Amount
 			}
 		}
+		var gifts []struct {
+			Day    string
+			Amount int64
+		}
+		if err := tx.Model(&GiftCard{}).Select("DATE_FORMAT(redeemed_at,'%Y-%m-%d') day,COALESCE(SUM(amount),0) amount").Where("redeemed_at>=? AND redeemed_at<? AND status='redeemed'", a, b).Group("day").Scan(&gifts).Error; err != nil {
+			return err
+		}
+		for _, x := range gifts {
+			if d := days[x.Day]; d != nil {
+				d.GiftRedemptions = x.Amount
+			}
+		}
 		for d := a; d.Before(b); d = d.AddDate(0, 0, 1) {
 			v := *days[d.Format("2006-01-02")]
 			r.Days = append(r.Days, v)
 			for _, pair := range []struct {
 				target *int64
 				value  int64
-			}{{&r.Totals.ExternalReceipts, v.ExternalReceipts}, {&r.Totals.ManualReceipts, v.ManualReceipts}, {&r.Totals.ProductPayments, v.ProductPayments}, {&r.Totals.ProductOrders, v.ProductOrders}, {&r.Totals.WalletPayments, v.WalletPayments}, {&r.Totals.WalletRefunds, v.WalletRefunds}, {&r.Totals.Topups, v.Topups}} {
+			}{{&r.Totals.ExternalReceipts, v.ExternalReceipts}, {&r.Totals.ManualReceipts, v.ManualReceipts}, {&r.Totals.ProductPayments, v.ProductPayments}, {&r.Totals.ProductOrders, v.ProductOrders}, {&r.Totals.WalletPayments, v.WalletPayments}, {&r.Totals.WalletRefunds, v.WalletRefunds}, {&r.Totals.Topups, v.Topups}, {&r.Totals.GiftRedemptions, v.GiftRedemptions}} {
 				if pair.value < 0 || *pair.target > math.MaxInt64-pair.value {
 					return commerceError("报表汇总超出允许范围")
 				}
@@ -166,7 +179,7 @@ func (s *Store) Finance(ctx context.Context, from, to string) (FinanceReport, er
 	return r, err
 }
 func FinanceBody(r FinanceReport) string {
-	return fmt.Sprintf("统计日期：%s 至 %s（UTC）\n网关已确认收款：%s\n人工确认收款：%s\n商品支付总额：%s（%d 笔）\n其中余额支付：%s\n充值入账订单：%s\n套餐退款至余额：%s\n待核对网关收款：%s\n\n收款与商品消费是不同口径，请勿相加；网关金额未扣手续费及网关侧退款。", r.From, r.To, CNY(r.Totals.ExternalReceipts), CNY(r.Totals.ManualReceipts), CNY(r.Totals.ProductPayments), r.Totals.ProductOrders, CNY(r.Totals.WalletPayments), CNY(r.Totals.Topups), CNY(r.Totals.WalletRefunds), CNY(r.ReviewReceipts))
+	return fmt.Sprintf("统计日期：%s 至 %s（UTC）\n网关已确认收款：%s\n人工确认收款：%s\n商品支付总额：%s（%d 笔）\n其中余额支付：%s\n充值入账订单：%s\n充值码兑换入账：%s\n套餐退款至余额：%s\n待核对网关收款：%s\n\n收款与商品消费是不同口径，请勿相加；充值码兑换不表示新增现金收款；网关金额未扣手续费及网关侧退款。", r.From, r.To, CNY(r.Totals.ExternalReceipts), CNY(r.Totals.ManualReceipts), CNY(r.Totals.ProductPayments), r.Totals.ProductOrders, CNY(r.Totals.WalletPayments), CNY(r.Totals.Topups), CNY(r.Totals.GiftRedemptions), CNY(r.Totals.WalletRefunds), CNY(r.ReviewReceipts))
 }
 func CNY(v int64) string {
 	sign := ""

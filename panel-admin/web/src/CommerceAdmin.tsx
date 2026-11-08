@@ -1,4 +1,5 @@
 import { Finance } from "./Finance";
+import { AdminGiftCards } from "./GiftCards";
 import { AdminPayments } from "./PaymentCheckout";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type Node, type Page, type User } from "./api";
@@ -62,6 +63,7 @@ export function CommerceAdmin({
           ["products", "商品管理"],
           ["orders", "订单账单"],
           ["coupons", "优惠码"],
+          ["gift-cards", "充值码"],
           ["payments", "支付网关"],
           ["finance", "财务统计"],
           ["wallets", "余额账户"],
@@ -76,7 +78,9 @@ export function CommerceAdmin({
           </button>
         ))}
       </nav>
-      {tab === "finance" ? (
+      {tab === "gift-cards" ? (
+        <AdminGiftCards revision={revision} notify={notify} />
+      ) : tab === "finance" ? (
         <Finance />
       ) : tab === "payments" ? (
         <AdminPayments />

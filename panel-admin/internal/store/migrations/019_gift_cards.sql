@@ -1,0 +1,36 @@
+CREATE TABLE gift_card_batches (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ request_id VARCHAR(64) NOT NULL,
+ request_hash CHAR(64) NOT NULL,
+ amount BIGINT NOT NULL,
+ count INT NOT NULL,
+ expires_at DATETIME(6) NULL,
+ note VARCHAR(500) NOT NULL DEFAULT '',
+ created_by BIGINT UNSIGNED NOT NULL,
+ disabled_at DATETIME(6) NULL,
+ disabled_note VARCHAR(500) NOT NULL DEFAULT '',
+ created_at DATETIME(6) NOT NULL,
+ UNIQUE KEY gift_batch_request(request_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE gift_cards (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ batch_id BIGINT UNSIGNED NOT NULL,
+ code_hash CHAR(64) NOT NULL,
+ code_hint VARCHAR(32) NOT NULL,
+ amount BIGINT NOT NULL,
+ status VARCHAR(16) NOT NULL DEFAULT 'active',
+ expires_at DATETIME(6) NULL,
+ redeemed_by BIGINT UNSIGNED NOT NULL DEFAULT 0,
+ redeemed_at DATETIME(6) NULL,
+ disabled_by BIGINT UNSIGNED NOT NULL DEFAULT 0,
+ disabled_at DATETIME(6) NULL,
+ disabled_note VARCHAR(500) NOT NULL DEFAULT '',
+ created_at DATETIME(6) NOT NULL,
+ updated_at DATETIME(6) NOT NULL,
+ UNIQUE KEY gift_code_hash(code_hash),
+ KEY gift_card_batch(batch_id,id),
+ KEY gift_card_status(status,expires_at,id),
+ KEY gift_card_redeemer(redeemed_by,id),
+ KEY gift_card_redeemed_at(redeemed_at),
+ CONSTRAINT fk_gift_batch FOREIGN KEY(batch_id) REFERENCES gift_card_batches(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
