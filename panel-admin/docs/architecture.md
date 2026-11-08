@@ -75,3 +75,5 @@ SSPanel 兼容层提供 VLESS / REALITY 扩展，协议层进行组合验证与�
 `internal/otp` 提供带 RFC 测试向量的 TOTP。登录第二因素与会话授予均重新验证账户、会话版本和 MFA 配置版本；MySQL 登录会话记录与 Redis 令牌共同鉴权。`internal/maintenance.Portal` 分批清理已过期 30 天的会话元数据，随服务启动并接受统一 context 取消。
 
 `support_tickets` 与 `ticket_messages` 在用户锁下提交，用户身份由会话取得，客服身份由管理员会话取得；请求编号约束提供提单和回复幂等。公开帮助查询只读已发布文章，客户端目录与维护公告由管理员维护。用户状态仅投影自己的分配节点和所需运行字段；在线报告同时更新用户隔离的 Redis 索引，用量查询沿用原始日统计。参见 [用户支持、安全与接入](user-services.md)。
+
+`internal/messaging` 负责通知调度、加密 outbox 投递、Telegram Webhook 更新与群策略；`internal/telegram` 仅封装固定官方 Bot API。业务事务通过 `store.NotificationTx` 追加幂等事件，后台 worker 分批展开渠道和公告、领取租约并发送；不在业务 / Webhook 事务中执行外部网络请求。通知不依赖支付网关是否启用。详见 [通知与 Telegram](notifications-telegram.md)。

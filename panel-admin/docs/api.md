@@ -308,3 +308,11 @@ GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。rota
 | `GET /api/user/connections/:id/qr` | 本账户有效单节点分享 PNG |
 
 `POST /api/user/login` 在密码正确但缺少已启用的第二因素时返回 `{mfa_required:true}`，不会授予 Cookie；继续提交原邮箱 / 密码和 `code` 完成登录。所有用户资源以服务端身份为准，写接口保留 Origin、角色及 CSRF 校验。详见 [用户支持、安全与接入](user-services.md)。
+
+## 通知与 Telegram
+
+用户认证接口：`GET /api/user/notifications`（分页，含 `unread`）、`POST /api/user/notifications/read`（`id=0` 标记本人全部未读）、`GET/PUT /api/user/notification-preferences`、`GET /api/user/telegram`、`POST /api/user/telegram/bind|unbind`（当前密码及可选 MFA 码）。偏好字段与规则见 [通知与 Telegram](notifications-telegram.md)。全部写入遵循原有 Cookie、Origin 和 CSRF 校验。
+
+后台接口位于 `/api/admin/messaging`：`GET /` 状态、`POST /telegram/check|register|delete`、`GET/POST /groups`、`PUT /groups/:id`（包含当前 `version`）、`POST /groups/:id/check`、`GET /moderation`、`GET /deliveries`（分页 / 状态筛选）、`POST /deliveries/:id/retry`、`GET/POST /broadcasts`。公告提交 `title`、`body`、`audience=users|groups|all`、`node_id`（0 全部用户）、`group_ids`（内部群 ID 数组）、幂等 `request_id`。
+
+`POST /api/telegram/webhook` 仅接受启动配置的 `X-Telegram-Bot-Api-Secret-Token`；不使用管理员或用户 Cookie。更新类型容许 Telegram 新增字段，更新 ID 在 SQL 中去重，成功持久化后返回 200。

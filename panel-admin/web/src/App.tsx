@@ -1,3 +1,4 @@
+import { MessagingAdmin } from "./MessagingAdmin";
 import { SupportAdmin } from "./SupportAdmin";
 import { CommerceAdmin } from "./CommerceAdmin";
 import { SiteSettings, PortalAccountEditor } from "./PortalAdmin";
@@ -43,6 +44,7 @@ const routes = [
   ["users", "用户管理", "users"],
   ["commerce", "业务管理", "billing"],
   ["support", "支持与教程", "support"],
+  ["messaging", "通知与 Telegram", "support"],
   ["online", "在线 IP", "globe"],
   ["detection", "访问审计", "shield"],
   ["audits", "操作日志", "history"],
@@ -707,6 +709,9 @@ export default function App() {
           )}
           {route === "support" && (
             <SupportAdmin nodes={nodeOptions} notify={notify} />
+          )}
+          {route === "messaging" && (
+            <MessagingAdmin notify={notify} nodes={nodeOptions} />
           )}
           {route === "audits" && <Audits revision={revision} />}
           {route === "settings" && (
@@ -2019,6 +2024,12 @@ function OnlinePage({ revision, nodes }: { revision: number; nodes: Node[] }) {
   );
 }
 const actionLabels: Record<string, string> = {
+  "telegram.group_save": "保存 Telegram 群规则",
+  "telegram.check": "检查 Telegram 接入",
+  "telegram.register": "注册 Telegram 回调",
+  "telegram.delete": "停用 Telegram 回调",
+  "notification.broadcast": "创建消息公告",
+  "notification.retry": "重试通知发送",
   "ticket.reply": "回复用户工单",
   "ticket.close": "关闭用户工单",
   "ticket.reopen": "重新打开工单",

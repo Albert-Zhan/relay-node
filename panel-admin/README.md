@@ -155,3 +155,5 @@ REALITY 不需要节点证书；普通 TLS 可选择面板托管或节点本地�
 邮件与商户配置、回调、查单补单及异常款项处理见 [邮件与支付](docs/payments.md)。
 
 用户工单、帮助中心、TOTP、登录会话、客户端接入与状态查询见 [用户支持、安全与接入](docs/user-services.md)。
+
+站内消息、邮件 / Telegram 通知、机器人绑定和私聊查询、入群校验、审批与群管理见 [通知与 Telegram](docs/notifications-telegram.md)。

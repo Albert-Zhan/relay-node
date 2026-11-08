@@ -1,3 +1,4 @@
+import { NotificationCenter } from "./NotificationCenter";
 import { AccountSafety } from "./AccountSafety";
 import { HelpCenter } from "./HelpCenter";
 import { SupportTickets } from "./SupportTickets";
@@ -69,6 +70,9 @@ function Mark({ site }: { site: PublicSite }) {
 }
 function Glyph({ kind }: { kind: string }) {
   const paths: Record<string, ReactNode> = {
+    notification: (
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" />
+    ),
     support: (
       <>
         <path d="M5 4h14v13H9l-4 4V4ZM8 8h8M8 12h6" />
@@ -533,6 +537,7 @@ const portalRoutes = [
   ["nodes", "我的节点", "nodes"],
   ["subscription", "我的订阅", "link"],
   ["security", "账户安全", "security"],
+  ["notifications", "消息与 Telegram", "notification"],
   ["guide", "帮助中心", "book"],
   ["tickets", "我的工单", "support"],
   ["status", "服务状态与用量", "status"],
@@ -543,6 +548,7 @@ function UserPortal({ site }: { site: PublicSite }) {
   const [route, setRoute] = useState(location.hash.slice(2) || "overview");
   const [revision, setRevision] = useState(0);
   const [toast, setToast] = useState("");
+  const [unread, setUnread] = useState(0);
   const notify = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(""), 4500);
@@ -560,6 +566,11 @@ function UserPortal({ site }: { site: PublicSite }) {
       .then((value) => {
         if (active) {
           setData(value);
+          userApi<{ unread: number }>("/notifications?page_size=1")
+            .then((d) => {
+              if (active) setUnread(d.unread);
+            })
+            .catch(() => {});
           setError("");
         }
       })
@@ -618,6 +629,11 @@ function UserPortal({ site }: { site: PublicSite }) {
             >
               <Glyph kind={icon} />
               <span>{title}</span>
+              {key === "notifications" && unread > 0 && (
+                <b className="messaging-badge">
+                  {unread > 99 ? "99+" : unread}
+                </b>
+              )}
               {route === key && <i />}
             </a>
           ))}
@@ -701,6 +717,8 @@ function UserPortal({ site }: { site: PublicSite }) {
               />
               <PortalSecurity notify={notify} email={user.email} />
             </div>
+          ) : route === "notifications" ? (
+            <NotificationCenter notify={notify} onUnread={setUnread} />
           ) : route === "tickets" ? (
             <SupportTickets notify={notify} />
           ) : route === "status" ? (
@@ -1075,6 +1093,10 @@ function PortalSecurity({
   }
   const actions: Record<string, string> = {
     "account.profile": "修改个人资料",
+    "notification.preferences": "修改消息偏好",
+    "telegram.bind_request": "申请绑定 Telegram",
+    "telegram.bind": "绑定 Telegram",
+    "telegram.unbind": "解绑 Telegram",
     "account.mfa_enable": "启用双重认证",
     "account.mfa_disable": "关闭双重认证",
     "account.mfa_recovery": "重新生成恢复码",
