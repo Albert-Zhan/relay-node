@@ -58,6 +58,9 @@ type Controller struct {
 	limitedUsers             map[api.UserInfo]LimitInfo
 	warnedUsers              map[api.UserInfo]int
 	trafficUsers             map[string]api.UserInfo
+	trafficIndex             map[int]*api.UserInfo
+	trafficIndexSource       *[]api.UserInfo
+	trafficCounters          map[string]trafficCounterNames
 	trafficSample            time.Time
 	pending                  map[int]api.UserTraffic
 	pendingDetect            map[api.DetectResult]bool

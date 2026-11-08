@@ -10,6 +10,34 @@ import (
 	"github.com/XrayR-project/XrayR/common/trafficqueue"
 )
 
+type trafficCounterNames struct {
+	inbound, uplink, downlink string
+}
+
+// Retain pointers to the current snapshot instead of hashing every credential
+// on each sample. Check positions so replacement slices and reordered users
+// also rebuild the index, including callers that reuse the slice pointer.
+func (c *Controller) refreshTrafficIndex() {
+	users := *c.userList
+	valid := c.trafficIndexSource == c.userList && len(c.trafficIndex) == len(users)
+	if valid {
+		for i := range users {
+			if c.trafficIndex[users[i].UID] != &users[i] {
+				valid = false
+				break
+			}
+		}
+	}
+	if valid {
+		return
+	}
+	c.trafficIndex = make(map[int]*api.UserInfo, len(users))
+	for i := range users {
+		c.trafficIndex[users[i].UID] = &users[i]
+	}
+	c.trafficIndexSource = c.userList
+}
+
 // collectTraffic drains counters atomically into an in-memory pending queue.
 // New bytes go to the next interval while an HTTP report is in flight.
 func (c *Controller) collectTraffic() {
@@ -22,35 +50,42 @@ func (c *Controller) collectTrafficAt(now time.Time) {
 		elapsed = now.Sub(c.trafficSample)
 	}
 	c.trafficSample = now
-	current := make(map[string]api.UserInfo, len(*c.userList))
-	for _, user := range *c.userList {
-		current[c.buildUserTag(&user)] = user
+	c.refreshTrafficIndex()
+	if c.trafficCounters == nil {
+		c.trafficCounters = make(map[string]trafficCounterNames, len(c.trafficUsers))
 	}
 	for tag, user := range c.trafficUsers {
+		names, cached := c.trafficCounters[tag]
+		if !cached {
+			names.inbound, _, _ = strings.Cut(tag, "|")
+			names.uplink, names.downlink = "user>>>"+tag+">>>traffic>>>uplink", "user>>>"+tag+">>>traffic>>>downlink"
+			c.trafficCounters[tag] = names
+		}
 		var up, down int64
-		if counter := c.stm.GetCounter("user>>>" + tag + ">>>traffic>>>uplink"); counter != nil {
+		if counter := c.stm.GetCounter(names.uplink); counter != nil {
 			up = counter.Set(0)
 		}
-		if counter := c.stm.GetCounter("user>>>" + tag + ">>>traffic>>>downlink"); counter != nil {
+		if counter := c.stm.GetCounter(names.downlink); counter != nil {
 			down = counter.Set(0)
 		}
-		actual, exists := current[tag]
-		if exists && actual == user {
+		actual := c.trafficIndex[user.UID]
+		exists := actual != nil && names.inbound == c.Tag && sameUserCredentials(*actual, user)
+		if exists && *actual == user {
 			c.updateAutoLimit(user, up, down, elapsed, now)
 		}
 		if !exists && c.dispatcher != nil {
-			inbound, _, _ := strings.Cut(tag, "|")
-			if !c.dispatcher.Limiter.HasActiveUser(inbound, tag) {
-				c.stm.UnregisterCounter("user>>>" + tag + ">>>traffic>>>uplink")
-				c.stm.UnregisterCounter("user>>>" + tag + ">>>traffic>>>downlink")
+			if !c.dispatcher.Limiter.HasActiveUser(names.inbound, tag) {
+				c.stm.UnregisterCounter(names.uplink)
+				c.stm.UnregisterCounter(names.downlink)
 				delete(c.trafficUsers, tag)
+				delete(c.trafficCounters, tag)
 			}
 		}
 		if up == 0 && down == 0 {
 			continue
 		}
 		value := c.pending[user.UID]
-		value.UID, value.Email = user.UID, user.Email
+		value.UID = user.UID
 		value.Upload += up
 		value.Download += down
 		c.pending[user.UID] = value
@@ -119,7 +154,7 @@ func (c *Controller) AdoptTraffic(batch []api.UserTraffic) {
 	defer c.mu.Unlock()
 	for _, value := range batch {
 		old := c.pending[value.UID]
-		old.UID, old.Email = value.UID, value.Email
+		old.UID = value.UID
 		old.Upload += value.Upload
 		old.Download += value.Download
 		c.pending[value.UID] = old

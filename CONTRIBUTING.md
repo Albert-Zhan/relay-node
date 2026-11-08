@@ -37,10 +37,10 @@ bash scripts/security.sh
 
 ```bash
 go test ./common/rule ./common/trafficqueue ./common/limiter ./service/controller \
-  -run '^$' -bench 'Benchmark(DomainRuleMiss|QueueEnqueueBacklog|UnlimitedWait|TrafficFlushMemory|UserNotModified)$' -benchmem
+  -run '^$' -bench 'Benchmark(DomainRuleMiss|QueueEnqueueBacklog|UnlimitedWait|TrafficFlushMemory|CollectTrafficAutoLimit|UserNotModified)$' -benchmem
 ```
 
-基准覆盖域名规则未命中、队列积压、无限速数据块等待、内存计量分批和用户 304。结果用于比较相同环境下的实现，不代表节点真实吞吐。队列汇总必须随明细事务提交或回滚；规则优化仍须保留全部匹配规则的审计结果。
+基准覆盖域名规则未命中、队列积压、无限速数据块等待、内存计量分批、自动限速流量采集和用户 304。结果用于比较相同环境下的实现，不代表节点真实吞吐。队列汇总必须随明细事务提交或回滚；规则优化仍须保留全部匹配规则的审计结果。
 
 ## 构建与打包
 

@@ -73,6 +73,63 @@ func TestNodeBucketSharedAndActiveUserLimitUpdated(t *testing.T) {
 	}
 }
 
+func TestOnlineSnapshotSortsCopiesDuringAdmissions(t *testing.T) {
+	l := New()
+	defer l.Close()
+	users := make([]api.UserInfo, 128)
+	for i := range users {
+		users[i] = api.UserInfo{UID: i + 1}
+	}
+	if err := l.AddInboundLimiter("node", 0, &users, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range users {
+		_, release, err := l.Acquire(context.Background(), "node", userKey("node", user), "192.0.2.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		release()
+	}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for range 200 {
+			rows, err := l.GetOnlineDevice("node")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			for i := 1; i < len(*rows); i++ {
+				a, b := (*rows)[i-1], (*rows)[i]
+				if a.UID > b.UID || a.UID == b.UID && a.IP >= b.IP {
+					t.Error("online snapshot was unsorted or duplicated")
+					return
+				}
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := range 200 {
+			u := users[i%len(users)]
+			u.SpeedLimit = uint64(i%2) * 1000
+			one := []api.UserInfo{u}
+			if err := l.UpdateInboundLimiter("node", &one); err != nil {
+				t.Error(err)
+				return
+			}
+			_, release, err := l.Acquire(context.Background(), "node", userKey("node", u), "192.0.2.2")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			release()
+		}
+	}()
+	wg.Wait()
+}
+
 type recordingWriter struct{ bytes int }
 
 func (w *recordingWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {

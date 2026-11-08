@@ -9,10 +9,82 @@ import (
 	"github.com/XrayR-project/XrayR/app/mydispatcher"
 	"github.com/XrayR-project/XrayR/common/limiter"
 	"github.com/XrayR-project/XrayR/common/rule"
+	log "github.com/sirupsen/logrus"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/features/inbound"
 	"github.com/xtls/xray-core/proxy"
+	"golang.org/x/time/rate"
 )
+
+func TestLimitChangesKeepAccountsAndActiveBuckets(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		speed   uint64
+		devices int
+	}{
+		{"speed", 42, 0}, {"devices", 0, 1}, {"both", 42, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, manager := recoveryController(t)
+			old := (*c.userList)[0]
+			key := c.buildUserTag(&old)
+			account := manager.users[key]
+			buckets, release, err := c.dispatcher.Limiter.Acquire(context.Background(), c.Tag, key, "192.0.2.1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			manager.failAdds, manager.failRemoves = 1, 1
+			c.limitedUsers[old] = LimitInfo{end: 1}
+			c.warnedUsers[old] = 1
+			next := append([]api.UserInfo(nil), (*c.userList)...)
+			next[0].SpeedLimit, next[0].DeviceLimit = tc.speed, tc.devices
+			if err := c.syncUsers(&next); err != nil {
+				t.Fatal(err)
+			}
+			if manager.users[key] != account || manager.failAdds != 1 || manager.failRemoves != 1 {
+				t.Fatal("limit-only update rebuilt an account")
+			}
+			want := rate.Inf
+			if tc.speed > 0 {
+				want = rate.Limit(tc.speed)
+			}
+			if buckets[1].Limit() != want {
+				t.Fatal("live connection lost the shared bucket", buckets[1].Limit())
+			}
+			if tc.devices > 0 {
+				if _, stop, err := c.dispatcher.Limiter.Acquire(context.Background(), c.Tag, key, "192.0.2.2"); err == nil {
+					stop()
+					t.Fatal("new device limit was not applied")
+				}
+			}
+			if len(c.limitedUsers) != 0 || len(c.warnedUsers) != 0 || (*c.userList)[0] != next[0] {
+				t.Fatal("policy snapshot or automatic-limit state was stale")
+			}
+		})
+	}
+}
+
+func TestFailedMixedUpdateDoesNotApplyNewLimits(t *testing.T) {
+	c, manager := recoveryController(t)
+	old := (*c.userList)[0]
+	key := c.buildUserTag(&old)
+	buckets, release, err := c.dispatcher.Limiter.Acquire(context.Background(), c.Tag, key, "192.0.2.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	next := append([]api.UserInfo(nil), (*c.userList)...)
+	next[0].SpeedLimit = 42
+	next = append(next, api.UserInfo{UID: 2, UUID: "22222222-2222-4222-8222-222222222222"})
+	manager.failAdds = 1
+	if err := c.syncUsers(&next); err == nil {
+		t.Fatal("core failure was hidden")
+	}
+	if (*c.userList)[0] != old || buckets[1].Limit() != rate.Inf || len(manager.users) != 1 {
+		t.Fatal("failed account update partially applied limits")
+	}
+}
 
 type recoveryUsers struct {
 	proxy.Inbound
@@ -62,6 +134,7 @@ func (m *recoveryInboundManager) GetHandler(context.Context, string) (inbound.Ha
 func recoveryController(t *testing.T) (*Controller, *recoveryUsers) {
 	t.Helper()
 	c, _, _ := trafficController(t)
+	c.logger = log.NewEntry(log.New())
 	users := []api.UserInfo{{UID: 1, Email: "user", UUID: "11111111-1111-4111-8111-111111111111"}}
 	c.userList, c.nodeInfo = &users, &api.NodeInfo{NodeType: "Vless", Port: 12345}
 	c.limitedUsers, c.warnedUsers = make(map[api.UserInfo]LimitInfo), make(map[api.UserInfo]int)

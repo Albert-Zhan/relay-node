@@ -154,6 +154,7 @@ func TestAutoLimitSkipsRemovedOrReplacedUsers(t *testing.T) {
 			old := (*c.userList)[0]
 			tag := c.buildUserTag(&old)
 			c.trafficUsers = map[string]api.UserInfo{tag: old}
+			c.collectTrafficAt(time.Unix(999, 0)) // Warm the index before replacing credentials.
 			c.config.AutoSpeedLimitConfig = &AutoSpeedLimitConfig{Limit: 1}
 			c.limitedUsers = map[api.UserInfo]LimitInfo{old: {end: 1}}
 			c.warnedUsers = map[api.UserInfo]int{old: 1}
@@ -189,6 +190,7 @@ func BenchmarkCollectTrafficAutoLimit(b *testing.B) {
 			}
 			now := time.Unix(1000, 0)
 			c.trafficSample = now
+			c.collectTrafficAt(now)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {

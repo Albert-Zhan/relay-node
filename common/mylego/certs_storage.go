@@ -1,7 +1,6 @@
 package mylego
 
 import (
-	"bytes"
 	"crypto/x509"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -20,22 +19,9 @@ const (
 	baseCertificatesFolderName = "certificates"
 )
 
-// CertificatesStorage a certificates' storage.
-//
-// rootPath:
-//
-//	./.lego/certificates/
-//	     │      └── root certificates directory
-//	     └── "path" option
-//
-// archivePath:
-//
-//	./.lego/archives/
-//	     │      └── archived certificates directory
-//	     └── "path" option
+// CertificatesStorage stores separate certificate, key and metadata files.
 type CertificatesStorage struct {
 	rootPath string
-	pem      bool
 }
 
 // NewCertificatesStorage create a new certificates storage.
@@ -50,10 +36,6 @@ func (s *CertificatesStorage) CreateRootFolder() {
 	if err != nil {
 		log.Panicf("Could not check/create path: %v", err)
 	}
-}
-
-func (s *CertificatesStorage) GetRootPath() string {
-	return s.rootPath
 }
 
 func (s *CertificatesStorage) SaveResource(certRes *certificate.Resource) {
@@ -79,16 +61,6 @@ func (s *CertificatesStorage) SaveResource(certRes *certificate.Resource) {
 		if err != nil {
 			log.Panicf("Unable to save PrivateKey for domain %s\n\t%v", domain, err)
 		}
-
-		if s.pem {
-			err = s.WriteFile(domain, ".pem", bytes.Join([][]byte{certRes.Certificate, certRes.PrivateKey}, nil))
-			if err != nil {
-				log.Panicf("Unable to save Certificate and PrivateKey in .pem for domain %s\n\t%v", domain, err)
-			}
-		}
-	} else if s.pem {
-		// we don't have the private key; can't write the .pem file
-		log.Panicf("Unable to save pem without private key for domain %s\n\t%v; are you using a CSR?", domain, err)
 	}
 
 	jsonBytes, err := json.Marshal(certRes, jsontext.WithIndent("\t"), json.Deterministic(true))

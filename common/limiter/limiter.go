@@ -21,7 +21,6 @@ import (
 
 type UserInfo struct {
 	UID         int
-	SpeedLimit  uint64
 	DeviceLimit int
 }
 
@@ -39,7 +38,6 @@ type reservation struct{ cancel func() }
 
 type InboundInfo struct {
 	mu         sync.Mutex
-	tag        string
 	users      map[string]UserInfo
 	buckets    map[string]*rate.Limiter
 	nodeBucket *rate.Limiter
@@ -100,14 +98,14 @@ func (l *Limiter) AddInboundLimiter(tag string, nodeLimit uint64, users *[]api.U
 		return errors.New("user list is nil")
 	}
 	info := &InboundInfo{
-		tag: tag, users: make(map[string]UserInfo),
+		users:      make(map[string]UserInfo),
 		buckets:    make(map[string]*rate.Limiter),
 		nodeBucket: newBucket(nodeLimit),
 		devices:    make(map[string]map[string]*device),
 	}
 	for _, u := range *users {
 		key := userKey(tag, u)
-		info.users[key] = UserInfo{u.UID, u.SpeedLimit, u.DeviceLimit}
+		info.users[key] = UserInfo{UID: u.UID, DeviceLimit: u.DeviceLimit}
 		info.buckets[key] = newBucket(u.SpeedLimit)
 	}
 	if global != nil && global.Enable {
@@ -147,7 +145,7 @@ func (l *Limiter) UpdateInboundLimiter(tag string, users *[]api.UserInfo) error 
 	defer info.mu.Unlock()
 	for _, u := range *users {
 		key := userKey(tag, u)
-		info.users[key] = UserInfo{u.UID, u.SpeedLimit, u.DeviceLimit}
+		info.users[key] = UserInfo{UID: u.UID, DeviceLimit: u.DeviceLimit}
 		if bucket, ok := info.buckets[key]; ok {
 			setBucket(bucket, u.SpeedLimit)
 		} else {
@@ -342,7 +340,6 @@ func (l *Limiter) GetOnlineDevice(tag string) (*[]api.OnlineUser, error) {
 	}
 	info := value.(*InboundInfo)
 	info.mu.Lock()
-	defer info.mu.Unlock()
 	seen := make(map[api.OnlineUser]bool)
 	cutoff := time.Now().Add(-2 * time.Minute)
 	for email, ips := range info.devices {
@@ -366,6 +363,7 @@ func (l *Limiter) GetOnlineDevice(tag string) (*[]api.OnlineUser, error) {
 	for u := range seen {
 		users = append(users, u)
 	}
+	info.mu.Unlock()
 	sort.Slice(users, func(i, j int) bool {
 		if users[i].UID != users[j].UID {
 			return users[i].UID < users[j].UID

@@ -184,9 +184,17 @@ func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) erro
 	return nil
 }
 
-func compareUserList(old, next *[]api.UserInfo) (deleted, added []api.UserInfo) {
+type userLimitChange struct {
+	before, after api.UserInfo
+}
+
+func sameUserCredentials(a, b api.UserInfo) bool {
+	return a.UID == b.UID && a.Email == b.Email && a.UUID == b.UUID && a.Passwd == b.Passwd
+}
+
+func compareUserList(old, next *[]api.UserInfo) (deleted, added []api.UserInfo, limits []userLimitChange) {
 	if old == next {
-		return nil, nil
+		return nil, nil, nil
 	}
 	oldUsers, newUsers := make(map[int]api.UserInfo, len(*old)), make(map[int]api.UserInfo, len(*next))
 	for _, u := range *old {
@@ -196,12 +204,14 @@ func compareUserList(old, next *[]api.UserInfo) (deleted, added []api.UserInfo) 
 		newUsers[u.UID] = u
 	}
 	for _, u := range *old {
-		if v, ok := newUsers[u.UID]; !ok || u != v {
+		if v, ok := newUsers[u.UID]; !ok || !sameUserCredentials(u, v) {
 			deleted = append(deleted, u)
+		} else if u != v {
+			limits = append(limits, userLimitChange{before: u, after: v})
 		}
 	}
 	for _, u := range *next {
-		if v, ok := oldUsers[u.UID]; !ok || u != v {
+		if v, ok := oldUsers[u.UID]; !ok || !sameUserCredentials(u, v) {
 			added = append(added, u)
 		}
 	}
@@ -209,12 +219,14 @@ func compareUserList(old, next *[]api.UserInfo) (deleted, added []api.UserInfo) 
 }
 
 func (c *Controller) syncUsers(users *[]api.UserInfo) error {
-	deleted, added := compareUserList(c.userList, users)
-	if len(deleted)+len(added) == 0 {
+	deleted, added, limits := compareUserList(c.userList, users)
+	if len(deleted)+len(added)+len(limits) == 0 {
 		return nil
 	}
-	if err := c.validateUsers(users, c.nodeInfo); err != nil {
-		return err
+	if len(added) > 0 {
+		if err := c.validateUsers(&added, c.nodeInfo); err != nil {
+			return err
+		}
 	}
 	c.collectTraffic()
 	var removed, installed []api.UserInfo
@@ -255,24 +267,35 @@ func (c *Controller) syncUsers(users *[]api.UserInfo) error {
 		delete(c.warnedUsers, u)
 	}
 	c.dispatcher.Limiter.RemoveUsers(c.Tag, keys)
-	if err := c.UpdateInboundLimiter(c.Tag, &added); err != nil {
+	changed := make([]api.UserInfo, 0, len(added)+len(limits))
+	changed = append(changed, added...)
+	for _, update := range limits {
+		changed = append(changed, update.after)
+	}
+	if err := c.UpdateInboundLimiter(c.Tag, &changed); err != nil {
 		// Core rollback alone cannot restore removed limiter accounts.
 		c.nodeDirty = true
 		return rollback(err)
 	}
-	for _, u := range added {
+	for _, update := range limits {
+		delete(c.limitedUsers, update.before)
+		delete(c.warnedUsers, update.before)
+	}
+	for _, u := range changed {
 		c.trafficUsers[c.buildUserTag(&u)] = u
 	}
-	nextKeys := make([]string, 0, len(*users))
-	for _, u := range *users {
-		nextKeys = append(nextKeys, c.buildUserTag(&u))
-	}
-	if err := c.dispatcher.SetUserAccess(c.Tag, nextKeys); err != nil {
-		c.nodeDirty = true
-		return rollback(err)
+	if len(deleted)+len(added) > 0 {
+		nextKeys := make([]string, 0, len(*users))
+		for _, u := range *users {
+			nextKeys = append(nextKeys, c.buildUserTag(&u))
+		}
+		if err := c.dispatcher.SetUserAccess(c.Tag, nextKeys); err != nil {
+			c.nodeDirty = true
+			return rollback(err)
+		}
 	}
 	c.userList = users
-	c.logger.Printf("%d users removed, %d users added", len(deleted), len(added))
+	c.logger.Printf("%d users removed, %d users added, %d limits updated", len(deleted), len(added), len(limits))
 	return nil
 }
 
