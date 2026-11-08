@@ -505,6 +505,18 @@ func payOrderTx(tx *gorm.DB, userID, orderID uint64, version int64, actor uint64
 				return err
 			}
 		}
+		if external == "" {
+			var received int64
+			if err := tx.Model(&PaymentAttempt{}).Where("order_id=? AND paid_at IS NOT NULL", order.ID).Count(&received).Error; err != nil {
+				return err
+			}
+			if received > 0 {
+				return commerceError("此订单已有网关收款，请在支付记录核对或重试交付，不能再次收款")
+			}
+		}
+		if order.CheckoutMode == "mixed" && external == "" {
+			return commerceError("组合支付余额已预付，请完成原网关付款；变更方式需先取消订单")
+		}
 		method := "wallet"
 		if external != "" {
 			method = external
@@ -524,6 +536,17 @@ func payOrderTx(tx *gorm.DB, userID, orderID uint64, version int64, actor uint64
 		} else if actor == 0 && external == "" && order.Amount > 0 {
 			if err = walletChange(tx, userID, -order.Amount, fmt.Sprintf("order:%d", order.ID), "购买 "+order.ProductName, 0); err != nil {
 				return err
+			}
+		}
+		if order.Kind != "topup" {
+			if external != "" {
+				order.WalletPaid = order.WalletReserved
+				if order.WalletPaid > 0 {
+					method = external + "+wallet"
+				}
+				order.WalletReserved = 0
+			} else if actor == 0 {
+				order.WalletPaid = order.Amount
 			}
 		}
 		order.PaidAt, order.PaymentMethod, order.PaymentNote, order.Status, order.UpdatedAt = &now, method, strings.TrimSpace(note), "paid", now
@@ -670,6 +693,9 @@ func (s *Store) ChangeOrder(ctx context.Context, userID, orderID uint64, version
 			}
 			if order.Status != "pending" {
 				return commerceError("只能取消未支付订单")
+			}
+			if err := releaseOrderReservation(tx, &order); err != nil {
+				return err
 			}
 			order.Status = "cancelled"
 		case "activate":

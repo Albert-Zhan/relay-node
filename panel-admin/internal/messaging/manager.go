@@ -25,6 +25,8 @@ type Manager struct {
 	Bot    telegram.API
 }
 type Payload struct {
+	EventID   uint64 `json:"event_id"`
+	Email     string `json:"email"`
 	Version   int64  `json:"version"`
 	Text      string `json:"text"`
 	Command   string `json:"command"`
@@ -72,6 +74,9 @@ func (m *Manager) Run(ctx context.Context) {
 				}
 				nextCleanup = now.Add(time.Hour)
 			}
+			if err := m.ExpandOperations(work, now.UTC()); err != nil {
+				log.Print("operations expansion failed")
+			}
 			if err := m.Store.ExpandBroadcasts(work, now.UTC()); err != nil {
 				log.Print("notification broadcast expansion failed")
 			}
@@ -86,6 +91,9 @@ func (m *Manager) Run(ctx context.Context) {
 	}
 }
 func (m *Manager) Scan(ctx context.Context, now time.Time) error {
+	if err := m.ScanOperations(ctx, now); err != nil {
+		return err
+	}
 	if err := m.Store.ScanNotificationAlerts(ctx, now); err != nil {
 		return err
 	}
@@ -125,6 +133,7 @@ func (m *Manager) Cleanup(ctx context.Context, now time.Time) error {
 		condition string
 		cutoff    time.Time
 	}{
+		{&store.OperationEvent{}, "created_at < ? AND expanded_at IS NOT NULL", now.AddDate(0, 0, -90)},
 		{&store.TelegramUpdate{}, "created_at < ?", now.AddDate(0, 0, -7)},
 		{&store.TelegramBindToken{}, "expires_at < ?", now},
 		{&store.NotificationDelivery{}, "status IN ('sent','failed','cancelled') AND created_at < ?", now.AddDate(0, 0, -30)},
@@ -169,7 +178,7 @@ func (m *Manager) DeliverOne(ctx context.Context, now time.Time) (bool, error) {
 			// Group message limits do not apply to member checks or moderation RPCs.
 			// Otherwise a large group could wait hours for its periodic eligibility pass.
 			period = 200
-			if row.Action == "announcement" || row.Action == "public_help" || (g.WelcomeEnabled && (row.Action == "policy" || row.Action == "join_request")) {
+			if row.Action == "announcement" || row.Action == "public_help" || row.Action == "operations" || (g.WelcomeEnabled && (row.Action == "policy" || row.Action == "join_request")) {
 				period = 3100
 				if row.Action == "policy" {
 					var p Payload
@@ -189,6 +198,8 @@ func (m *Manager) DeliverOne(ctx context.Context, now time.Time) (bool, error) {
 	}
 	if err == nil {
 		switch row.Action {
+		case "operations":
+			err = m.deliverOperation(ctx, row, now)
 		case "notification":
 			err = m.deliverNotification(ctx, row, now)
 		case "leave":

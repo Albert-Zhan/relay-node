@@ -3,6 +3,10 @@ package store
 import "time"
 
 type Admin struct {
+	MFAVersion     int64      `gorm:"default:1" json:"-"`
+	TOTPCipher     []byte     `json:"-"`
+	TOTPEnabledAt  *time.Time `json:"-"`
+	TOTPLastStep   int64      `gorm:"default:-1" json:"-"`
 	ID             uint64
 	Name           string
 	PasswordHash   string
@@ -10,27 +14,31 @@ type Admin struct {
 	CreatedAt      time.Time
 }
 type Node struct {
-	CertificateID     uint64           `gorm:"-" json:"certificate_id"`
-	CertificateStatus *NodeCertificate `gorm:"-" json:"certificate_status"`
-	ID                uint64           `json:"id"`
-	Name              string           `json:"name"`
-	Address           string           `json:"address"`
-	Protocol          string           `json:"protocol"`
-	Enabled           bool             `json:"enabled"`
-	SpeedLimit        float64          `json:"speed_limit"`
-	TrafficLimit      int64            `json:"traffic_limit"`
-	RateMillis        int64            `json:"-"`
-	Upload            int64            `json:"upload"`
-	Download          int64            `json:"download"`
-	APIKeyHash        string           `json:"-"`
-	KeyCipher         []byte           `json:"-"`
-	SettingsCipher    []byte           `json:"-"`
-	AllowedIPs        string           `json:"-"`
-	LastSeenAt        *time.Time       `json:"last_seen_at"`
-	LastSeenIP        string           `json:"last_seen_ip"`
-	CreatedAt         time.Time        `json:"created_at"`
-	UpdatedAt         time.Time        `json:"updated_at"`
-	DeletedAt         *time.Time       `json:"-"`
+	TrafficResetDay       int              `json:"traffic_reset_day"`
+	TrafficCycleStartedAt *time.Time       `json:"traffic_cycle_started_at"`
+	NextTrafficResetAt    *time.Time       `json:"next_traffic_reset_at"`
+	LastTrafficResetAt    *time.Time       `json:"last_traffic_reset_at"`
+	CertificateID         uint64           `gorm:"-" json:"certificate_id"`
+	CertificateStatus     *NodeCertificate `gorm:"-" json:"certificate_status"`
+	ID                    uint64           `json:"id"`
+	Name                  string           `json:"name"`
+	Address               string           `json:"address"`
+	Protocol              string           `json:"protocol"`
+	Enabled               bool             `json:"enabled"`
+	SpeedLimit            float64          `json:"speed_limit"`
+	TrafficLimit          int64            `json:"traffic_limit"`
+	RateMillis            int64            `json:"-"`
+	Upload                int64            `json:"upload"`
+	Download              int64            `json:"download"`
+	APIKeyHash            string           `json:"-"`
+	KeyCipher             []byte           `json:"-"`
+	SettingsCipher        []byte           `json:"-"`
+	AllowedIPs            string           `json:"-"`
+	LastSeenAt            *time.Time       `json:"last_seen_at"`
+	LastSeenIP            string           `json:"last_seen_ip"`
+	CreatedAt             time.Time        `json:"created_at"`
+	UpdatedAt             time.Time        `json:"updated_at"`
+	DeletedAt             *time.Time       `json:"-"`
 }
 type User struct {
 	NotificationTrafficEpoch int64      `gorm:"default:1" json:"-"`

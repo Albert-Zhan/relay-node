@@ -20,7 +20,12 @@ func (s *Server) paymentCapabilities(c *gin.Context) {
 			items = append(items, gin.H{"id": id, "name": store.PaymentLabel(id)})
 		}
 	}
-	writeJSON(c, 200, gin.H{"gateways": items, "mail_enabled": s.Mail != nil, "registration_verification": s.Mail != nil, "telegram_enabled": s.Messages.Enabled()})
+	policy, err := s.Store.RegistrationPolicy(c.Request.Context())
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	writeJSON(c, 200, gin.H{"captcha": gin.H{"enabled": policy.CaptchaEnabled, "available": s.Captcha != nil, "site_key": s.Config.Captcha.SiteKey}, "gateways": items, "mail_enabled": s.Mail != nil, "registration_verification": s.Mail != nil, "telegram_enabled": s.Messages.Enabled()})
 }
 func (s *Server) paymentAction(c *gin.Context, orderID uint64) bool {
 	action := c.Param("action")
@@ -33,7 +38,8 @@ func (s *Server) paymentAction(c *gin.Context, orderID uint64) bool {
 	}
 	if action == "checkout" {
 		var input struct {
-			Provider string `json:"provider"`
+			Provider  string `json:"provider"`
+			UseWallet bool   `json:"use_wallet"`
 		}
 		if !bind(c, &input) {
 			return true
@@ -43,7 +49,7 @@ func (s *Server) paymentAction(c *gin.Context, orderID uint64) bool {
 			bad(c, "该支付网关未启用")
 			return true
 		}
-		attempt, err := s.Store.BeginPayment(c.Request.Context(), userID, orderID, portalAccount(c).SessionVersion, input.Provider, time.Now().UTC())
+		attempt, err := s.Store.BeginPaymentWithWallet(c.Request.Context(), userID, orderID, portalAccount(c).SessionVersion, input.Provider, input.UseWallet, time.Now().UTC())
 		if err != nil {
 			commerceFail(c, err)
 			return true
@@ -202,4 +208,46 @@ func (s *Server) adminQueryPayment(c *gin.Context) {
 		return
 	}
 	writeJSON(c, 200, gin.H{"ok": true, "events": events})
+}
+
+func (s *Server) adminRetryPaymentDelivery(c *gin.Context) {
+	id, ok := idFrom(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Confirm bool   `json:"confirm"`
+		Note    string `json:"note"`
+	}
+	if !bind(c, &input) {
+		return
+	}
+	if !input.Confirm {
+		bad(c, "请确认按原收款重试交付")
+		return
+	}
+	var attempt store.PaymentAttempt
+	if err := s.Store.DB.WithContext(c.Request.Context()).First(&attempt, id).Error; err != nil {
+		fail(c, err)
+		return
+	}
+	gateway := s.Payments.Gateways[attempt.Provider]
+	if gateway == nil {
+		bad(c, "原支付网关尚未配置")
+		return
+	}
+	result, err := gateway.Query(c.Request.Context(), attempt.Number)
+	if err != nil {
+		writeJSON(c, 502, gin.H{"error": "网关核对暂时失败，请稍后重试"})
+		return
+	}
+	if err = s.Store.RecordPayment(c.Request.Context(), id, result, "admin", time.Now().UTC()); err != nil {
+		commerceFail(c, err)
+		return
+	}
+	if err = s.Store.RetryPaymentDelivery(c.Request.Context(), id, adminFrom(c).ID, result, input.Note, c.ClientIP(), time.Now().UTC()); err != nil {
+		commerceFail(c, err)
+		return
+	}
+	writeJSON(c, 200, gin.H{"ok": true})
 }

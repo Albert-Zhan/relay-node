@@ -34,9 +34,10 @@ func (s *Server) requestEmailCode(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Purpose  string `json:"purpose"`
-		Email    string `json:"email"`
-		Password string `json:"password"`
+		CaptchaToken string `json:"captcha_token"`
+		Purpose      string `json:"purpose"`
+		Email        string `json:"email"`
+		Password     string `json:"password"`
 	}
 	if !bind(c, &input) {
 		return
@@ -49,7 +50,17 @@ func (s *Server) requestEmailCode(c *gin.Context) {
 	if !s.portalLimit(c, "mail-target:"+secret.Hash(email), 1, 60) || !s.portalLimit(c, "mail-hour:"+secret.Hash(email), 5, 3600) {
 		return
 	}
-	challenge := store.EmailChallenge{ID: secret.Token(), Purpose: input.Purpose, Email: email, ExpiresAt: time.Now().UTC().Add(10 * time.Minute), CreatedAt: time.Now().UTC()}
+	var captchaVersion int64
+	if input.Purpose == "register" {
+		p, ok := s.checkRegistrationPolicy(c, email, input.CaptchaToken, true)
+		if !ok {
+			return
+		}
+		if p.CaptchaEnabled {
+			captchaVersion = p.Version
+		}
+	}
+	challenge := store.EmailChallenge{CaptchaPolicyVersion: captchaVersion, ID: secret.Token(), Purpose: input.Purpose, Email: email, ExpiresAt: time.Now().UTC().Add(10 * time.Minute), CreatedAt: time.Now().UTC()}
 	deliver := true
 	switch input.Purpose {
 	case "register":
@@ -197,8 +208,9 @@ func (s *Server) applyEmailCode(c *gin.Context) {
 
 func (s *Server) requestPublicEmailCode(c *gin.Context) {
 	var input struct {
-		Purpose string `json:"purpose"`
-		Email   string `json:"email"`
+		CaptchaToken string `json:"captcha_token"`
+		Purpose      string `json:"purpose"`
+		Email        string `json:"email"`
 	}
 	raw, err := io.ReadAll(c.Request.Body)
 	if err != nil {

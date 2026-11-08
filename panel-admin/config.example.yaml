@@ -12,3 +12,9 @@ admin_password: "CHANGE_TO_A_RANDOM_PASSWORD"
 # Relative paths resolve from the working directory, not this file's location.
 web_dir: "web/dist"
 trusted_proxies: []
+
+# Optional operator recipients. SMTP must also be configured to send email.
+operations_emails: []
+# Optional registration challenge; enable it under Operations after setting both.
+turnstile_site_key: ""
+turnstile_secret: ""

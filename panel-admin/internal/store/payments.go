@@ -10,9 +10,11 @@ import (
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/secret"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"strings"
 )
 
 type PaymentAttempt struct {
+	WalletAmount   int64      `json:"wallet_amount"`
 	ID             uint64     `json:"id"`
 	Number         string     `json:"number"`
 	OrderID        uint64     `json:"order_id"`
@@ -49,6 +51,9 @@ type PaymentReceipt struct {
 }
 
 func (s *Store) BeginPayment(ctx context.Context, userID, orderID uint64, version int64, provider string, now time.Time) (PaymentAttempt, error) {
+	return s.BeginPaymentWithWallet(ctx, userID, orderID, version, provider, false, now)
+}
+func (s *Store) BeginPaymentWithWallet(ctx context.Context, userID, orderID uint64, version int64, provider string, useWallet bool, now time.Time) (PaymentAttempt, error) {
 	var result PaymentAttempt
 	err := s.commerceTx(ctx, func(tx *gorm.DB) error {
 		if _, err := commerceUser(tx, userID, version); err != nil {
@@ -61,9 +66,46 @@ func (s *Store) BeginPayment(ctx context.Context, userID, orderID uint64, versio
 		if order.Status != "pending" || order.PaidAt != nil || order.Amount <= 0 || !order.CreatedAt.Add(24*time.Hour).After(now) {
 			return commerceError("订单不可支付，请刷新订单")
 		}
+		mode := "gateway"
+		if useWallet && order.Kind != "topup" {
+			mode = "mixed"
+		}
+		if order.CheckoutMode != "" && order.CheckoutMode != mode {
+			return commerceError("此订单支付方案已确定，变更余额抵扣方式需取消后重新下单")
+		}
+		var paidAttempts int64
+		if err := tx.Model(&PaymentAttempt{}).Where("order_id=? AND paid_at IS NOT NULL", orderID).Count(&paidAttempts).Error; err != nil {
+			return err
+		}
+		if paidAttempts > 0 {
+			return commerceError("此订单已收到付款，正在核对，请勿重复支付")
+		}
+		if order.CheckoutMode == "" {
+			if mode == "mixed" {
+				var wallet Wallet
+				err := tx.First(&wallet, "user_id=?", userID).Error
+				if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+					return err
+				}
+				amount := min(wallet.Balance, order.Amount)
+				if amount == order.Amount {
+					return commerceError("余额已足够，请直接使用余额支付")
+				}
+				if amount > 0 {
+					if err := walletChange(tx, userID, -amount, fmt.Sprintf("reserve:%d", orderID), "组合支付预付余额 "+order.Number, 0); err != nil {
+						return err
+					}
+					order.WalletReserved = amount
+				}
+			}
+			order.CheckoutMode = mode
+			if err := tx.Model(&order).Updates(map[string]any{"checkout_mode": mode, "wallet_reserved": order.WalletReserved}).Error; err != nil {
+				return err
+			}
+		}
 		err := tx.First(&result, "order_id = ? AND provider = ?", orderID, provider).Error
 		if err == nil {
-			if !result.ExpiresAt.After(now) {
+			if result.Status == "closed" || result.PaidAt != nil || !result.ExpiresAt.After(now) {
 				return commerceError("支付单已过期，请取消原订单后重新下单")
 			}
 			return nil
@@ -71,7 +113,7 @@ func (s *Store) BeginPayment(ctx context.Context, userID, orderID uint64, versio
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		result = PaymentAttempt{Number: secret.Token()[:32], OrderID: orderID, UserID: userID, Provider: provider, Amount: order.Amount, Currency: "CNY", Status: "pending", ExpiresAt: now.Add(30 * time.Minute), NextCheckAt: now.Add(30 * time.Second), CreatedAt: now, UpdatedAt: now}
+		result = PaymentAttempt{Number: secret.Token()[:32], OrderID: orderID, UserID: userID, Provider: provider, Amount: order.Amount - order.WalletReserved, WalletAmount: order.WalletReserved, Currency: "CNY", Status: "pending", ExpiresAt: now.Add(30 * time.Minute), NextCheckAt: now.Add(30 * time.Second), CreatedAt: now, UpdatedAt: now}
 		return tx.Create(&result).Error
 	})
 	return result, err
@@ -132,7 +174,7 @@ func (s *Store) RecordPayment(ctx context.Context, id uint64, result payments.Re
 			}
 			attempt.PaidAt, attempt.Status, attempt.Issue = &now, "paid", ""
 			var order CommerceOrder
-			if err := tx.First(&order, attempt.OrderID).Error; err != nil {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order, attempt.OrderID).Error; err != nil {
 				return err
 			}
 			var account PortalAccount
@@ -140,7 +182,12 @@ func (s *Store) RecordPayment(ctx context.Context, id uint64, result payments.Re
 			if accountErr != nil && !errors.Is(accountErr, gorm.ErrRecordNotFound) {
 				return accountErr
 			}
-			if order.PaidAt != nil || user.DeletedAt != nil || accountErr != nil || account.Disabled {
+			if order.PaidAt != nil || (order.CheckoutMode == "mixed" && (order.WalletReserved != attempt.WalletAmount || attempt.Amount+order.WalletReserved != order.Amount)) || user.DeletedAt != nil || accountErr != nil || account.Disabled {
+				if order.PaidAt == nil {
+					if err := releaseOrderReservation(tx, &order); err != nil {
+						return err
+					}
+				}
 				attempt.Status, attempt.Issue = "review", "订单已通过其他支付完成，请核对重复付款"
 				if user.DeletedAt != nil || accountErr != nil || account.Disabled {
 					attempt.Issue = "账户已删除或停用，款项已记录，请联系管理员核对"
@@ -156,6 +203,9 @@ func (s *Store) RecordPayment(ctx context.Context, id uint64, result payments.Re
 						return err
 					}
 					if err = tx.RollbackTo("fulfill").Error; err != nil {
+						return err
+					}
+					if err = releaseOrderReservation(tx, &order); err != nil {
 						return err
 					}
 					attempt.Status, attempt.Issue = "review", "已到账但订单无法交付，请核对商品状态或取消记录"
@@ -199,6 +249,9 @@ func (s *Store) PaymentEvents(ctx context.Context, id uint64) ([]PaymentEvent, e
 	return rows, err
 }
 func PaymentLabel(provider string) string {
+	if strings.HasSuffix(provider, "+wallet") {
+		return PaymentLabel(strings.TrimSuffix(provider, "+wallet")) + " + 余额"
+	}
 	if provider == "alipay" {
 		return "支付宝当面付"
 	}

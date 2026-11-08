@@ -19,16 +19,17 @@ import (
 )
 
 type nodeInput struct {
-	CertificateID uint64            `json:"certificate_id"`
-	Name          string            `json:"name"`
-	Address       string            `json:"address"`
-	Protocol      string            `json:"protocol"`
-	Enabled       bool              `json:"enabled"`
-	SpeedLimit    float64           `json:"speed_limit"`
-	TrafficLimit  int64             `json:"traffic_limit"`
-	TrafficRate   float64           `json:"traffic_rate"`
-	AllowedIPs    []string          `json:"allowed_ips"`
-	Settings      protocol.Settings `json:"settings"`
+	TrafficResetDay int               `json:"traffic_reset_day"`
+	CertificateID   uint64            `json:"certificate_id"`
+	Name            string            `json:"name"`
+	Address         string            `json:"address"`
+	Protocol        string            `json:"protocol"`
+	Enabled         bool              `json:"enabled"`
+	SpeedLimit      float64           `json:"speed_limit"`
+	TrafficLimit    int64             `json:"traffic_limit"`
+	TrafficRate     float64           `json:"traffic_rate"`
+	AllowedIPs      []string          `json:"allowed_ips"`
+	Settings        protocol.Settings `json:"settings"`
 }
 type nodeView struct {
 	AccessState           store.AccessState       `json:"access_state"`
@@ -225,7 +226,7 @@ func (s *Server) saveNode(c *gin.Context) {
 	}
 	settings, _ := json.Marshal(input.Settings)
 	allowed, _ := json.Marshal(input.AllowedIPs)
-	node := store.Node{CertificateID: input.CertificateID, Name: input.Name, Address: input.Address, Protocol: input.Protocol, Enabled: input.Enabled, SpeedLimit: input.SpeedLimit, TrafficLimit: input.TrafficLimit, RateMillis: int64(math.Round(input.TrafficRate * 1000)), AllowedIPs: string(allowed), SettingsCipher: s.Store.Box.Seal(settings, "node.settings.v1")}
+	node := store.Node{TrafficResetDay: input.TrafficResetDay, CertificateID: input.CertificateID, Name: input.Name, Address: input.Address, Protocol: input.Protocol, Enabled: input.Enabled, SpeedLimit: input.SpeedLimit, TrafficLimit: input.TrafficLimit, RateMillis: int64(math.Round(input.TrafficRate * 1000)), AllowedIPs: string(allowed), SettingsCipher: s.Store.Box.Seal(settings, "node.settings.v1")}
 	if c.Param("id") != "" {
 		id, ok := idFrom(c)
 		if !ok {
@@ -400,7 +401,15 @@ func (s *Server) deleteUser(c *gin.Context) {
 	s.mutation(c, "user", "delete", map[string]any{"enabled": false, "deleted_at": time.Now().UTC()})
 }
 func (s *Server) resetNodeTraffic(c *gin.Context) {
-	s.mutation(c, "node", "reset_traffic", map[string]any{"upload": 0, "download": 0, "updated_at": time.Now().UTC()})
+	id, ok := idFrom(c)
+	if !ok {
+		return
+	}
+	if err := s.Store.ResetNodeTraffic(c.Request.Context(), id, adminFrom(c).ID, c.ClientIP(), time.Now().UTC()); err != nil {
+		commerceFail(c, err)
+		return
+	}
+	writeJSON(c, 200, gin.H{"ok": true})
 }
 func (s *Server) resetUserTraffic(c *gin.Context) {
 	s.mutation(c, "user", "reset_traffic", map[string]any{"notification_traffic_epoch": gorm.Expr("notification_traffic_epoch + 1"), "upload": 0, "download": 0, "updated_at": time.Now().UTC()})

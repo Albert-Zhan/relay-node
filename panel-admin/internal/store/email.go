@@ -12,15 +12,16 @@ import (
 )
 
 type EmailChallenge struct {
-	ID             string `gorm:"primaryKey"`
-	Purpose, Email string
-	UserID         uint64
-	SessionVersion int64
-	CodeHash       string
-	Attempts       int
-	ExpiresAt      time.Time
-	ConsumedAt     *time.Time
-	CreatedAt      time.Time
+	CaptchaPolicyVersion int64
+	ID                   string `gorm:"primaryKey"`
+	Purpose, Email       string
+	UserID               uint64
+	SessionVersion       int64
+	CodeHash             string
+	Attempts             int
+	ExpiresAt            time.Time
+	ConsumedAt           *time.Time
+	CreatedAt            time.Time
 }
 type EmailProof struct{ ID, Hash string }
 

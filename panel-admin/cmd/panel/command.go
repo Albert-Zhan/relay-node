@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/config"
+	"github.com/Albert-Zhan/xrayR/panel-admin/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -54,5 +55,29 @@ func newRootCommand(runServer func(context.Context, config.Config) error) *cobra
 		return err
 	}})
 	root.AddCommand(configuration)
+
+	var adminName, reason string
+	adminCmd := &cobra.Command{Use: "admin", Short: "Recover administrator access", Args: cobra.NoArgs}
+	reset := &cobra.Command{Use: "reset-mfa", Short: "Reset an administrator factor and revoke all sessions (requires database credentials)", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		cfg, err := load()
+		if err != nil {
+			return err
+		}
+		s, err := store.Open(cfg.MySQLDSN, cfg.MasterKey)
+		if err != nil {
+			return err
+		}
+		defer s.Close()
+		if err = s.ResetAdminMFA(cmd.Context(), adminName, reason); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), "Administrator MFA reset; all old sessions revoked.")
+		return err
+	}}
+	reset.Flags().StringVar(&adminName, "name", "admin", "Administrator name")
+	reset.Flags().StringVar(&reason, "reason", "", "Reason for the audited offline recovery")
+	reset.MarkFlagRequired("reason")
+	adminCmd.AddCommand(reset)
+	root.AddCommand(adminCmd)
 	return root
 }

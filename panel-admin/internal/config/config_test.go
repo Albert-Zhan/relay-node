@@ -202,3 +202,25 @@ func TestTelegramEnvironmentValidation(t *testing.T) {
 		t.Fatal("weak webhook secret accepted")
 	}
 }
+
+func TestOperationsRecipientsAndTurnstileSettings(t *testing.T) {
+	cleanEnvironment(t)
+	requiredEnv(t)
+	p := writeConfig(t, "panel.yaml", yamlConfig(""))
+	t.Setenv("PANEL_OPERATIONS_EMAILS", "one@example.com,two@example.com")
+	t.Setenv("PANEL_TURNSTILE_SITE_KEY", "site-key")
+	t.Setenv("PANEL_TURNSTILE_SECRET", "server-only-secret")
+	c, err := Load(Options{File: p})
+	if err != nil || len(c.OperationsEmails) != 2 || c.Captcha.SiteKey != "site-key" {
+		t.Fatal(c.OperationsEmails, err)
+	}
+	t.Setenv("PANEL_OPERATIONS_EMAILS", "bad-email")
+	if _, err = Load(Options{File: p}); err == nil {
+		t.Fatal("invalid operational recipient")
+	}
+	t.Setenv("PANEL_OPERATIONS_EMAILS", "")
+	t.Setenv("PANEL_TURNSTILE_SECRET", "")
+	if _, err = Load(Options{File: p}); err == nil {
+		t.Fatal("partial captcha settings")
+	}
+}

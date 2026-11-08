@@ -170,6 +170,9 @@ func AuditTx(db *gorm.DB, admin uint64, action, resource, ip string) error {
 }
 
 func (s *Store) SaveNode(ctx context.Context, node *Node, actor uint64, ip string) error {
+	if node.TrafficResetDay < 0 || node.TrafficResetDay > 31 {
+		return commerceError("节点流量重置日须为 0–31，0 表示关闭")
+	}
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		action := "node.create"
 		if node.ID != 0 {
@@ -178,10 +181,24 @@ func (s *Store) SaveNode(ctx context.Context, node *Node, actor uint64, ip strin
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&old, "id = ? AND deleted_at IS NULL", node.ID).Error; err != nil {
 				return err
 			}
+			node.TrafficCycleStartedAt, node.NextTrafficResetAt, node.LastTrafficResetAt = old.TrafficCycleStartedAt, old.NextTrafficResetAt, old.LastTrafficResetAt
+			if node.TrafficResetDay != old.TrafficResetDay {
+				node.NextTrafficResetAt = nil
+				if node.TrafficResetDay > 0 {
+					next := NextNodeReset(time.Now().UTC(), node.TrafficResetDay)
+					node.NextTrafficResetAt = &next
+				}
+			}
 			node.CreatedAt = old.CreatedAt
 			node.Upload, node.Download = old.Upload, old.Download
 			node.LastSeenAt, node.LastSeenIP = old.LastSeenAt, old.LastSeenIP
 			node.APIKeyHash, node.KeyCipher = old.APIKeyHash, old.KeyCipher
+		}
+		if node.ID == 0 && node.TrafficResetDay > 0 {
+			now := time.Now().UTC()
+			next := NextNodeReset(now, node.TrafficResetDay)
+			node.NextTrafficResetAt = &next
+			node.TrafficCycleStartedAt = &now
 		}
 		if err := tx.Save(node).Error; err != nil {
 			return err

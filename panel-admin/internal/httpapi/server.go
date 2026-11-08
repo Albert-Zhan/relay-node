@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Albert-Zhan/xrayR/panel-admin/internal/captcha"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/checkout"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/config"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/mailer"
@@ -31,6 +32,7 @@ import (
 )
 
 type Server struct {
+	Captcha  captcha.Verifier
 	Messages *messaging.Manager
 	Mail     mailer.Sender
 	Payments *checkout.Manager
@@ -54,6 +56,9 @@ func New(cfg config.Config, s *store.Store, r *redis.Client) (*Server, error) {
 		return nil, errors.New("invalid trusted proxy configuration")
 	}
 	app := &Server{Config: cfg, Store: s, Redis: r, Router: router}
+	if cfg.Captcha.Secret != "" {
+		app.Captcha = captcha.Turnstile{Secret: cfg.Captcha.Secret}
+	}
 	gateways, err := payments.New(cfg)
 	if err != nil {
 		return nil, err
@@ -77,7 +82,7 @@ func New(cfg config.Config, s *store.Store, r *redis.Client) (*Server, error) {
 		c.Header("Referrer-Policy", "no-referrer")
 		c.Header("Cache-Control", "no-store")
 		c.Header("X-Frame-Options", "DENY")
-		c.Header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
+		c.Header("Content-Security-Policy", "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 		defer cancel()
@@ -101,6 +106,9 @@ func New(cfg config.Config, s *store.Store, r *redis.Client) (*Server, error) {
 	})
 	admin.POST("/logout", app.logout)
 	admin.POST("/password", app.changePassword)
+	admin.GET("/security", app.adminSecurity)
+	admin.POST("/security/setup", app.setupAdminTOTP)
+	admin.POST("/security/:action", app.changeAdminTOTP)
 	admin.GET("/dashboard", app.dashboard)
 	admin.GET("/certificates", app.listCertificates)
 	admin.POST("/certificates", app.saveCertificate)
@@ -151,9 +159,13 @@ func New(cfg config.Config, s *store.Store, r *redis.Client) (*Server, error) {
 	managed.POST("/status", app.managedRuntime)
 	app.registerNodeAPI()
 	app.registerPortalAPI(admin)
+	app.registerOperationsAPI(admin)
+	admin.GET("/registration-policy", app.registrationPolicy)
+	admin.PUT("/registration-policy", app.saveRegistrationPolicy)
 	router.GET("/api/public/capabilities", app.paymentCapabilities)
 	admin.GET("/payments", app.adminPayments)
 	admin.POST("/payments/:id/query", app.adminQueryPayment)
+	admin.POST("/payments/:id/fulfill", app.adminRetryPaymentDelivery)
 	admin.GET("/capabilities", app.paymentCapabilities)
 	router.POST("/api/payment/:provider/notify", app.paymentNotify)
 	router.NoRoute(app.static)
@@ -233,8 +245,17 @@ func (s *Server) authenticate(c *gin.Context) {
 		return
 	}
 	var admin store.Admin
-	if err := s.Store.DB.WithContext(c.Request.Context()).Select("id", "name", "session_version").First(&admin, sess.AdminID).Error; err != nil || admin.SessionVersion != sess.Version {
+	if err := s.Store.DB.WithContext(c.Request.Context()).Select("id", "name", "session_version", "mfa_version", "totp_enabled_at").First(&admin, sess.AdminID).Error; err != nil || admin.SessionVersion != sess.Version {
 		abortJSON(c, 401, gin.H{"error": "登录已失效"})
+		return
+	}
+	var active int64
+	if err := s.Store.DB.WithContext(c.Request.Context()).Model(&store.AdminLoginSession{}).Where("id=? AND admin_id=? AND session_version=? AND revoked_at IS NULL AND expires_at>?", secret.Hash(token), admin.ID, sess.Version, time.Now().UTC()).Count(&active).Error; err != nil {
+		abortJSON(c, 503, gin.H{"error": "会话服务暂时不可用"})
+		return
+	}
+	if active != 1 {
+		abortJSON(c, 401, gin.H{"error": "登录已失效，请重新登录"})
 		return
 	}
 	if c.Request.Method != "GET" && c.Request.Method != "HEAD" {
@@ -270,6 +291,7 @@ func (s *Server) login(c *gin.Context) {
 	var input struct {
 		Name     string `json:"name"`
 		Password string `json:"password"`
+		Code     string `json:"code"`
 	}
 	if !bind(c, &input) {
 		return
@@ -292,18 +314,27 @@ func (s *Server) login(c *gin.Context) {
 		writeJSON(c, 401, gin.H{"error": "用户名或密码不正确"})
 		return
 	}
+	if admin.TOTPEnabledAt != nil && input.Code == "" {
+		writeJSON(c, 200, gin.H{"mfa_required": true})
+		return
+	}
 	token := secret.Token()
+	now := time.Now().UTC()
+	if err := s.Store.CreateAdminSession(c.Request.Context(), store.AdminLoginSession{ID: secret.Hash(token), AdminID: admin.ID, SessionVersion: admin.SessionVersion, CreatedAt: now, ExpiresAt: now.Add(8 * time.Hour)}, admin.MFAVersion, admin.PasswordHash, input.Code, c.ClientIP()); err != nil {
+		if errors.Is(err, store.ErrFactor) || errors.Is(err, store.ErrPortalPassword) {
+			writeJSON(c, 401, gin.H{"error": "用户名、密码或双重认证码不正确"})
+		} else {
+			fail(c, err)
+		}
+		return
+	}
 	sess := session{AdminID: admin.ID, Version: admin.SessionVersion, CSRF: secret.Token()}
 	data, _ := json.Marshal(sess)
 	if err := s.Redis.Set(c.Request.Context(), s.key("session:"+secret.Hash(token)), data, 8*time.Hour).Err(); err != nil {
 		writeJSON(c, 503, gin.H{"error": "会话服务暂时不可用"})
 		return
 	}
-	if err := store.AuditTx(s.Store.DB.WithContext(c.Request.Context()), admin.ID, "admin.login", "session", c.ClientIP()); err != nil {
-		s.Redis.Del(c.Request.Context(), s.key("session:"+secret.Hash(token)))
-		fail(c, err)
-		return
-	}
+
 	s.setCookie(c, token, 8*3600)
 	writeJSON(c, 200, gin.H{"role": "admin", "name": admin.Name, "csrf_token": sess.CSRF})
 }
@@ -314,6 +345,10 @@ func (s *Server) setCookie(c *gin.Context, token string, maxAge int) {
 func (s *Server) logout(c *gin.Context) {
 	token, _ := c.Cookie(cookieName)
 	if err := s.Redis.Del(c.Request.Context(), s.key("session:"+secret.Hash(token))).Err(); err != nil {
+		fail(c, err)
+		return
+	}
+	if err := s.Store.DB.WithContext(c.Request.Context()).Model(&store.AdminLoginSession{}).Where("id=? AND admin_id=?", secret.Hash(token), adminFrom(c).ID).Update("revoked_at", time.Now().UTC()).Error; err != nil {
 		fail(c, err)
 		return
 	}

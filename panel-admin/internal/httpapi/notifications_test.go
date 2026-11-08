@@ -266,7 +266,7 @@ func TestNotificationAlertsEpochRenewalLeaseAndRetry(t *testing.T) {
 	db.Model(&store.User{}).Where("id=?", a.UserID).Updates(map[string]any{"upload": 0, "expires_at": now.AddDate(0, 1, 0), "notification_traffic_epoch": gorm.Expr("notification_traffic_epoch+1")})
 	for range 2 {
 		f.app.Redis.Del(ctx, f.app.Config.RedisPrefix+":tg:rate:global", fmt.Sprintf("%s:tg:rate:chat:9001", f.app.Config.RedisPrefix))
-		if _, err := f.app.Messages.DeliverOne(ctx, now.Add(time.Second)); err != nil {
+		if _, err := f.app.Messages.DeliverOne(ctx, time.Now().UTC().Add(time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}

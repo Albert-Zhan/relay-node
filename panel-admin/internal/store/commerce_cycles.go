@@ -57,9 +57,10 @@ func archiveCycle(tx *gorm.DB, u User, service UserService, index int64, boundar
 // runs and restarts cannot activate the same order or reset a cycle twice.
 func (s *Store) RunCommerce(ctx context.Context, now time.Time) (int, error) {
 	now = now.UTC()
-	if err := s.DB.WithContext(ctx).Model(&CommerceOrder{}).Where("status = ? AND created_at <= ?", "pending", now.Add(-24*time.Hour)).Limit(1000).Updates(map[string]any{"status": "cancelled", "updated_at": now}).Error; err != nil {
+	if err := s.ExpirePendingOrders(ctx, now); err != nil {
 		return 0, err
 	}
+
 	var ids []uint64
 	err := s.DB.WithContext(ctx).Raw(`SELECT u.id FROM users u
  LEFT JOIN user_services s ON s.user_id = u.id

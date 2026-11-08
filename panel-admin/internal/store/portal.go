@@ -95,6 +95,9 @@ func (s *Store) SavePortalSite(ctx context.Context, site PortalSiteSettings, act
 // Registration creates an unassigned, inactive proxy user. Logging in does not
 // grant network access; a paid plan or an administrative grant enables service.
 func (s *Store) RegisterPortal(ctx context.Context, name, email, password, ip string, proofs ...EmailProof) (PortalAccount, error) {
+	return s.RegisterPortalWithPolicy(ctx, name, email, password, ip, RegistrationEvidence{}, proofs...)
+}
+func (s *Store) RegisterPortalWithPolicy(ctx context.Context, name, email, password, ip string, evidence RegistrationEvidence, proofs ...EmailProof) (PortalAccount, error) {
 	var account PortalAccount
 	hash, err := PortalPasswordHash(password)
 	if err != nil {
@@ -107,6 +110,16 @@ func (s *Store) RegisterPortal(ctx context.Context, name, email, password, ip st
 		}
 		if !site.RegistrationEnabled {
 			return ErrRegistrationClosed
+		}
+		policy, err := RegistrationPolicyTx(tx, true)
+		if err != nil {
+			return err
+		}
+		if !policy.Allows(email) {
+			return commerceError("此邮箱域名暂不接受注册")
+		}
+		if policy.CaptchaEnabled && (!evidence.CaptchaVerified || evidence.PolicyVersion != policy.Version) {
+			return ErrRegistrationPolicy
 		}
 		raw, err := json.Marshal(protocol.Credentials{UUID: secret.UUID(), Password: secret.Token()})
 		if err != nil {

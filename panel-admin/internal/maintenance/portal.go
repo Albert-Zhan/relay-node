@@ -31,6 +31,9 @@ func (p *Portal) Run(ctx context.Context) {
 				break
 			}
 		}
+		if err := p.Store.DB.WithContext(work).Where("expires_at < ?", time.Now().UTC().AddDate(0, 0, -30)).Limit(1000).Delete(&store.AdminLoginSession{}).Error; err != nil && ctx.Err() == nil {
+			log.Print("admin session cleanup deferred")
+		}
 		cancel()
 		select {
 		case <-ctx.Done():

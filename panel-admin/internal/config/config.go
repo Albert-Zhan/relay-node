@@ -32,6 +32,8 @@ type Config struct {
 	Alipay                                                     Alipay
 	Cryptomus                                                  Cryptomus
 	Telegram                                                   Telegram
+	OperationsEmails                                           []string
+	Captcha                                                    Captcha
 }
 
 // Secrets are startup settings and are never returned by the HTTP API.
@@ -39,6 +41,7 @@ type Mail struct{ Address, Username, Password, From, TLS string }
 type Alipay struct{ AppID, PrivateKey, PublicKey, SellerID string }
 type Cryptomus struct{ Merchant, Key string }
 type Telegram struct{ Token, Username, WebhookSecret string }
+type Captcha struct{ SiteKey, Secret string }
 
 // Options selects a single file. An empty File loads an optional .env from the
 // working directory. Explicit files must exist. No process environment is mutated.
@@ -48,6 +51,9 @@ type Options struct {
 }
 
 type values struct {
+	OperationsEmails      []string `mapstructure:"operations_emails"`
+	TurnstileSiteKey      string   `mapstructure:"turnstile_site_key"`
+	TurnstileSecret       string   `mapstructure:"turnstile_secret"`
 	TelegramToken         string   `mapstructure:"telegram_token"`
 	TelegramUsername      string   `mapstructure:"telegram_username"`
 	TelegramWebhookSecret string   `mapstructure:"telegram_webhook_secret"`
@@ -78,7 +84,7 @@ var defaults = map[string]string{
 	"listen": "127.0.0.1:8080", "public_url": "http://127.0.0.1:8080",
 	"redis_prefix": "panel-admin", "web_dir": "web/dist", "admin_name": "admin",
 }
-var keys = []string{"listen", "public_url", "mysql_dsn", "redis_url", "redis_prefix", "web_dir", "admin_name", "admin_password", "master_key", "trusted_proxies", "smtp_address", "smtp_username", "smtp_password", "smtp_from", "smtp_tls", "alipay_app_id", "alipay_private_key", "alipay_public_key", "alipay_seller_id", "cryptomus_merchant", "cryptomus_key", "telegram_token", "telegram_username", "telegram_webhook_secret"}
+var keys = []string{"operations_emails", "turnstile_site_key", "turnstile_secret", "listen", "public_url", "mysql_dsn", "redis_url", "redis_prefix", "web_dir", "admin_name", "admin_password", "master_key", "trusted_proxies", "smtp_address", "smtp_username", "smtp_password", "smtp_from", "smtp_tls", "alipay_app_id", "alipay_private_key", "alipay_public_key", "alipay_seller_id", "cryptomus_merchant", "cryptomus_key", "telegram_token", "telegram_username", "telegram_webhook_secret"}
 
 func Load(opts Options) (Config, error) {
 	var empty Config
@@ -154,6 +160,8 @@ func Load(opts Options) (Config, error) {
 		raw.AdminName = defaults["admin_name"]
 	}
 	c := Config{Listen: raw.Listen, PublicURL: strings.TrimRight(raw.PublicURL, "/"), MySQLDSN: raw.MySQLDSN, RedisURL: raw.RedisURL, RedisPrefix: raw.RedisPrefix, WebDir: raw.WebDir, AdminName: raw.AdminName, AdminPassword: raw.AdminPassword, TrustedProxies: raw.TrustedProxies}
+	c.OperationsEmails = raw.OperationsEmails
+	c.Captcha = Captcha{raw.TurnstileSiteKey, raw.TurnstileSecret}
 	c.Mail = Mail{raw.SMTPAddress, raw.SMTPUsername, raw.SMTPPassword, raw.SMTPFrom, raw.SMTPTLS}
 	c.Alipay = Alipay{raw.AlipayAppID, raw.AlipayPrivateKey, raw.AlipayPublicKey, raw.AlipaySellerID}
 	c.Cryptomus = Cryptomus{raw.CryptomusMerchant, raw.CryptomusKey}
@@ -230,6 +238,22 @@ func (c *Config) Validate() error {
 		if botIDErr != nil || botID == 0 || !regexp.MustCompile(`^[0-9]{1,20}:[A-Za-z0-9_-]{20,200}$`).MatchString(c.Telegram.Token) || !regexp.MustCompile(`^[A-Za-z0-9_]{5,32}$`).MatchString(c.Telegram.Username) || !regexp.MustCompile(`^[A-Za-z0-9_-]{32,256}$`).MatchString(c.Telegram.WebhookSecret) {
 			return errors.New("telegram_token, telegram_username and a 32–256 character telegram_webhook_secret are required")
 		}
+	}
+	if len(c.OperationsEmails) > 10 {
+		return errors.New("operations_emails supports at most 10 addresses")
+	}
+	for i, value := range c.OperationsEmails {
+		address, e := mail.ParseAddress(value)
+		if e != nil || address.Address != value || strings.ContainsAny(value, "\r\n") {
+			return errors.New("operations_emails must contain plain email addresses")
+		}
+		c.OperationsEmails[i] = strings.ToLower(value)
+	}
+	if (c.Captcha.SiteKey == "") != (c.Captcha.Secret == "") {
+		return errors.New("turnstile_site_key and turnstile_secret are both required")
+	}
+	if len(c.Captcha.SiteKey) > 200 || len(c.Captcha.Secret) > 200 || strings.ContainsAny(c.Captcha.SiteKey+c.Captcha.Secret, "\r\n") {
+		return errors.New("invalid Turnstile configuration")
 	}
 	proxies := make([]string, 0, len(c.TrustedProxies))
 	for _, value := range c.TrustedProxies {

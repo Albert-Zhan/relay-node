@@ -153,6 +153,7 @@ func (s *Server) portalRegister(c *gin.Context) {
 		Email        string `json:"email"`
 		Password     string `json:"password"`
 		Confirmation string `json:"password_confirmation"`
+		CaptchaToken string `json:"captcha_token"`
 		ChallengeID  string `json:"challenge_id"`
 		Code         string `json:"code"`
 	}
@@ -186,6 +187,11 @@ func (s *Server) portalRegister(c *gin.Context) {
 		writeJSON(c, 403, gin.H{"error": "当前暂未开放注册，请联系管理员"})
 		return
 	}
+	policy, allowed := s.checkRegistrationPolicy(c, email, input.CaptchaToken, s.Mail == nil)
+	if !allowed {
+		return
+	}
+	evidence := store.RegistrationEvidence{PolicyVersion: policy.Version, CaptchaVerified: policy.CaptchaEnabled && s.Mail == nil}
 	var proofs []store.EmailProof
 	if s.Mail != nil {
 		row, proof, ok := s.emailProof(c, input.ChallengeID, input.Code)
@@ -196,9 +202,18 @@ func (s *Server) portalRegister(c *gin.Context) {
 			bad(c, store.ErrEmailCode.Error())
 			return
 		}
+		if policy.CaptchaEnabled && row.CaptchaPolicyVersion != policy.Version {
+			bad(c, "请完成人机验证后重新获取邮箱验证码")
+			return
+		}
+		evidence.CaptchaVerified = policy.CaptchaEnabled
 		proofs = append(proofs, proof)
 	}
-	account, err := s.Store.RegisterPortal(c.Request.Context(), input.Name, email, input.Password, c.ClientIP(), proofs...)
+	account, err := s.Store.RegisterPortalWithPolicy(c.Request.Context(), input.Name, email, input.Password, c.ClientIP(), evidence, proofs...)
+	if errors.Is(err, store.ErrRegistrationPolicy) {
+		bad(c, err.Error())
+		return
+	}
 	if errors.Is(err, store.ErrEmailCode) {
 		bad(c, err.Error())
 		return
@@ -209,6 +224,11 @@ func (s *Server) portalRegister(c *gin.Context) {
 	}
 	if errors.Is(err, gorm.ErrDuplicatedKey) {
 		writeJSON(c, 409, gin.H{"error": "邮箱不可用，请登录或联系管理员"})
+		return
+	}
+	var registrationError *store.CommerceError
+	if errors.As(err, &registrationError) {
+		bad(c, registrationError.Message)
 		return
 	}
 	if err != nil {

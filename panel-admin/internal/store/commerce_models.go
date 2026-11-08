@@ -72,6 +72,9 @@ type OrderSnapshot struct {
 	Price   ProductPrice `json:"price"`
 }
 type CommerceOrder struct {
+	CheckoutMode   string         `json:"checkout_mode"`
+	WalletReserved int64          `json:"wallet_reserved"`
+	WalletPaid     int64          `json:"wallet_paid"`
 	ID             uint64         `json:"id"`
 	Number         string         `json:"number"`
 	UserID         uint64         `json:"user_id"`
