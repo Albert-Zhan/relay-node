@@ -4,7 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"regexp"
 
-	"github.com/XrayR-project/XrayR/common/audit"
+	"github.com/Albert-Zhan/relay-node/common/audit"
 )
 
 const (

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 type AuditStats struct {

@@ -24,9 +24,10 @@ jobs:
           VERSION=ci bash scripts/package.sh
           python3 - <<'PYTHON'
           import zipfile
-          with zipfile.ZipFile('dist/XrayR-linux-64.zip') as archive:
+          with zipfile.ZipFile('dist/relay-node-linux-64.zip') as archive:
               names = {name.removeprefix('./') for name in archive.namelist()}
-              assert {'README.md', 'README-en.md', 'config.yml', 'geoip.dat', 'geosite.dat', 'docs/configuration.md'} <= names
+              assert {'relay-node', 'release/relay-node.service', 'README.md', 'README-en.md', 'config.yml', 'geoip.dat', 'geosite.dat', 'docs/configuration.md'} <= names
+              assert not any('xrayr' in name.lower() for name in names)
               assert {name for name in names if '/' not in name and name.startswith('README')} == {'README.md', 'README-en.md'}
           PYTHON
       - run: python3 scripts/test_vulnerability_baseline.py
@@ -48,7 +49,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - run: bash scripts/build.sh dist/XrayR
+      - run: bash scripts/build.sh dist/relay-node
         env:
           GOOS: linux
           GOARCH: ${{ matrix.arch }}
@@ -70,10 +71,10 @@ jobs:
         with:
           context: .
           load: true
-          tags: xrayr:ci
+          tags: relay-node:ci
           platforms: linux/${{ matrix.arch }}
-          cache-from: type=gha,scope=xrayr-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=xrayr-${{ matrix.arch }}
+          cache-from: type=gha,scope=relay-node-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=relay-node-${{ matrix.arch }}
           build-args: |
             VERSION=ci
             COMMIT=${{ github.sha }}
@@ -81,7 +82,7 @@ jobs:
       - name: Verify target architecture
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
-        run: test "$(docker image inspect xrayr:ci --format '{{.Architecture}}')" = "$EXPECTED_ARCH"
+        run: test "$(docker image inspect relay-node:ci --format '{{.Architecture}}')" = "$EXPECTED_ARCH"
       - name: Exercise node container and Compose
         if: matrix.arch == 'amd64'
-        run: bash scripts/test-docker.sh xrayr:ci
+        run: bash scripts/test-docker.sh relay-node:ci

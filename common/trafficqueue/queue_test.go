@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 func TestRecoveryLockAndCapacity(t *testing.T) {
@@ -71,7 +71,7 @@ func TestRecoveryLockAndCapacity(t *testing.T) {
 	}
 }
 func TestCrashHelper(t *testing.T) {
-	dir := os.Getenv("XRAYR_TEST_QUEUE_CRASH")
+	dir := os.Getenv("RELAY_NODE_TEST_QUEUE_CRASH")
 	if dir == "" {
 		return
 	}
@@ -94,7 +94,7 @@ func TestCrashHelper(t *testing.T) {
 func TestCommittedWALSurvivesSIGKILL(t *testing.T) {
 	dir := t.TempDir()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestCrashHelper$")
-	cmd.Env = append(os.Environ(), "XRAYR_TEST_QUEUE_CRASH="+dir)
+	cmd.Env = append(os.Environ(), "RELAY_NODE_TEST_QUEUE_CRASH="+dir)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

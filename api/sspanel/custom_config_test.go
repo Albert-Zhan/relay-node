@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 func TestCustomConfigSupportsLegacyAndCurrentScalars(t *testing.T) {

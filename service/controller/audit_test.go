@@ -5,10 +5,10 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/app/mydispatcher"
-	"github.com/XrayR-project/XrayR/common/rule"
-	"github.com/XrayR-project/XrayR/common/trafficqueue"
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
+	"github.com/Albert-Zhan/relay-node/common/rule"
+	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
 )
 
 type auditFake struct {

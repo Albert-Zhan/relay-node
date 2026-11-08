@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/common/mylego"
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/common/mylego"
 	log "github.com/sirupsen/logrus"
 )
 

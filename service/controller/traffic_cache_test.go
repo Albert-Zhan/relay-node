@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/app/mydispatcher"
-	"github.com/XrayR-project/XrayR/common/limiter"
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
+	"github.com/Albert-Zhan/relay-node/common/limiter"
 )
 
 func TestTrafficCacheFollowsCounterAndNodeLifecycle(t *testing.T) {

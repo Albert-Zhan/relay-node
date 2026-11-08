@@ -2,11 +2,11 @@
 # Run on a Linux Docker host against a locally built image; no public panel needed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-image="${1:-xrayr:ci}"
+image="${1:-relay-node:ci}"
 work="$(mktemp -d)"
-export XRAYR_CONFIG_DIR="$work/node" XRAYR_IMAGE="$image"
-export XRAYR_UID=0 XRAYR_GID=0
-project="xrayr-test-$$"
+export RELAY_NODE_CONFIG_DIR="$work/node" RELAY_NODE_IMAGE="$image"
+export RELAY_NODE_UID=0 RELAY_NODE_GID=0
+project="relay-node-test-$$"
 mock_pid=''
 compose=(docker compose -f docker-compose.yml -p "$project")
 cleanup() {
@@ -24,18 +24,18 @@ cleanup() {
 trap cleanup EXIT
 # Keep the private state directory owned by the host test user. The root
 # container writes 0600 SQLite files; host ownership permits cleanup afterward.
-mkdir -p "$XRAYR_CONFIG_DIR/data"
-chmod 700 "$XRAYR_CONFIG_DIR/data"
+mkdir -p "$RELAY_NODE_CONFIG_DIR/data"
+chmod 700 "$RELAY_NODE_CONFIG_DIR/data"
 "${compose[@]}" config --quiet
 docker compose -f release/compose.yml config --quiet
 docker run --rm "$image" version
-"${compose[@]}" run --rm --no-deps xrayr init
-if "${compose[@]}" run --rm --no-deps xrayr init; then
+"${compose[@]}" run --rm --no-deps relay-node init
+if "${compose[@]}" run --rm --no-deps relay-node init; then
   echo 'init overwrote an existing configuration' >&2
   exit 1
 fi
-"${compose[@]}" run --rm --no-deps xrayr --check
-if "${compose[@]}" run --rm --no-deps --entrypoint sh xrayr -c 'touch /usr/local/must-not-write'; then
+"${compose[@]}" run --rm --no-deps relay-node --check
+if "${compose[@]}" run --rm --no-deps --entrypoint sh relay-node -c 'touch /usr/local/must-not-write'; then
   echo 'container root filesystem was writable' >&2
   exit 1
 fi
@@ -50,7 +50,7 @@ for attempt in $(seq 1 60); do
   sleep 1
 done
 if [[ "$ready" != 1 ]]; then cat "$work/mockpanel.log"; exit 1; fi
-"${compose[@]}" run --rm -T --no-deps --entrypoint sh xrayr -c 'cat > /etc/XrayR/config.yml' <<'YAML'
+"${compose[@]}" run --rm -T --no-deps --entrypoint sh relay-node -c 'cat > /etc/relay-node/config.yml' <<'YAML'
 ApiHost: http://127.0.0.1:19897
 ApiKey: dev-token
 NodeID: 1
@@ -70,7 +70,7 @@ for _ in range(60):
 else:
     raise SystemExit('container failed to open the panel-specified listener')
 PY
-container="$("${compose[@]}" ps -q xrayr)"
+container="$("${compose[@]}" ps -q relay-node)"
 docker inspect "$container" > "$work/container.json"
 python3 - "$work/container.json" <<'PY'
 import json,sys

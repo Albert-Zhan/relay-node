@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 func TestRedisHandshakeHonorsAdmissionDeadline(t *testing.T) {

@@ -4,23 +4,23 @@
 
 ## 命令
 
-以下 `XrayR` 可替换为源码构建路径 `./dist/XrayR`。
+RelayNode 的可执行文件名为 `relay-node`，以下命令可替换为源码构建路径 `./dist/relay-node`。
 
 ```bash
-XrayR --help
-XrayR version
-XrayR init
-XrayR init --full --output backend.yml
-XrayR -c /etc/XrayR/config.yml --check
-XrayR -c /etc/XrayR/config.yml
-XrayR x25519
+relay-node --help
+relay-node version
+relay-node init
+relay-node init --full --output backend.yml
+relay-node -c /etc/relay-node/config.yml --check
+relay-node -c /etc/relay-node/config.yml
+relay-node x25519
 ```
 
 `-c` / `--config` 默认 `config.yml`。`version` 显示版本、提交和构建时间。`x25519` 生成 REALITY 密钥，扩展场景才需要；它会显示私钥，注意保存和保密。
 
 ## 生成配置
 
-`XrayR init` 生成三个字段：`ApiHost`、`ApiKey`、`NodeID`。普通 TLS、SS2022 等协议由面板下发决定。`--full` 增加可选 Backend 参考，日常使用无需复制这些默认值。
+`relay-node init` 生成三个字段：`ApiHost`、`ApiKey`、`NodeID`。普通 TLS、SS2022 等协议由面板下发决定。`--full` 增加可选 Backend 参考，日常使用无需复制这些默认值。
 
 默认输出到全局 `--config` 指定的文件，未指定时为 `config.yml`；`--output` 优先。父目录必须存在，Unix 权限为 `0600`，已有文件不会被覆盖。手动复制 `.example` 时要另存为 `.yml` / `.yaml`，读取器不直接接受 `.example` 后缀。
 
@@ -34,7 +34,7 @@ XrayR x25519
 4. 前台正常启动。程序先获取节点、用户、规则，并验证协议与证书，之后才启动受控监听。托管证书首次未就绪的节点保持等待并轮询，不影响其他可用节点。
 5. 用真实订阅客户端产生少量流量，核对面板计量，再交给 systemd / Docker 管理。
 
-未知 `sort`、不支持的传统 SS / TUIC、`h2/http`、不合法的监听端口和 SS2022 密钥都有明确启动提示。当前没有 `doctor`、内置状态 HTTP 服务或独立核心下载切换命令；模拟面板的 `/healthz` 不属于 XrayR。
+未知 `sort`、不支持的传统 SS / TUIC、`h2/http`、不合法的监听端口和 SS2022 密钥都有明确启动提示。当前没有 `doctor`、内置状态 HTTP 服务或独立核心下载切换命令；模拟面板的 `/healthz` 不属于 RelayNode。
 
 ## 配置、面板更新与停用
 
@@ -51,8 +51,8 @@ DNS、路由、自定义出入站和本地规则文件不单独监听。修改�
 前台使用 Ctrl+C，服务部署使用对应管理命令：
 
 ```bash
-sudo systemctl stop XrayR
-docker stop --time 90 xrayr
+sudo systemctl stop relay-node
+docker compose stop --timeout 90 relay-node
 ```
 
 SIGINT / SIGTERM 取消轮询、关闭受控连接、采集计量并尝试最终上报。连接收尾和上报有各自超时，多节点停止时间会累计，ACME 操作也可能延迟停止。
@@ -70,8 +70,8 @@ IP 限制计算不同来源 IP，在线列表包含最近两分钟有活动的 I
 使用 RelayPanel 时，可在后台的“访问审计”管理域名、IP/CIDR 和正则规则，设置拦截或仅记录，查看节点上报的命中日志。规则错误保留上一版有效配置；事件 ID 用于审计重试去重；流量优先使用 RelayPanel 声明的幂等扩展，未声明扩展的面板使用 `/mod_mu` 接口。详见[访问审计说明](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/detection.md)。
 
 ```bash
-sudo journalctl -u XrayR -f
-docker logs --tail 100 -f xrayr
+sudo journalctl -u relay-node -f
+docker compose logs --tail 100 -f relay-node
 ```
 
 ## 证书维护

@@ -13,11 +13,11 @@ import (
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/infra/conf"
 
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/api/sspanel"
-	_ "github.com/XrayR-project/XrayR/cmd/distro/all"
-	"github.com/XrayR-project/XrayR/common/mylego"
-	. "github.com/XrayR-project/XrayR/service/controller"
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/api/sspanel"
+	_ "github.com/Albert-Zhan/relay-node/cmd/distro/all"
+	"github.com/Albert-Zhan/relay-node/common/mylego"
+	. "github.com/Albert-Zhan/relay-node/service/controller"
 )
 
 func TestController(t *testing.T) {

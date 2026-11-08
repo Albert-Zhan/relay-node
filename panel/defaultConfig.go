@@ -1,6 +1,6 @@
 package panel
 
-import "github.com/XrayR-project/XrayR/service/controller"
+import "github.com/Albert-Zhan/relay-node/service/controller"
 
 func getDefaultLogConfig() *LogConfig {
 	return &LogConfig{

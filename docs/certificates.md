@@ -7,7 +7,7 @@
 | 面板下发                                                   | 节点行为                                                                                 | 续期责任                                   |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------ |
 | 没有证书扩展，包括官方 SSPanel                             | 默认读取 `certs/<NodeID>/fullchain.pem`、`privkey.pem`；显式 `Backend.CertConfig` 仍生效 | 外部工具，或显式配置的节点本地 ACME        |
-| `extensions.xrayr.version=1` 且 `certificate.source=panel` | 使用绑定证书 ID / 版本，通过独立接口下载、校验并缓存                                     | RelayPanel 后台任务；上传模式需管理员更新 |
+| `extensions.relay_node.version=1` 且 `certificate.source=panel` | 使用绑定证书 ID / 版本，通过独立接口下载、校验并缓存                                     | RelayPanel 后台任务；上传模式需管理员更新 |
 
 仅根据明确扩展选择策略，不根据字段缺失推测面板使用 PHP 或 Go。REALITY、SS2022、未启用 TLS 的节点不申请证书；REALITY 仍使用其独立密钥。
 
@@ -15,7 +15,7 @@
 
 1. 在 RelayPanel“证书管理”创建 DNS 自动签发证书或上传 PEM 证书 / 私钥。
 2. 编辑普通 TLS 节点，设置 SNI，在“证书来源”选择证书。证书域名必须覆盖 SNI；未设置 SNI 时覆盖节点连接地址。
-3. 使用兼容本扩展的 XrayR，保留 `ApiHost`、`ApiKey`、`NodeID` 三个字段即可。生产 `ApiHost` 必须为 HTTPS。
+3. 使用兼容本扩展的 RelayNode，保留 `ApiHost`、`ApiKey`、`NodeID` 三个字段即可。生产 `ApiHost` 必须为 HTTPS。
 4. 查看面板中期望版本与各节点实际应用版本；证书更新在下一轮节点同步后生效。
 
 私钥接口使用节点独立接入密钥作为 Bearer，不放入 URL；禁止重定向，生产必须 HTTPS。本机 loopback HTTP 仅用于开发。反代终止 TLS 时需设置面板可信代理，详见面板部署文档。

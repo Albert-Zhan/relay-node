@@ -10,9 +10,9 @@ import (
 	"reflect"
 	"strconv"
 
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/common/managedcert"
-	"github.com/XrayR-project/XrayR/common/mylego"
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/common/managedcert"
+	"github.com/Albert-Zhan/relay-node/common/mylego"
 )
 
 func (c *Controller) certificateConfig(node *api.NodeInfo, locked bool) (*Config, *api.CertificateStatus, error) {

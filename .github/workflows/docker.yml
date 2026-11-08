@@ -40,8 +40,8 @@ jobs:
         id: build
         with:
           context: .
-          cache-from: type=gha,scope=xrayr-${{ matrix.artifact }}
-          cache-to: type=gha,mode=max,scope=xrayr-${{ matrix.artifact }}
+          cache-from: type=gha,scope=relay-node-${{ matrix.artifact }}
+          cache-to: type=gha,mode=max,scope=relay-node-${{ matrix.artifact }}
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |

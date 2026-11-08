@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/common/trafficqueue"
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
 )
 
 func (c *Controller) SetTrafficQueue(q *trafficqueue.Queue) { c.trafficQueue = q }

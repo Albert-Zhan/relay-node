@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/panel"
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/panel"
 	"github.com/fsnotify/fsnotify"
 	"github.com/go-viper/mapstructure/v2"
 	log "github.com/sirupsen/logrus"
@@ -25,7 +25,7 @@ import (
 var (
 	cfgFile     string
 	checkConfig bool
-	rootCmd     = &cobra.Command{Use: "XrayR", SilenceUsage: true, RunE: func(_ *cobra.Command, _ []string) error { return run() }}
+	rootCmd     = &cobra.Command{Use: "relay-node", SilenceUsage: true, RunE: func(_ *cobra.Command, _ []string) error { return run() }}
 )
 
 func init() {

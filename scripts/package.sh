@@ -9,13 +9,13 @@ name="$(jq -er --arg key "$key" '.[$key].friendlyName' scripts/release-targets.j
 stage="$(mktemp -d)"
 archive_work="$(mktemp -d)"
 trap 'rm -rf "$stage" "$archive_work"' EXIT
-binary=XrayR
-if [[ "$GOOS" == windows ]]; then binary=XrayR.exe; fi
+binary=relay-node
+if [[ "$GOOS" == windows ]]; then binary=relay-node.exe; fi
 bash scripts/build.sh "$stage/$binary"
 cp README.md README-en.md LICENSE "$stage/"
 cp -R docs security "$stage/"
 mkdir -p "$stage/release/config"
-cp release/XrayR.service release/compose.yml "$stage/release/"
+cp release/relay-node.service release/compose.yml "$stage/release/"
 cp release/config/*.yml.example "$stage/release/config/"
 cp release/config/config.yml.example "$stage/config.yml"
 for file in dns.json route.json custom_inbound.json custom_outbound.json rulelist geoip.dat geosite.dat; do
@@ -25,7 +25,7 @@ done
 epoch="${SOURCE_DATE_EPOCH:-$(git show -s --format=%ct HEAD)}"
 find "$stage" -exec touch -d "@$epoch" {} +
 mkdir -p dist
-archive="XrayR-$name.zip"
+archive="relay-node-$name.zip"
 archive_path="$(pwd)/dist/$archive"
 (cd "$stage" && zip -X -q -9 -r "$archive_work/$archive" ./*)
 mv "$archive_work/$archive" "$archive_path"

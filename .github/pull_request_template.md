@@ -10,4 +10,4 @@ include defaults and supported panel/client combinations.
 - [ ] Panel API changes cover validation, authentication and secret handling
 - [ ] User-facing documentation and configuration examples updated
 
-See the [maintenance guide](https://github.com/Albert-Zhan/relay-node/blob/dev/CONTRIBUTING.md).
+See the [maintenance guide](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md).

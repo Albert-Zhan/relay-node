@@ -8,7 +8,7 @@ import (
 	"github.com/xtls/xray-core/proxy/trojan"
 	"github.com/xtls/xray-core/proxy/vless"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 func (c *Controller) buildVmessUser(userInfo *[]api.UserInfo) (users []*protocol.User) {

@@ -12,14 +12,14 @@ go mod download
 go mod tidy -diff
 go vet ./...
 go test -timeout 3m ./...
-if [[ "${XRAYR_RACE:-1}" == 1 ]]; then
+if [[ "${RELAY_NODE_RACE:-1}" == 1 ]]; then
   CGO_ENABLED=1 go test -race -timeout 3m ./...
 fi
-bash scripts/build.sh dist/XrayR
+bash scripts/build.sh dist/relay-node
 # Exercise the real Cobra command tree and both embedded configuration examples.
 setup_dir="$(mktemp -d)"
 trap 'rm -rf "$setup_dir"' EXIT
-./dist/XrayR --config "$setup_dir/config.yml" init
-./dist/XrayR --config "$setup_dir/config.yml" --check
-./dist/XrayR init --full --output "$setup_dir/backend.yml"
-./dist/XrayR --config "$setup_dir/backend.yml" --check
+./dist/relay-node --config "$setup_dir/config.yml" init
+./dist/relay-node --config "$setup_dir/config.yml" --check
+./dist/relay-node init --full --output "$setup_dir/backend.yml"
+./dist/relay-node --config "$setup_dir/backend.yml" --check

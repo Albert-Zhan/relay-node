@@ -25,17 +25,17 @@ func TestCertificatePathsAreInstanceScoped(t *testing.T) {
 }
 
 func TestDNSCredentialsRestored(t *testing.T) {
-	t.Setenv("XRAYR_TEST_DNS_KEY", "original")
-	client := &LegoCMD{C: &CertConfig{DNSEnv: map[string]string{"XRAYR_TEST_DNS_KEY": "temporary"}}}
+	t.Setenv("RELAY_NODE_TEST_DNS_KEY", "original")
+	client := &LegoCMD{C: &CertConfig{DNSEnv: map[string]string{"RELAY_NODE_TEST_DNS_KEY": "temporary"}}}
 	cleanup, err := client.setDNSEnv()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if os.Getenv("XRAYR_TEST_DNS_KEY") != "temporary" {
+	if os.Getenv("RELAY_NODE_TEST_DNS_KEY") != "temporary" {
 		t.Fatal("temporary value not applied")
 	}
 	cleanup()
-	if os.Getenv("XRAYR_TEST_DNS_KEY") != "original" {
+	if os.Getenv("RELAY_NODE_TEST_DNS_KEY") != "original" {
 		t.Fatal("DNS credentials leaked")
 	}
 }

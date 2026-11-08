@@ -22,7 +22,7 @@ Backend:
   DisableGetRule: false
   DisableUploadTraffic: false
   # 无面板证书扩展时，TLS 默认读取配置文件旁 certs/<NodeID>/fullchain.pem 和 privkey.pem。
-  # Panel Admin 托管与自动续期见 docs/certificates.md；本地路径 / ACME 见 docs/configuration.md。
+  # RelayPanel 托管与自动续期见 docs/certificates.md；本地路径 / ACME 见 docs/configuration.md。
 
 # 多节点时删除顶部三个连接字段，改用：
 # Nodes:

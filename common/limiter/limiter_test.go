@@ -14,7 +14,7 @@ import (
 	"github.com/xtls/xray-core/common/buf"
 	"golang.org/x/time/rate"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 func TestDeviceReservationsSurviveReports(t *testing.T) {

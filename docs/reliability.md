@@ -2,11 +2,11 @@
 
 ## 默认行为
 
-XrayR 按周期采集内核流量计数，写入本机 SQLite 的不可变批次，再向面板上报。收到明确成功确认后才删除本地批次。数据库只保存面板/节点身份、用户 ID、原始字节和批次信息，不保存 API 密钥或用户协议凭据。
+RelayNode 按周期采集内核流量计数，写入本机 SQLite 的不可变批次，再向面板上报。收到明确成功确认后才删除本地批次。数据库只保存面板/节点身份、用户 ID、原始字节和批次信息，不保存 API 密钥或用户协议凭据。
 
 - 普通启动默认使用配置目录的 `data/traffic.db`，无需增加接入字段。
-- `StateDir` 可指定数据目录。未填写时先读取 `XRAYR_STATE_DIR` 环境变量，否则使用配置目录下 `data/`。相对路径以配置目录为基准。
-- systemd 示例通过 `StateDirectory=xrayr` 创建 `/var/lib/xrayr`，并自动设置环境变量及目录权限。
+- `StateDir` 可指定数据目录。未填写时先读取 `RELAY_NODE_STATE_DIR` 环境变量，否则使用配置目录下 `data/`。相对路径以配置目录为基准。
+- systemd 示例通过 `StateDirectory=relay-node` 创建 `/var/lib/relay-node`，并自动设置环境变量及目录权限。
 - `TrafficQueueLimitMiB` 默认 `256`，可选范围 `16–4096`，限制待报 JSON 正文的总字节数；SQLite 索引、空闲页、WAL 另占空间。另有最多 100000 批次的限制。
 - 一批最多 500 行，每方向最多 1 TiB；单用户积压也会拆分。每轮最多发送 20 个已落盘批次，并受上报时限约束。配置同步、网络上报和审计落盘独立调度；请求期间释放状态锁，积压补报不会阻塞下一轮配置同步。
 
@@ -15,17 +15,17 @@ ApiHost: https://panel.example.com
 ApiKey: YOUR_NODE_KEY
 NodeID: 1
 # 以下可选；普通部署无需填写。
-StateDir: /var/lib/xrayr
+StateDir: /var/lib/relay-node
 TrafficQueueLimitMiB: 256
 ```
 
-队列按面板地址和节点 ID 隔离，轮换 API 密钥或改变协议不会改变身份。同一数据目录只允许一个 XrayR 进程使用。主配置重载会先关闭旧实例再复用队列；修改 `StateDir` 需要停止进程并显式迁移数据，不支持在线切换目录。
+队列按面板地址和节点 ID 隔离，轮换 API 密钥或改变协议不会改变身份。同一数据目录只允许一个 RelayNode 进程使用。主配置重载会先关闭旧实例再复用队列；修改 `StateDir` 需要停止进程并显式迁移数据，不支持在线切换目录。
 
 同轮补报使用固定计量快照，上报期间新采集的流量进入后续批次。队列容量和积压汇总与明细在同一个 SQLite 事务内更新，确认失败时一并回滚；启动时从已提交明细校准汇总。
 
 ## RelayPanel 幂等计量
 
-RelayPanel 在节点响应的 `extensions.xrayr` 中声明 `traffic_version: 1`。XrayR 使用 HTTPS + Bearer 节点密钥调用 `/api/node/v1/traffic`；仅 loopback HTTP 开发环境可例外。
+RelayPanel 在节点响应的 `extensions.relay_node` 中声明 `traffic_version: 1`。RelayNode 使用 HTTPS + Bearer 节点密钥调用 `/api/node/v1/traffic`；仅 loopback HTTP 开发环境可例外。
 
 批次 ID 和正文在落盘后固定。面板在一个 MySQL 事务中完成：锁定节点、检查批次回执、更新原始计量/倍率计费/每日统计、写入回执。响应丢失后重试同一批次，不会再次计费；同 ID 携带不同正文会被拒绝。数据库回执默认保留，不应手动清除，否则旧批次重试可能重复入账。
 
@@ -53,13 +53,13 @@ Docker 必须保留数据目录的可写挂载。仓库 Compose 已可写挂载�
 
 ## 运行状态与应用确认
 
-RelayPanel 声明 `status_version: 1` 后，XrayR 会在启动、独立上报周期及正常停止时上报运行状态。首次启动在监听和用户安装完成后才确认节点配置版本，规则安装完成后才确认规则版本；获取配置成功本身不代表应用成功。
+RelayPanel 声明 `status_version: 1` 后，RelayNode 会在启动、独立上报周期及正常停止时上报运行状态。首次启动在监听和用户安装完成后才确认节点配置版本，规则安装完成后才确认规则版本；获取配置成功本身不代表应用成功。
 
 节点详情展示：
 
 - 运行、同步异常、暂停、等待证书、停止状态。
 - 面板目标配置/用户/规则版本与节点已应用版本是否一致。
-- XrayR / Xray-core 版本、待报批次、字节数、最早积压时间及队列正文占用。
+- RelayNode / Xray-core 版本、待报批次、字节数、最早积压时间及队列正文占用。
 - 尚未落盘字节数、最近同步/上报/队列错误。
 
 版本或规则出错时保留上一版有效配置并展示差异。`DisableGetRule` 会明确显示规则同步已禁用。运行状态超过 `max(180 秒, 3 × 同步周期)` 未更新即过期；概览的“可用在线节点”还检查启用状态和节点流量配额，与节点列表一致；“监听在线”单独计数，不代表仍允许用户接入。

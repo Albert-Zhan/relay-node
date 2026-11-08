@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 func TestPanelRuleValidationAndETag(t *testing.T) {

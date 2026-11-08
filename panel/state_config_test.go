@@ -9,7 +9,7 @@ import (
 func TestStateDirectoryResolutionAndOfflineCheck(t *testing.T) {
 	dir := t.TempDir()
 	f := &FileConfig{Connection: Connection{APIHost: "https://panel.example.test", Key: "test", NodeID: 1}}
-	t.Setenv("XRAYR_STATE_DIR", "")
+	t.Setenv("RELAY_NODE_STATE_DIR", "")
 	cfg, err := f.RuntimeConfig(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -23,7 +23,7 @@ func TestStateDirectoryResolutionAndOfflineCheck(t *testing.T) {
 	if _, err = os.Stat(cfg.StateDir); !os.IsNotExist(err) {
 		t.Fatal("offline check created or opened persistent state")
 	}
-	t.Setenv("XRAYR_STATE_DIR", filepath.Join(dir, "service-state"))
+	t.Setenv("RELAY_NODE_STATE_DIR", filepath.Join(dir, "service-state"))
 	cfg, err = f.RuntimeConfig(dir)
 	if err != nil || cfg.StateDir != filepath.Join(dir, "service-state") {
 		t.Fatal(cfg, err)

@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/common/trafficqueue"
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
 )
 
 type managedFake struct {

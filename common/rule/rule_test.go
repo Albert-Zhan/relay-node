@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/common/audit"
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/common/audit"
 )
 
 func TestMixedRulesShareNormalizedTargetAndKeepAllMatches(t *testing.T) {

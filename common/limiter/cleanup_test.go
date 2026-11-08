@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/alicebob/miniredis/v2"
 )
 

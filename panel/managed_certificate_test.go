@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 func TestManagedCertificateWaitsWithoutBlockingOtherNodes(t *testing.T) {
@@ -53,7 +53,7 @@ func TestManagedCertificateWaitsWithoutBlockingOtherNodes(t *testing.T) {
 				if ready.Load() {
 					revision = 1
 				}
-				data["extensions"] = map[string]any{"xrayr": map[string]any{"version": 1, "certificate": api.CertificateReference{Source: "panel", ID: 1, Revision: uint64(revision), ServerName: "node.example.test"}}}
+				data["extensions"] = map[string]any{"relay_node": map[string]any{"version": 1, "certificate": api.CertificateReference{Source: "panel", ID: 1, Revision: uint64(revision), ServerName: "node.example.test"}}}
 			}
 			custom["offset_port_node"] = listening
 			json.MarshalWrite(w, map[string]any{"ret": 1, "data": data})

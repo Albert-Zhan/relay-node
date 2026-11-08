@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/XrayR-project/XrayR/common/audit"
+	"github.com/Albert-Zhan/relay-node/common/audit"
 )
 
 // ReadLocalRules validates the entire file before returning any rules.

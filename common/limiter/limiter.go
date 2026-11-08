@@ -16,7 +16,7 @@ import (
 	log "github.com/sirupsen/logrus"
 	"golang.org/x/time/rate"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 type UserInfo struct {
@@ -409,7 +409,7 @@ func (info *InboundInfo) leaseKey(email string) (string, error) {
 		return "", errors.New("invalid device-limit user identity")
 	}
 	hash := sha256.Sum256([]byte(info.global.Namespace + "|" + identity))
-	return fmt.Sprintf("xrayr:devices:%x", hash), nil
+	return fmt.Sprintf("relay-node:devices:%x", hash), nil
 }
 
 func (info *InboundInfo) refreshLeases(ctx context.Context) {

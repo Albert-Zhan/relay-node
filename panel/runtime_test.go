@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/app/mydispatcher"
-	"github.com/XrayR-project/XrayR/service/controller"
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
+	"github.com/Albert-Zhan/relay-node/service/controller"
 )
 
 const testUUID = "11111111-1111-4111-8111-111111111111"

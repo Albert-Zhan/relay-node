@@ -4,7 +4,7 @@
 
 推荐搭配 [RelayPanel](https://github.com/Albert-Zhan/relay-panel/blob/main/README.md)，也支持 SSPanel-UIM WebAPI，接入差异见[面板对接](sspanel.md)。项目尚未正式发布，部署从源码构建。
 
-日常配置从 `XrayR init` 生成的三个字段开始，不需要选择协议模板：
+日常配置从 `relay-node init` 生成的三个字段开始，不需要选择协议模板：
 
 ```yaml
 ApiHost: https://panel.example.com
@@ -20,4 +20,4 @@ NodeID: 1
 6. [流量可靠性](reliability.md)：SQLite 队列、幂等计量、容量与运行状态。
 7. [故障排查](troubleshooting.md)：定位接口、监听、证书与流量问题。
 
-仓库包含[最小配置](../release/config/config.yml.example)与[可选后端参考](../release/config/config.full.yml.example)。开发者另见[维护指南（在线）](https://github.com/Albert-Zhan/relay-node/blob/dev/CONTRIBUTING.md)、[模拟面板（在线）](https://github.com/Albert-Zhan/relay-node/blob/dev/dev/README.md)和[安全基线](../security/README.md)。
+仓库包含[最小配置](../release/config/config.yml.example)与[可选后端参考](../release/config/config.full.yml.example)。开发者另见[维护指南（在线）](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md)、[模拟面板（在线）](https://github.com/Albert-Zhan/relay-node/blob/main/dev/README.md)和[安全基线](../security/README.md)。

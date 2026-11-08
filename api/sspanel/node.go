@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/xtls/xray-core/infra/conf"
 )
 
@@ -160,7 +160,7 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	}
 	if len(response.Extensions) > 0 && string(response.Extensions) != "null" {
 		var extensions struct {
-			XrayR *struct {
+			RelayNode *struct {
 				Version            int                       `json:"version"`
 				Certificate        *api.CertificateReference `json:"certificate"`
 				TrafficVersion     int                       `json:"traffic_version"`
@@ -169,12 +169,12 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 				ConfigRevision     string                    `json:"config_revision"`
 				UsersStatusVersion int                       `json:"users_status_version"`
 				AuditStatusVersion int                       `json:"audit_status_version"`
-			} `json:"xrayr"`
+			} `json:"relay_node"`
 		}
 		if json.Unmarshal(response.Extensions, &extensions) != nil {
 			return nil, configurationError("invalid node extensions")
 		}
-		if ext := extensions.XrayR; ext != nil {
+		if ext := extensions.RelayNode; ext != nil {
 			if ext.TrafficTimeVersion < 0 || ext.TrafficTimeVersion > 1 || (ext.TrafficTimeVersion > 0 && ext.TrafficVersion != 1) {
 				return nil, configurationError("unsupported traffic time extension")
 			}
@@ -192,7 +192,7 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 			node.AuditStatusVersion = ext.AuditStatusVersion
 			node.TrafficVersion, node.StatusVersion, node.ConfigRevision = ext.TrafficVersion, ext.StatusVersion, ext.ConfigRevision
 		}
-		if ext := extensions.XrayR; ext != nil && ext.Certificate != nil {
+		if ext := extensions.RelayNode; ext != nil && ext.Certificate != nil {
 			if ext.Version != 1 || ext.Certificate.Source != "panel" || ext.Certificate.ID == 0 || ext.Certificate.ServerName == "" {
 				return nil, configurationError("unsupported or incomplete managed certificate extension")
 			}

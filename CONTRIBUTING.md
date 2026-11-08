@@ -6,6 +6,10 @@
 
 维护修改在 `dev` 上开发和验证，再按仓库发布安排合入默认分支或发布版本。Go 工具链及依赖版本以 `go.mod` 为准。
 
+Go module 为 `github.com/Albert-Zhan/relay-node`，内部包导入、protobuf 的 `go_package` 与构建脚本的版本注入路径使用同一模块地址。模块整理不升级依赖，依赖变更单独验证。
+
+项目名称为 RelayNode，可执行文件、systemd 服务、镜像与发布包使用 `relay-node`，部署变量使用 `RELAY_NODE_*`。面板扩展命名空间为 `extensions.relay_node`，节点版本字段为 `relay_node_version`。涉及接口和存储变更时，同步验证 RelayPanel 与节点。
+
 | 目录                               | 职责                                       |
 | ---------------------------------- | ------------------------------------------ |
 | `cmd/`                             | CLI、主配置读取、文件监听、退出信号        |
@@ -26,7 +30,7 @@ python3 scripts/test_vulnerability_baseline.py
 bash scripts/security.sh
 ```
 
-`test.sh` 执行 gofmt 检查、依赖下载、模块整洁检查、vet、普通测试、正常指针检查下的 race 和本机构建，再验证实际 CLI 初始化与本地校验。race 需要受支持的本机目标与 C 编译器；本机条件不足时可使用 `XRAYR_RACE=0`，提交说明中注明原因。CI 仍运行完整检查。
+`test.sh` 执行 gofmt 检查、依赖下载、模块整洁检查、vet、普通测试、正常指针检查下的 race 和本机构建，再验证实际 CLI 初始化与本地校验。race 需要受支持的本机目标与 C 编译器；本机条件不足时可使用 `RELAY_NODE_RACE=0`，提交说明中注明原因。CI 仍运行完整检查。
 
 默认测试使用隔离的本地 HTTP/TCP、内存 Redis 和临时证书，不需要真实面板或云凭据。`integration` 标签隔离的证书演示可能申请真实证书或等待进程信号，只在专用环境按目标用例运行。
 
@@ -45,7 +49,7 @@ go test ./common/rule ./common/trafficqueue ./common/limiter ./service/controlle
 
 ```bash
 VERSION=dev bash scripts/build.sh
-GOOS=linux GOARCH=arm64 bash scripts/build.sh dist/XrayR-arm64
+GOOS=linux GOARCH=arm64 bash scripts/build.sh dist/relay-node-arm64
 VERSION=dev bash scripts/package.sh
 ```
 
@@ -68,8 +72,8 @@ CodeQL 检查项目代码中的安全问题，Dependabot 提议依赖更新，`g
 在 Linux Docker 主机验证节点镜像：
 
 ```bash
-docker build -t xrayr:ci .
-bash scripts/test-docker.sh xrayr:ci
+docker build -t relay-node:ci .
+bash scripts/test-docker.sh relay-node:ci
 ```
 
 测试需 Go、Python 3、curl 和 Compose v2，模拟面板与代理仅监听本机回环地址。多架构镜像构建不需要模拟器；CI 的 arm64 检查确认构建产物架构，容器运行回归在 amd64 执行。
@@ -88,6 +92,6 @@ bash scripts/test-docker.sh xrayr:ci
 
 修改配置时同步更新字段参考、相关操作说明和 `config.yml.example`。首页保持导航与快速运行，详细行为集中在对应文档。项目尚未正式发布，文档说明当前能力，不追加开发轮次、修复经过或逐功能升级记录。协议版本、数据格式与依赖兼容基线须保留。发行包会附带 `docs/`，新增相对链接时也要检查归档内是否有对应文件。
 
-默认示例只有 ApiHost、ApiKey、NodeID；可选后端参考在 `config.full.yml.example`，协议由面板下发。`release/config` 嵌入同源模板供 `XrayR init` 读取。主配置通过严格 YAML / mapstructure 解码到文件模型，再转换为内部运行模型；不要把内部字段重新暴露为面板协议覆盖。
+默认示例只有 ApiHost、ApiKey、NodeID；可选后端参考在 `config.full.yml.example`，协议由面板下发。`release/config` 嵌入同源模板供 `relay-node init` 读取。主配置通过严格 YAML / mapstructure 解码到文件模型，再转换为内部运行模型；不要把内部字段重新暴露为面板协议覆盖。
 
 SSPanel 基线见 [docs/sspanel.md](docs/sspanel.md)。更新适配前重新核对 master 的节点、用户、认证和计量接口，记录核对提交。sort=0 的传统 SS 多端口和 sort=2 的 TUIC 不支持；不要通过猜测协议或静默降级处理它们。RelayPanel 通过同一 WebAPI 和显式扩展能力接入。

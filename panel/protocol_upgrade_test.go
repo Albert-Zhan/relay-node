@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XrayR-project/XrayR/app/mydispatcher"
+	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/infra/conf"

@@ -11,9 +11,8 @@ gen
 *.out
 go.work
 main
-XrayR
-XrayR*
-!release/XrayR.service
+/relay-node
+/relay-node-*
 access.log
 error.log
 .lego

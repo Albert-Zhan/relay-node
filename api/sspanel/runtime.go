@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 func (c *APIClient) ReportTrafficBatch(id string, rows []api.UserTraffic) error {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/xtls/xray-core/core"
 )
 
@@ -38,7 +38,7 @@ func (c *Controller) reportRuntimeContext(ctx context.Context) {
 	} else if c.nodeDirty || c.syncError != "" {
 		state = "degraded"
 	}
-	status := api.RuntimeStatus{RulesDisabled: c.config.DisableGetRule, ObservedAt: time.Now().Unix(), State: state, ListenerReady: ready, AppliedConfigRevision: c.appliedConfigRevision, AppliedRulesRevision: c.appliedRulesRevision, XrayrVersion: api.RuntimeVersion, CoreVersion: core.Version(), ReportInterval: c.config.UpdatePeriodic, LastError: c.syncError, TrafficError: c.trafficError, StorageError: c.storageError}
+	status := api.RuntimeStatus{RulesDisabled: c.config.DisableGetRule, ObservedAt: time.Now().Unix(), State: state, ListenerReady: ready, AppliedConfigRevision: c.appliedConfigRevision, AppliedRulesRevision: c.appliedRulesRevision, RelayNodeVersion: api.RuntimeVersion, CoreVersion: core.Version(), ReportInterval: c.config.UpdatePeriodic, LastError: c.syncError, TrafficError: c.trafficError, StorageError: c.storageError}
 	if c.nodeInfo.UsersStatusVersion == 1 {
 		status.UsersStatusVersion = 1
 		status.AppliedUsersRevision = c.appliedUsersRevision

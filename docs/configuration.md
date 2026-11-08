@@ -83,7 +83,7 @@ RelayPanel 托管模式的签发与续期由面板后台执行；以下 `Backend
 - `certs/<NodeID>/fullchain.pem`
 - `certs/<NodeID>/privkey.pem`
 
-例如 `/etc/XrayR/config.yml` 的节点 `1` 使用 `/etc/XrayR/certs/1/`。未启用 TLS 的节点不读取这些文件。提供配对证书和私钥，并使运行用户有读取权限；需要实际有效的证书和私钥。RelayPanel 可通过显式证书扩展接管普通 TLS 证书，下载后使用独立本地缓存；未下发扩展时不会改变本地文件策略，详见[证书管理](certificates.md)。
+例如 `/etc/relay-node/config.yml` 的节点 `1` 使用 `/etc/relay-node/certs/1/`。未启用 TLS 的节点不读取这些文件。提供配对证书和私钥，并使运行用户有读取权限；需要实际有效的证书和私钥。RelayPanel 可通过显式证书扩展接管普通 TLS 证书，下载后使用独立本地缓存；未下发扩展时不会改变本地文件策略，详见[证书管理](certificates.md)。
 
 自定义位置：
 
@@ -144,6 +144,6 @@ Redis 的 `Timeout` 为秒且必须 >0，`Expiry` 至少 3 秒。还可设置 `R
 
 ## 流量状态目录
 
-`StateDir` 默认使用配置目录的 `data/`（可由 `XRAYR_STATE_DIR` 环境变量提供默认路径）；`TrafficQueueLimitMiB` 默认 256，范围 16–4096。相对目录相对于主配置文件，运行账户需有写权限。`Backend.UpdatePeriodic` 范围为 1–86400 秒。详见[可靠计量、队列与运行状态](reliability.md)。
+`StateDir` 默认使用配置目录的 `data/`（可由 `RELAY_NODE_STATE_DIR` 环境变量提供默认路径）；`TrafficQueueLimitMiB` 默认 256，范围 16–4096。相对目录相对于主配置文件，运行账户需有写权限。`Backend.UpdatePeriodic` 范围为 1–86400 秒。详见[可靠计量、队列与运行状态](reliability.md)。
 
 `AuditQueueLimitMiB` 默认 64，范围 16–1024，独立限制审计事件正文容量；与流量队列共用 `StateDir`，详见[访问审计](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/detection.md)。

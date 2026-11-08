@@ -1,18 +1,18 @@
 [Unit]
-Description=XrayR panel node backend
+Description=RelayNode panel node backend
 Documentation=https://github.com/Albert-Zhan/relay-node
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=simple
-User=xrayr
-Group=xrayr
-WorkingDirectory=/etc/XrayR
-StateDirectory=xrayr
+User=relay-node
+Group=relay-node
+WorkingDirectory=/etc/relay-node
+StateDirectory=relay-node
 StateDirectoryMode=0700
-Environment=XRAYR_STATE_DIR=/var/lib/xrayr
-ExecStart=/usr/local/bin/XrayR --config /etc/XrayR/config.yml
+Environment=RELAY_NODE_STATE_DIR=/var/lib/relay-node
+ExecStart=/usr/local/bin/relay-node --config /etc/relay-node/config.yml
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=90s

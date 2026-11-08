@@ -1,4 +1,4 @@
-module github.com/XrayR-project/XrayR
+module github.com/Albert-Zhan/relay-node
 
 go 1.27
 

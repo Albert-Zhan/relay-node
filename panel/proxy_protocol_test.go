@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XrayR-project/XrayR/app/mydispatcher"
+	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
 )
 
 func TestHTTPUpgradeProxyProtocolUsesBackendSetting(t *testing.T) {

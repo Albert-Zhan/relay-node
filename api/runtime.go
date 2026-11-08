@@ -39,7 +39,7 @@ type RuntimeStatus struct {
 	AppliedConfigRevision string     `json:"applied_config_revision"`
 	RulesDisabled         bool       `json:"rules_disabled"`
 	AppliedRulesRevision  string     `json:"applied_rules_revision"`
-	XrayrVersion          string     `json:"xrayr_version"`
+	RelayNodeVersion      string     `json:"relay_node_version"`
 	CoreVersion           string     `json:"core_version"`
 	ReportInterval        int        `json:"report_interval"`
 	PendingBatches        int64      `json:"pending_batches"`

@@ -10,14 +10,14 @@ var (
 	version   = "dev"
 	commit    = "unknown"
 	buildTime = "unknown"
-	codename  = "XrayR"
-	intro     = "SSPanel node backend powered by Xray-core"
+	codename  = "RelayNode"
+	intro     = "RelayPanel / SSPanel node backend powered by Xray-core"
 )
 
 func init() {
 	rootCmd.AddCommand(&cobra.Command{
 		Use:   "version",
-		Short: "Print current version of XrayR",
+		Short: "Print current version of RelayNode",
 		Run: func(cmd *cobra.Command, args []string) {
 			showVersion()
 		},

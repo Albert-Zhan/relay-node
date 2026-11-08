@@ -42,7 +42,7 @@ curl 'http://127.0.0.1:9897/mod_mu/users?node_id=1&key=dev-token'
 curl -X POST -H 'Content-Type: application/json' --data-binary @dev/traffic.json 'http://127.0.0.1:9897/mod_mu/users/traffic?node_id=1&key=dev-token'
 ```
 
-`/healthz` 属于模拟面板，不是 XrayR 的状态接口。模拟面板只记录请求路径和上报行数，不输出密钥、完整正文或用户凭据。
+`/healthz` 属于模拟面板，不是 RelayNode 的状态接口。模拟面板只记录请求路径和上报行数，不输出密钥、完整正文或用户凭据。
 
 GoLand 调试根包，参数 `-c ./dev/config.yml`；Delve 使用 `dlv debug . -- -c ./dev/config.yml`。断点可设在 `api/sspanel/node.go` 和 `service/controller/controller.go`。
 

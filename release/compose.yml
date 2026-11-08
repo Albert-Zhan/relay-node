@@ -1,17 +1,17 @@
 # Runtime-only example for release archives. Build or pull the image first.
 services:
-  xrayr:
-    image: ${XRAYR_IMAGE:-xrayr:local}
+  relay-node:
+    image: ${RELAY_NODE_IMAGE:-relay-node:local}
     restart: unless-stopped
     network_mode: host
     stop_grace_period: 90s
-    user: "${XRAYR_UID:-0}:${XRAYR_GID:-0}"
+    user: "${RELAY_NODE_UID:-0}:${RELAY_NODE_GID:-0}"
     environment:
       TZ: ${TZ:-UTC}
     volumes:
       - type: bind
-        source: ${XRAYR_CONFIG_DIR:-/etc/XrayR}
-        target: /etc/XrayR
+        source: ${RELAY_NODE_CONFIG_DIR:-/etc/relay-node}
+        target: /etc/relay-node
         bind:
           create_host_path: false
     read_only: true

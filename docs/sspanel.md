@@ -2,7 +2,7 @@
 
 [文档目录](README.md) · [配置参考](configuration.md)
 
-推荐使用 [RelayPanel](https://github.com/Albert-Zhan/relay-panel/blob/main/README.md)。它提供节点与用户管理、套餐与支付、客户端订阅，并与 XrayR 的证书、计量、审计和运行状态扩展配套。
+推荐使用 [RelayPanel](https://github.com/Albert-Zhan/relay-panel/blob/main/README.md)。它提供节点与用户管理、套餐与支付、客户端订阅，并与 RelayNode 的证书、计量、审计和运行状态扩展配套。
 
 | 面板        | 接入方式                                                | 能力范围                                                              |
 | ----------- | ------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -107,7 +107,7 @@ TCP 节点将 `network` 改为 `tcp` 并移除 gRPC 选项。Trojan 始终按 TL
 
 XHTTP 使用 `network: xhttp`（也接受 `splithttp`）、`path`、`host`。VLESS 可在 sort=11 使用 `enable_vless: true`，REALITY 另需 `enable_reality: true` 和 `reality-opts`（`dest`、`server_names`、`private_key`、`short_ids` 等）。这些是兼容扩展，官方 master 文档未列为独立节点类型；部署前必须确认所用面板能输出匹配的客户端订阅。
 
-需要 REALITY 时使用 `XrayR x25519` 生成密钥，将私钥和服务端参数放在面板；公钥与 Short ID 用于订阅。后端使用面板下发的 REALITY 参数。常规的客户端 `allow_insecure`、`mux` 等订阅选项不被当作服务器证书或后端进程设置。
+需要 REALITY 时使用 `relay-node x25519` 生成密钥，将私钥和服务端参数放在面板；公钥与 Short ID 用于订阅。后端使用面板下发的 REALITY 参数。常规的客户端 `allow_insecure`、`mux` 等订阅选项不被当作服务器证书或后端进程设置。
 
 ## 接入验证
 
@@ -119,7 +119,7 @@ XHTTP 使用 `network: xhttp`（也接受 `splithttp`）、`path`、`host`。VLE
 
 ## RelayPanel 的 VLESS 扩展
 
-[RelayPanel](https://github.com/Albert-Zhan/relay-panel) 已提供 VLESS 管理表单、REALITY 自动密钥和客户端导出。节点只配置 ApiHost / ApiKey / NodeID。面板、XrayR 和客户端均需支持所选扩展。
+[RelayPanel](https://github.com/Albert-Zhan/relay-panel) 已提供 VLESS 管理表单、REALITY 自动密钥和客户端导出。节点只配置 ApiHost / ApiKey / NodeID。面板、RelayNode 和客户端均需支持所选扩展。
 
 - sort=11 + `enable_vless: true` 表示 VLESS，`flow` 支持空或 `xtls-rprx-vision`。
 - `security: reality` + `reality-opts` 提供目标、允许的 SNI、X25519 私钥与 Short ID；客户端仅使用派生公钥。
@@ -130,4 +130,4 @@ XHTTP 使用 `network: xhttp`（也接受 `splithttp`）、`path`、`host`。VLE
 
 设置与部署详见 [RelayPanel 文档](https://github.com/Albert-Zhan/relay-panel)。这些字段是本项目的兼容扩展，不代表官方 SSPanel master 原生支持全部 VLESS 订阅配置。
 
-RelayPanel 还支持独立的 `data.extensions.xrayr.version=1` 证书扩展。普通 SSPanel 未返回该扩展时沿用本地文件；不会调用托管证书接口。字段和续期行为见[证书管理](certificates.md)。
+RelayPanel 还支持独立的 `data.extensions.relay_node.version=1` 证书扩展。普通 SSPanel 未返回该扩展时沿用本地文件；不会调用托管证书接口。字段和续期行为见[证书管理](certificates.md)。

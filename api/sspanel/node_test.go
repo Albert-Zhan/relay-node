@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 func TestMasterNodeTypesAreDiscoveredWithoutLocalProtocol(t *testing.T) {

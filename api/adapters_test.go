@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/api/sspanel"
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/api/sspanel"
 )
 
 func TestAdaptersRejectHTTP400(t *testing.T) {

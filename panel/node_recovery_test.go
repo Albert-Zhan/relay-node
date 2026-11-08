@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/XrayR-project/XrayR/app/mydispatcher"
+	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
 	"github.com/xtls/xray-core/features/outbound"
 )
 

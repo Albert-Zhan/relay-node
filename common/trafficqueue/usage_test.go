@@ -3,7 +3,7 @@ package trafficqueue
 import (
 	"testing"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 func TestUsageTracksRollbackPurgeAndReopen(t *testing.T) {

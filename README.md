@@ -1,4 +1,4 @@
-# XrayR
+# RelayNode
 
 [English](README-en.md)
 
@@ -25,15 +25,17 @@ VLESS / REALITY、XHTTP 模式和 VLESS Encryption 使用本项目的自定义�
 
 ## 构建与运行
 
-构建环境使用 [go.mod](https://github.com/Albert-Zhan/relay-node/blob/dev/go.mod) 指定的 Go 工具链，运行节点无需安装 Go。
+构建环境使用 [go.mod](https://github.com/Albert-Zhan/relay-node/blob/main/go.mod) 指定的 Go 工具链，运行节点无需安装 Go。
+
+Go 模块为 `github.com/Albert-Zhan/relay-node`。构建产物与运行命令使用 `relay-node`，下文命令对应源码构建的 `dist/relay-node`。
 
 本地 ACME DNS 验证支持阿里云、Cloudflare 和 DNSPod，详见[部署说明](docs/deployment.md)。
 
 ```bash
-git clone --branch dev https://github.com/Albert-Zhan/relay-node.git
+git clone https://github.com/Albert-Zhan/relay-node.git
 cd relay-node
 bash scripts/build.sh
-./dist/XrayR init
+./dist/relay-node init
 ```
 
 编辑生成的 `config.yml`：
@@ -53,15 +55,15 @@ NodeID: 1
 在面板中设置协议、监听端口和传输，再运行：
 
 ```bash
-./dist/XrayR -c config.yml --check
-./dist/XrayR -c config.yml
+./dist/relay-node -c config.yml --check
+./dist/relay-node -c config.yml
 ```
 
 `--check` 检查本地配置和基础核心设置，不访问面板、不启动监听。正常启动时再读取并校验面板配置、用户和证书。
 
 普通 TLS 节点默认读取配置文件旁的 `certs/<NodeID>/fullchain.pem` 和 `privkey.pem`。使用 RelayPanel 时，可在面板绑定托管证书，由面板签发、续期，节点自动下载并缓存；未下发证书扩展时继续使用本地文件。REALITY、SS2022 和未启用 TLS 的节点不需要这组证书。详见[证书管理](docs/certificates.md)。
 
-多个节点使用 `Nodes` 列表；可选后端设置可通过 `XrayR init --full --output backend.yml` 查看。已有配置文件不会被初始化命令覆盖，详见[配置参考](docs/configuration.md)。
+多个节点使用 `Nodes` 列表；可选后端设置可通过 `relay-node init --full --output backend.yml` 查看。已有配置文件不会被初始化命令覆盖，详见[配置参考](docs/configuration.md)。
 
 ## 部署与配置
 
@@ -70,9 +72,9 @@ NodeID: 1
 ```bash
 mkdir -p node
 docker compose build
-docker compose run --rm xrayr init
+docker compose run --rm relay-node init
 # 编辑 node/config.yml；普通 TLS 选择面板托管或放入本地证书
-docker compose run --rm xrayr --check
+docker compose run --rm relay-node --check
 docker compose up -d --no-build
 ```
 
@@ -96,7 +98,7 @@ bash scripts/test.sh
 bash scripts/security.sh
 ```
 
-[维护指南](https://github.com/Albert-Zhan/relay-node/blob/dev/CONTRIBUTING.md)介绍代码结构、测试和发布流程；[本地模拟面板](https://github.com/Albert-Zhan/relay-node/blob/dev/dev/README.md)用于交互调试；[安全基线](security/README.md)记录依赖扫描及已知风险的处理方式。
+[维护指南](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md)介绍代码结构、测试和发布流程；[本地模拟面板](https://github.com/Albert-Zhan/relay-node/blob/main/dev/README.md)用于交互调试；[安全基线](security/README.md)记录依赖扫描及已知风险的处理方式。
 
 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 在独立仓库维护，包含自己的 Go module、前端依赖、部署与验证流程。
 

@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/common/mylego"
-	"github.com/XrayR-project/XrayR/service/controller"
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/common/mylego"
+	"github.com/Albert-Zhan/relay-node/service/controller"
 )
 
 // Connection is everything a node needs to discover its SSPanel configuration.
@@ -54,7 +54,7 @@ func (f *FileConfig) RuntimeConfig(directory string) (*Config, error) {
 	}
 	c := &Config{CoreConfig: f.CoreConfig}
 	if c.StateDir == "" {
-		c.StateDir = os.Getenv("XRAYR_STATE_DIR")
+		c.StateDir = os.Getenv("RELAY_NODE_STATE_DIR")
 		if c.StateDir == "" {
 			c.StateDir = "data"
 		}

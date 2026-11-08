@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/XrayR-project/XrayR/panel"
+	"github.com/Albert-Zhan/relay-node/panel"
 )
 
 func TestReadConfigDefaultsNestedOptionsAndFreshReload(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"encoding/json/v2"
 	"testing"
 
-	"github.com/XrayR-project/XrayR/api"
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 type runtimeCapture struct {

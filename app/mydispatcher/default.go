@@ -15,11 +15,11 @@ import (
 	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/transport"
 
-	"github.com/XrayR-project/XrayR/common/limiter"
-	"github.com/XrayR-project/XrayR/common/rule"
+	"github.com/Albert-Zhan/relay-node/common/limiter"
+	"github.com/Albert-Zhan/relay-node/common/rule"
 )
 
-// DefaultDispatcher decorates outbound management with XrayR's user policies.
+// DefaultDispatcher decorates outbound management with RelayNode's user policies.
 // The official routing dispatcher remains registered for VLESS and Mux, which
 // require its concrete type. Every outbound, including custom routes, passes
 // through this manager.

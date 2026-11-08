@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/common/audit"
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/common/audit"
 	"github.com/google/uuid"
 )
 

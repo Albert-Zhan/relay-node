@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 
 # Scan the release-style binary so the baseline tracks linked symbols.
 # A failed/killed scanner stops here, before baseline checks.
-binary="${1:-dist/XrayR}"
+binary="${1:-dist/relay-node}"
 mkdir -p dist/security
 if [[ -n "${GOVULNCHECK:-}" ]]; then
   scanner="$GOVULNCHECK"

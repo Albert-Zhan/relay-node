@@ -15,8 +15,8 @@ import (
 	"github.com/xtls/xray-core/app/proxyman"
 	ctls "github.com/xtls/xray-core/transport/internet/tls"
 
-	"github.com/XrayR-project/XrayR/api"
-	"github.com/XrayR-project/XrayR/common/mylego"
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/common/mylego"
 )
 
 func TestSuspendedNodeDoesNotRebuildFromCertificateChanges(t *testing.T) {

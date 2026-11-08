@@ -2,12 +2,12 @@
 
 [文档目录](README.md) · [使用说明](usage.md) · [SSPanel 对接](sspanel.md)
 
-先记录 `XrayR version`、部署方式和面板版本。分享日志、配置或订阅前移除 API 密钥、UUID、用户密码、REALITY 私钥及 DNS 凭据。
+先记录 `relay-node version`、部署方式和面板版本。分享日志、配置或订阅前移除 API 密钥、UUID、用户密码、REALITY 私钥及 DNS 凭据。
 
 ## 本地配置校验失败
 
 ```bash
-XrayR -c /etc/XrayR/config.yml --check
+relay-node -c /etc/relay-node/config.yml --check
 ```
 
 - `decode configuration`：核对 YAML 缩进、字段拼写，主配置不接受任意未知字段。字段结构以[配置参考](configuration.md)及初始化模板为准。
@@ -31,7 +31,7 @@ XrayR -c /etc/XrayR/config.yml --check
 ## 节点启动或恢复失败
 
 ```bash
-sudo journalctl -u XrayR -n 100 --no-pager
+sudo journalctl -u relay-node -n 100 --no-pager
 ss -lntup
 ```
 

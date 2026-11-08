@@ -7,7 +7,7 @@ import (
 	_ "github.com/xtls/xray-core/app/proxyman/outbound"
 
 	// Required features. Can't remove unless there is replacements.
-	_ "github.com/XrayR-project/XrayR/app/mydispatcher"
+	_ "github.com/Albert-Zhan/relay-node/app/mydispatcher"
 
 	// Applications configured by panel.loadCore. infra/conf also imports other
 	// core applications; listing them here would not make them configurable.
