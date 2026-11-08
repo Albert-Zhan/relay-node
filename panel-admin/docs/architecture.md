@@ -59,7 +59,7 @@ MySQL 是配置、订单、资金、计量、审计和投递任务的持久来�
 
 用户和管理员的 Cookie、CSRF、Redis 命名空间与 SQL 会话分别校验。敏感写入重验版本与账户状态，第二因素消费和登录授予使用账户锁。Telegram 登录需绑定账户主动授权，由浏览器证明和私聊确认共同授权，保留 MFA 校验，见[Telegram 登录](telegram-login.md)。
 
-`internal/store/access.go` 定义用户和节点有效性规则，节点用户下发、管理导出、`access_state` 与订阅共用。订阅使用独立令牌，重置在用户锁内同时轮换令牌、UUID 和协议密码。MySQL 保存授权、摘要、加密令牌及长期访问历史，Redis 仅保存限流和有界请求缓存。
+`internal/store/access.go` 定义用户和节点有效性规则，节点用户下发、管理导出、`access_state` 与订阅共用。订阅使用独立令牌，重置在用户锁内同时轮换令牌、UUID 和协议密码。MySQL 保存授权、摘要、加密令牌及长期访问历史，Redis 负责订阅请求限流，不保存访问历史。
 
 `internal/protocol/formats.go` 管理格式目录和兼容筛选，`client_formats.go` 生成 Mihomo、Clash、sing-box、V2Fly 等原生字段。订阅由面板生成，XrayR 不承担格式转换，详见[客户端订阅](subscriptions.md)。
 

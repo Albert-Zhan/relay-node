@@ -5,9 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -20,14 +18,6 @@ import (
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
-
-type subscriptionRequest struct {
-	Client string    `json:"client,omitempty"`
-	Format string    `json:"format"`
-	IP     string    `json:"ip"`
-	Status int       `json:"status"`
-	At     time.Time `json:"at"`
-}
 
 func (s *Server) subscriptionInfo(c *gin.Context) {
 	id, ok := idFrom(c)
@@ -43,7 +33,7 @@ func (s *Server) subscriptionInfo(c *gin.Context) {
 }
 func (s *Server) subscriptionInfoFor(c *gin.Context, user store.User) {
 	id := user.ID
-	view := gin.H{"initialized": false, "enabled": false, "urls": gin.H{}, "access_state": user.AccessState(time.Now()), "recent_requests": []subscriptionRequest{}}
+	view := gin.H{"initialized": false, "enabled": false, "urls": gin.H{}, "access_state": user.AccessState(time.Now()), "recent_requests": []store.SubscriptionAccess{}}
 	var sub store.UserSubscription
 	err := s.Store.DB.WithContext(c.Request.Context()).First(&sub, "user_id = ?", id).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -80,33 +70,13 @@ func (s *Server) subscriptionInfoFor(c *gin.Context, user store.User) {
 	view["formats"] = protocol.SubscriptionCatalog(data.Nodes)
 	view["info_names"] = data.InfoNames()
 	history, _, historyErr := s.Store.SubscriptionHistory(c.Request.Context(), id, 1, 10)
-	if historyErr == nil && len(history) > 0 {
+	if historyErr == nil {
 		view["recent_requests"] = history
-		view["history_source"] = "database"
-	} else if historyErr != nil {
+	} else {
 		view["logs_unavailable"] = true
 	}
 	if p, e := s.Store.ActivityPolicy(c.Request.Context()); e == nil {
 		view["history_retention_days"] = p.SubscriptionRetentionDays
-	}
-	// Logs are bounded operational history in Redis, never the source of authorization.
-	if len(history) == 0 && s.Redis != nil {
-		rows, err := s.Redis.LRange(c.Request.Context(), s.key(fmt.Sprintf("subscription-log:%d", id)), 0, 9).Result()
-		if err != nil {
-			view["logs_unavailable"] = true
-		} else {
-			logs := make([]subscriptionRequest, 0, len(rows))
-			for _, row := range rows {
-				var item subscriptionRequest
-				if json.Unmarshal([]byte(row), &item) == nil {
-					logs = append(logs, item)
-				}
-			}
-			view["recent_requests"] = logs
-			if len(logs) > 0 {
-				view["history_source"] = "redis_legacy"
-			}
-		}
 	}
 	writeJSON(c, 200, view)
 }
@@ -171,22 +141,12 @@ func validSubscriptionToken(token string) bool {
 	return true
 }
 func (s *Server) logSubscription(c *gin.Context, id uint64, format string) {
-	item := subscriptionRequest{Client: protocol.SubscriptionClient(c.GetHeader("User-Agent")), Format: format, IP: c.ClientIP(), Status: c.Writer.Status(), At: time.Now().UTC()}
+	item := store.SubscriptionAccess{UserID: id, Client: protocol.SubscriptionClient(c.GetHeader("User-Agent")), Format: format, IP: c.ClientIP(), Status: c.Writer.Status(), CreatedAt: time.Now().UTC()}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 2*time.Second)
 	defer cancel()
-	if err := s.Store.DB.WithContext(ctx).Create(&store.SubscriptionAccess{UserID: id, Client: item.Client, Format: item.Format, IP: item.IP, Status: item.Status, CreatedAt: item.At}).Error; err != nil {
+	if err := s.Store.DB.WithContext(ctx).Create(&item).Error; err != nil {
 		log.Print("subscription request history persistence failed")
 	}
-	data, err := json.Marshal(item)
-	if err != nil {
-		return
-	}
-	key := s.key(fmt.Sprintf("subscription-log:%d", id))
-	pipe := s.Redis.TxPipeline()
-	pipe.LPush(c.Request.Context(), key, string(data))
-	pipe.LTrim(c.Request.Context(), key, 0, 99)
-	pipe.Expire(c.Request.Context(), key, 7*24*time.Hour)
-	_, _ = pipe.Exec(c.Request.Context())
 }
 
 func subscriptionUserinfo(user store.User) string {

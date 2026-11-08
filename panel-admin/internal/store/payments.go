@@ -50,9 +50,6 @@ type PaymentReceipt struct {
 	CreatedAt               time.Time
 }
 
-func (s *Store) BeginPayment(ctx context.Context, userID, orderID uint64, version int64, provider string, now time.Time) (PaymentAttempt, error) {
-	return s.BeginPaymentWithWallet(ctx, userID, orderID, version, provider, false, now)
-}
 func (s *Store) BeginPaymentWithWallet(ctx context.Context, userID, orderID uint64, version int64, provider string, useWallet bool, now time.Time) (PaymentAttempt, error) {
 	var result PaymentAttempt
 	err := s.commerceTx(ctx, func(tx *gorm.DB) error {

@@ -18,6 +18,7 @@ import (
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/store"
 	"github.com/Albert-Zhan/xrayR/panel-admin/internal/telegram"
 	"github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
 )
 
 func activityNode(t *testing.T, f *subscriptionFixture, user uint64, name string) uint64 {
@@ -67,13 +68,21 @@ func TestUserActivityRulesAndHitsAreOwnerScoped(t *testing.T) {
 	responseMap(t, alice.request("GET", fmt.Sprintf("/api/user/nodes/%d/billing-policy", bn), nil, nil), 404)
 	responseMap(t, alice.request("GET", fmt.Sprintf("/api/user/nodes/%d/billing-policy", an), nil, nil), 200)
 }
-func TestUserActivitySubscriptionHistorySurvivesRedisLoss(t *testing.T) {
+func TestUserActivitySubscriptionHistoryUsesMySQL(t *testing.T) {
 	f := subscriptionApp(t)
 	portalEnableRegistration(t, f)
 	alice, a := commercePerson(t, f, "history-alice@example.com")
 	bob, b := commercePerson(t, f, "history-bob@example.com")
 	activityNode(t, f, a.UserID, "History node")
 	created := responseMap(t, alice.request("POST", "/api/user/subscription", nil, nil), 200)
+	cacheKey := f.app.key(fmt.Sprintf("subscription-log:%d", a.UserID))
+	if err := f.app.Redis.LPush(context.Background(), cacheKey, `{"format":"obsolete","ip":"192.0.2.250","status":299,"at":"2026-01-01T00:00:00Z"}`).Err(); err != nil {
+		t.Fatal(err)
+	}
+	empty := responseMap(t, alice.request("GET", "/api/user/subscription", nil, nil), 200)
+	if len(empty["recent_requests"].([]any)) != 0 || empty["logs_unavailable"] == true {
+		t.Fatal("empty MySQL history fell back to Redis", empty)
+	}
 	u, err := url.Parse(created["urls"].(map[string]any)["xray"].(string))
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +99,13 @@ func TestUserActivitySubscriptionHistorySurvivesRedisLoss(t *testing.T) {
 	if f.request("GET", u.Path, nil, nil).Code != 404 {
 		t.Fatal("disabled subscription accepted")
 	}
-	f.app.Redis.Del(context.Background(), f.app.key(fmt.Sprintf("subscription-log:%d", a.UserID)))
+	if count, err := f.app.Redis.LLen(context.Background(), cacheKey).Result(); err != nil || count != 1 {
+		t.Fatal("subscription access wrote to Redis history", count, err)
+	}
+	recent := responseMap(t, alice.request("GET", "/api/user/subscription", nil, nil), 200)["recent_requests"].([]any)
+	if len(recent) != 3 || recent[0].(map[string]any)["status"] != float64(404) {
+		t.Fatal("recent requests did not use MySQL history", recent)
+	}
 	history := responseMap(t, alice.request("GET", fmt.Sprintf("/api/user/subscription/history?user_id=%d", b.UserID), nil, nil), 200)
 	if history["total"] != float64(3) || history["retention_days"] != float64(365) {
 		t.Fatal(history)
@@ -107,6 +122,22 @@ func TestUserActivitySubscriptionHistorySurvivesRedisLoss(t *testing.T) {
 		t.Fatal("response filter ignored")
 	}
 	responseMap(t, f.request("GET", fmt.Sprintf("/api/admin/users/%d/subscription/history", a.UserID), nil, nil), 200)
+	t.Run("database error does not use cached history", func(t *testing.T) {
+		const callback = "test:subscription_history_query_error"
+		if err := f.app.Store.DB.Callback().Query().Before("gorm:query").Register(callback, func(db *gorm.DB) {
+			if db.Statement.Table == "subscription_accesses" {
+				db.AddError(errors.New("injected subscription history failure"))
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { f.app.Store.DB.Callback().Query().Remove(callback) })
+		view := responseMap(t, alice.request("GET", "/api/user/subscription", nil, nil), 200)
+		if view["logs_unavailable"] != true || len(view["recent_requests"].([]any)) != 0 {
+			t.Fatal("history query failure was hidden by cached records", view)
+		}
+		responseMap(t, alice.request("GET", "/api/user/subscription/history", nil, nil), 503)
+	})
 	p := responseMap(t, f.request("GET", "/api/admin/activity/settings", nil, nil), 200)
 	responseMap(t, f.request("PUT", "/api/admin/activity/settings", map[string]any{"version": p["version"], "subscription_retention_days": 180, "daily_report_hour_utc": 3}, nil), 200)
 	responseMap(t, f.request("PUT", "/api/admin/activity/settings", map[string]any{"version": p["version"], "subscription_retention_days": 180, "daily_report_hour_utc": 3}, nil), 409)

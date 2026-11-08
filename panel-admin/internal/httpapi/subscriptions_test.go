@@ -297,19 +297,22 @@ func TestSubscriptionIntegration(t *testing.T) {
 	if count != 1 {
 		t.Fatal("concurrent duplicate subscriptions")
 	}
-	logs, _ := f.app.Redis.LRange(ctx, f.app.key(fmt.Sprintf("subscription-log:%d", uid)), 0, -1).Result()
-	if len(logs) == 0 || len(logs) > 100 || strings.Contains(strings.Join(logs, ""), token) {
-		t.Fatal("request log bounds or token leak")
+	logs, total, err := f.app.Store.SubscriptionHistory(ctx, uid, 1, 100)
+	if err != nil || total == 0 || len(logs) == 0 {
+		t.Fatal("subscription history was not persisted", total, err)
+	}
+	data, err := json.Marshal(logs)
+	if err != nil || bytes.Contains(data, []byte(token)) {
+		t.Fatal("token leaked into subscription history", err)
+	}
+	if exists, err := f.app.Redis.Exists(ctx, f.app.key(fmt.Sprintf("subscription-log:%d", uid))).Result(); err != nil || exists != 0 {
+		t.Fatal("subscription history was duplicated in Redis", exists, err)
 	}
 	var audits []store.Audit
 	f.app.Store.DB.Find(&audits)
-	data, _ := json.Marshal(audits)
+	data, _ = json.Marshal(audits)
 	if bytes.Contains(data, []byte(token)) {
 		t.Fatal("token in audit")
-	}
-	ttl, _ := f.app.Redis.TTL(ctx, f.app.key(fmt.Sprintf("subscription-log:%d", uid))).Result()
-	if ttl <= 0 {
-		t.Fatal("request logs have no TTL")
 	}
 	responseMap(t, f.request("DELETE", up, nil, nil), 200)
 	responseMap(t, f.request("GET", currentURL.Path, nil, map[string]string{"If-None-Match": tag}), 403)

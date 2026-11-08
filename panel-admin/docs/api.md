@@ -272,7 +272,7 @@ JSON 编解码使用 Go JSON v2。请求字段名区分大小写，重复字段�
 
 未知 / 禁用令牌返回 404，用户停用 / 到期 / 超额 / 删除返回 403，格式或选项无效 400，严格模式不兼容 422，限流 429，Redis 故障 503。节点 / 用户列表与客户端导出的 access_state 为 available、disabled、expired、quota_exhausted、deleted，节点没有 expired。
 
-管理读取返回 initialized、enabled、access_state、eligible_nodes、urls、formats、info_names、recent_requests，初始化后含 updated_at。formats 为 `{id,name,description,compatible_nodes,excluded_nodes:[{node_id,name,reason}]}`；近期记录包含规范化的 client 类型，缺少该信息的记录可省略此字段。记录不可读时 logs_unavailable=true。兼容字段 unsupported_links 继续返回通用链接的筛选原因。
+管理读取返回 initialized、enabled、access_state、eligible_nodes、urls、formats、info_names、recent_requests，初始化后含 updated_at。formats 为 `{id,name,description,compatible_nodes,excluded_nodes:[{node_id,name,reason}]}`；recent_requests 返回 MySQL 中最近 10 条访问记录，包含规范化的 client 类型；没有记录时返回空数组。记录不可读时 logs_unavailable=true，不返回其他来源的历史。兼容字段 unsupported_links 继续返回通用链接的筛选原因。
 
 GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。rotate 同时修改令牌与连接凭据，失败整体回滚；status 不修改连接凭据。XrayR 在成功同步后拒绝旧凭据并取消其活动策略连接。
 

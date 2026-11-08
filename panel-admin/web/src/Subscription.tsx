@@ -25,15 +25,6 @@ type Subscription = {
     compatible_nodes: number;
     excluded_nodes: { node_id: number; name: string; reason: string }[];
   }[];
-  recent_requests: {
-    format: string;
-    ip: string;
-    status: number;
-    at: string;
-    client?: string;
-  }[];
-  logs_unavailable?: boolean;
-  history_source?: string;
 };
 
 export function SubscriptionPanel({
@@ -242,48 +233,6 @@ export function SubscriptionPanel({
                   </button>
                 </div>
               </div>
-            )}
-            {data.logs_unavailable ? (
-              <p>近期请求记录暂时不可用。</p>
-            ) : (
-              data.history_source === "redis_legacy" &&
-              data.recent_requests.length > 0 && (
-                <section>
-                  <h3>近期订阅请求</h3>
-                  <div className="table-scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>时间</th>
-                          <th>来源 IP</th>
-                          <th>客户端 / 格式</th>
-                          <th>响应</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {data.recent_requests.map((row, index) => (
-                          <tr key={index}>
-                            <td>
-                              {new Date(row.at).toLocaleString("zh-CN", {
-                                hour12: false,
-                              })}
-                            </td>
-                            <td>{row.ip}</td>
-                            <td>
-                              {row.client || "其他"} / {row.format}
-                            </td>
-                            <td>{row.status}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <p className="subtle">
-                    这是升级前保留的近期缓存记录，最多 100 条，连续 7
-                    天没有访问后过期；新的订阅访问保存在下方长期历史中。
-                  </p>
-                </section>
-              )
             )}
           </>
         )}
