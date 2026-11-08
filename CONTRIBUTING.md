@@ -74,7 +74,7 @@ bash scripts/test-docker.sh xrayr:ci
 
 普通依赖、Go 工具链和 Xray-core 升级分别评估。更新核心要核对发行提交与实际 Go 模块版本，检查面板参数、协议 API、真实代理链路、TLS / REALITY、SS2022 和目标架构。漏洞扫描基线规则见 [security/README.md](security/README.md)。
 
-不支持的配置包括 Shadowsocks `none/plain`、SS2022 多用户 ChaCha20、`DisableIVCheck: true` 及不受支持的传输伪装头。MPTCP 默认由固定核心及模块 `godebug` 关闭。证书使用控制器管理的快照，未启用核心的后台 OCSP 刷新；修改这些行为需要对应回归。
+面板节点仅支持 VMess、VLESS、Trojan 和 SS2022 AES-128/AES-256，不支持传统 Shadowsocks、SS2022 多用户 ChaCha20 及其他传输伪装头。自定义核心入站、出站通过独立 JSON 文件加载。MPTCP 默认由固定核心及模块 `godebug` 关闭。证书使用控制器管理的快照，未启用核心的后台 OCSP 刷新；修改这些行为需要对应回归。
 
 修改配置时同步更新字段参考、相关操作说明和 `config.yml.example`。首页保持导航与快速运行，详细行为集中在对应文档。项目尚未正式发布，文档说明当前能力，不追加开发轮次、修复经过或逐功能升级记录。协议版本、数据格式与依赖兼容基线须保留。发行包会附带 `docs/`，新增相对链接时也要检查归档内是否有对应文件。
 

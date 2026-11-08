@@ -72,7 +72,7 @@ DnsConfigPath: dns.json
 RouteConfigPath: route.json
 ```
 
-核心日志默认 `warning`；`AccessPath` / `ErrorPath` 默认空。`ConnectionConfig` 默认 `Handshake: 4`、`ConnIdle: 30`、`UplinkOnly: 2`、`DownlinkOnly: 4`（秒），`BufferSize: 64`（KiB）。`InboundConfigPath` / `OutboundConfigPath` 可读取 Xray 入站 / 出站数组，它们由运维者管理，不是面板节点的覆盖配置。
+核心日志默认 `warning`；`AccessPath` / `ErrorPath` 默认空。`ConnectionConfig` 默认 `Handshake: 4`、`ConnIdle: 30`、`UplinkOnly: 2`、`DownlinkOnly: 4`（秒），`BufferSize: 64`（KiB）。配置文件中未填写的字段保留默认值，明确填写 `0` 的字段会原样传给核心；每次重新加载配置都会重新应用默认值。`InboundConfigPath` / `OutboundConfigPath` 可读取 Xray 入站 / 出站数组，它们由运维者管理，不是面板节点的覆盖配置。
 
 ## TLS 证书
 

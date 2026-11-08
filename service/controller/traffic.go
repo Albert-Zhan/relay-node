@@ -176,8 +176,7 @@ func (c *Controller) updateAutoLimit(user api.UserInfo, up, down int64, elapsed 
 	limited.SpeedLimit = uint64(cfg.LimitSpeed) * 1000000 / 8
 	one := []api.UserInfo{limited}
 	if c.UpdateInboundLimiter(c.Tag, &one) == nil {
-		c.limitedUsers[user] = LimitInfo{end: now.Unix() + int64(cfg.LimitDuration)*60,
-			currentSpeedLimit: cfg.LimitSpeed, originSpeedLimit: user.SpeedLimit}
+		c.limitedUsers[user] = LimitInfo{end: now.Unix() + int64(cfg.LimitDuration)*60}
 		delete(c.warnedUsers, user)
 	}
 }

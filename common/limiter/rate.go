@@ -48,10 +48,6 @@ func NewWriter(ctx context.Context, writer buf.Writer, buckets ...*rate.Limiter)
 	return &Writer{writer: writer, ctx: ctx, cancel: cancel, buckets: buckets}
 }
 
-func (l *Limiter) RateWriter(writer buf.Writer, bucket *rate.Limiter) buf.Writer {
-	return NewWriter(context.Background(), writer, bucket)
-}
-
 func (w *Writer) WriteMultiBuffer(mb buf.MultiBuffer) error {
 	if err := wait(w.ctx, int(mb.Len()), w.buckets); err != nil {
 		buf.ReleaseMulti(mb)

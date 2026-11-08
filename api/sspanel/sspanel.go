@@ -67,7 +67,7 @@ func New(apiConfig *api.Config) *APIClient {
 }
 
 func (c *APIClient) Describe() api.ClientInfo {
-	return api.ClientInfo{APIHost: c.APIHost, NodeID: c.NodeID, Key: c.Key, NodeType: "SSPanel"}
+	return api.ClientInfo{APIHost: c.APIHost, NodeID: c.NodeID, NodeType: "SSPanel"}
 }
 
 // Debug set the client debug for client
@@ -348,7 +348,7 @@ func (c *APIClient) ParseUserListResponse(response *[]UserResponse) (*[]api.User
 			return nil, configurationError("SSPanel users require positive IDs and nonnegative limits")
 		}
 		users = append(users, api.UserInfo{UID: user.ID, UUID: user.UUID, Passwd: user.Passwd,
-			SpeedLimit: uint64(user.SpeedLimit * 1000000 / 8), DeviceLimit: user.DeviceLimit, Method: user.Method})
+			SpeedLimit: uint64(user.SpeedLimit * 1000000 / 8), DeviceLimit: user.DeviceLimit})
 	}
 	return &users, nil
 }

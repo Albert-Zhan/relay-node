@@ -52,13 +52,13 @@ func (p *Panel) prepare(snapshots []controller.Snapshot) error {
 	fail := func(err error) error { p.close(); return err }
 	if snapshots != nil {
 		for _, s := range snapshots {
-			p.Service = append(p.Service, controller.Restore(server, s))
+			p.controllers = append(p.controllers, controller.Restore(server, s))
 		}
 	} else {
 		for i, node := range p.panelConfig.NodesConfig {
 			client := newClient(node)
 			c := controller.New(server, client, node.ControllerConfig)
-			p.Service = append(p.Service, c)
+			p.controllers = append(p.controllers, c)
 			if err := c.Prepare(); err != nil {
 				return fail(fmt.Errorf("node %d: %w", i, err))
 			}
@@ -88,8 +88,8 @@ func (p *Panel) start() error {
 			return fmt.Errorf("open traffic queue: %w", err)
 		}
 		p.trafficQueue = q
-		for _, s := range p.Service {
-			s.(*controller.Controller).SetTrafficQueue(q)
+		for _, s := range p.controllers {
+			s.SetTrafficQueue(q)
 		}
 	}
 	p.activateDialer()
@@ -97,8 +97,7 @@ func (p *Panel) start() error {
 		p.close()
 		return err
 	}
-	for _, s := range p.Service {
-		c := s.(*controller.Controller)
+	for _, c := range p.controllers {
 		c.AdoptTraffic(p.pending[c.Identity()])
 		c.AdoptAudit(p.pendingAudits[c.Identity()], p.pendingAuditDrops[c.Identity()])
 		delete(p.pendingAudits, c.Identity())
@@ -130,9 +129,8 @@ func (p *Panel) close() error {
 		p.pendingAuditDrops = map[string]int64{}
 	}
 	var errs []error
-	for _, s := range p.Service {
-		errs = append(errs, s.Close())
-		c := s.(*controller.Controller)
+	for _, c := range p.controllers {
+		errs = append(errs, c.Close())
 		p.pending[c.Identity()] = append(p.pending[c.Identity()], c.PendingTraffic()...)
 		rows, dropped := c.PendingAudit()
 		p.pendingAudits[c.Identity()] = append(p.pendingAudits[c.Identity()], rows...)
@@ -143,7 +141,7 @@ func (p *Panel) close() error {
 			p.pendingAuditDrops[c.Identity()] += dropped
 		}
 	}
-	p.Service = nil
+	p.controllers = nil
 	if p.trafficQueue != nil {
 		errs = append(errs, p.trafficQueue.Close())
 		p.trafficQueue = nil
@@ -172,9 +170,9 @@ func (p *Panel) Reload(config *Config) error {
 	}
 	p.activateDialer()
 	oldConfig := p.panelConfig
-	snapshots := make([]controller.Snapshot, 0, len(p.Service))
-	for _, s := range p.Service {
-		snapshots = append(snapshots, s.(*controller.Controller).Snapshot())
+	snapshots := make([]controller.Snapshot, 0, len(p.controllers))
+	for _, s := range p.controllers {
+		snapshots = append(snapshots, s.Snapshot())
 	}
 	if err := p.close(); err != nil {
 		log.WithError(err).Warn("Closing old instance during reload")
@@ -207,7 +205,7 @@ func (p *Panel) activateDialer() {
 }
 
 func (p *Panel) adopt(other *Panel) {
-	p.panelConfig, p.Server, p.Service = other.panelConfig, other.Server, other.Service
+	p.panelConfig, p.Server, p.controllers = other.panelConfig, other.Server, other.controllers
 	p.trafficQueue = other.trafficQueue
 	p.pendingAudits = other.pendingAudits
 	p.pendingAuditDrops = other.pendingAuditDrops

@@ -20,11 +20,30 @@ func getDefaultConnectionConfig() *ConnectionConfig {
 	}
 }
 
-func getDefaultControllerConfig() *controller.Config {
-	return &controller.Config{
-		ListenIP:       "0.0.0.0",
-		SendIP:         "0.0.0.0",
-		UpdatePeriodic: 60,
-		DNSType:        "AsIs",
+// NewFileConfig seeds file defaults before decoding so an explicit zero can
+// differ from an omitted connection-policy field.
+func NewFileConfig() *FileConfig {
+	return &FileConfig{CoreConfig: CoreConfig{
+		LogConfig: getDefaultLogConfig(), ConnectionConfig: getDefaultConnectionConfig(),
+	}}
+}
+
+func controllerConfigWithDefaults(input *controller.Config) *controller.Config {
+	var c controller.Config
+	if input != nil {
+		c = *input
 	}
+	if c.ListenIP == "" {
+		c.ListenIP = "0.0.0.0"
+	}
+	if c.SendIP == "" {
+		c.SendIP = "0.0.0.0"
+	}
+	if c.UpdatePeriodic == 0 {
+		c.UpdatePeriodic = 60
+	}
+	if c.DNSType == "" {
+		c.DNSType = "AsIs"
+	}
+	return &c
 }

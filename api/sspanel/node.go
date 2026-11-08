@@ -57,10 +57,10 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 		if nodeType != "Vmess" {
 			return nil, configurationError("enable_vless is only valid for SSPanel sort=11")
 		}
-		node.NodeType, node.EnableVless = "Vless", true
+		node.NodeType = "Vless"
 	}
 	node.VlessFlow = config.Flow
-	if config.Flow != "" && (!node.EnableVless || config.Flow != "xtls-rprx-vision") {
+	if config.Flow != "" && (node.NodeType != "Vless" || config.Flow != "xtls-rprx-vision") {
 		return nil, configurationError("flow requires VLESS and must be xtls-rprx-vision")
 	}
 	switch security {
@@ -116,7 +116,7 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 		node.Authority = config.GRPCOpts.Authority
 	}
 	if config.EnableREALITY {
-		if !node.EnableVless || node.EnableTLS || config.RealityOpts == nil {
+		if node.NodeType != "Vless" || node.EnableTLS || config.RealityOpts == nil {
 			return nil, configurationError("REALITY requires VLESS, reality-opts and no ordinary TLS")
 		}
 		r := config.RealityOpts
@@ -125,10 +125,10 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 			ServerNames: r.ServerNames, PrivateKey: r.PrivateKey, MinClientVer: r.MinClientVer,
 			MaxClientVer: r.MaxClientVer, MaxTimeDiff: r.MaxTimeDiff, ShortIds: r.ShortIds}
 	}
-	if config.VlessDecryption != "" && !node.EnableVless {
+	if config.VlessDecryption != "" && node.NodeType != "Vless" {
 		return nil, configurationError("vless_decryption requires VLESS")
 	}
-	if node.EnableVless {
+	if node.NodeType == "Vless" {
 		node.VlessDecryption = config.VlessDecryption
 		if node.VlessDecryption == "" {
 			node.VlessDecryption = "none"

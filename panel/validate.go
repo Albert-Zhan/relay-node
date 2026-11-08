@@ -3,8 +3,6 @@ package panel
 import (
 	"fmt"
 	"net/url"
-
-	"dario.cat/mergo"
 )
 
 // Validate supplies defaults and rejects missing required fields before startup.
@@ -52,16 +50,8 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("node %d: duplicate SSPanel node", i)
 		}
 		seen[identity] = true
-		defaults := getDefaultControllerConfig()
-		if node.ControllerConfig != nil {
-			if err := mergo.Merge(defaults, node.ControllerConfig, mergo.WithOverride); err != nil {
-				return err
-			}
-		}
+		defaults := controllerConfigWithDefaults(node.ControllerConfig)
 		node.ControllerConfig = defaults
-		if defaults.DisableIVCheck {
-			return fmt.Errorf("node %d: DisableIVCheck is no longer supported by Xray-core", i)
-		}
 		if defaults.UpdatePeriodic <= 0 || defaults.UpdatePeriodic > 86400 {
 			return fmt.Errorf("node %d: UpdatePeriodic must be between 1 and 86400 seconds", i)
 		}

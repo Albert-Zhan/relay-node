@@ -221,7 +221,7 @@ func TestRealVLESSCustomRoutePoliciesAndStats(t *testing.T) {
 	}
 	defer conn.Close()
 	manager := p.Server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher)
-	tag := p.Service[0].(*controller.Controller).Tag
+	tag := p.controllers[0].Tag
 	for i := 0; i < 2; i++ {
 		users, err := manager.Limiter.GetOnlineDevice(tag)
 		if err != nil || len(*users) != 1 || (*users)[0].UID != 1 {

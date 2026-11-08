@@ -46,25 +46,8 @@ func (c *Controller) prepareNodeMode(node *api.NodeInfo, tag string, locked bool
 		plans = append(plans, handlerPlan{in: in, out: out, certificate: certificate})
 		return nil
 	}
-	if node.NodeType != "Shadowsocks-Plugin" {
-		if err := build(node, tag); err != nil {
-			return nil, err
-		}
-	} else {
-		if node.Port >= 65535 {
-			return nil, errors.New("Shadowsocks plugin requires two consecutive ports")
-		}
-		plain := *node
-		plain.TransportProtocol, plain.EnableTLS = "tcp", false
-		if err := build(&plain, tag); err != nil {
-			return nil, err
-		}
-		plugin := *node
-		plugin.Port++
-		plugin.NodeType = "dokodemo-door"
-		if err := build(&plugin, fmt.Sprintf("dokodemo-door_%s+1", tag)); err != nil {
-			return nil, err
-		}
+	if err := build(node, tag); err != nil {
+		return nil, err
 	}
 	return plans, nil
 }
@@ -311,17 +294,14 @@ func (c *Controller) validateUsers(users *[]api.UserInfo, node *api.NodeInfo) er
 
 func (c *Controller) protocolUsers(users *[]api.UserInfo, node *api.NodeInfo) ([]*protocol.User, error) {
 	switch node.NodeType {
-	case "V2ray", "Vmess", "Vless":
-		if node.EnableVless || node.NodeType == "Vless" {
-			return c.buildVlessUser(users), nil
-		}
+	case "Vless":
+		return c.buildVlessUser(users), nil
+	case "Vmess":
 		return c.buildVmessUser(users), nil
 	case "Trojan":
 		return c.buildTrojanUser(users), nil
 	case "Shadowsocks":
-		return c.buildSSUser(users, node.CypherMethod), nil
-	case "Shadowsocks-Plugin":
-		return c.buildSSPluginUser(users), nil
+		return c.buildSSUser(users), nil
 	default:
 		return nil, fmt.Errorf("unsupported node type: %s", node.NodeType)
 	}

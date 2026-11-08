@@ -22,9 +22,7 @@ import (
 )
 
 type LimitInfo struct {
-	end               int64
-	currentSpeedLimit int
-	originSpeedLimit  uint64
+	end int64
 }
 
 // Controller owns independent configuration, reporting and audit persistence

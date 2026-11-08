@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/XrayR-project/XrayR/app/mydispatcher"
-	"github.com/XrayR-project/XrayR/service/controller"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/infra/conf"
@@ -138,7 +137,7 @@ func TestUpgradedCoreProtocolsAndMux(t *testing.T) {
 				t.Fatalf("forwarding failed: %q %v", got, err)
 			}
 			manager := p.Server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher)
-			online, err := manager.Limiter.GetOnlineDevice(p.Service[0].(*controller.Controller).Tag)
+			online, err := manager.Limiter.GetOnlineDevice(p.controllers[0].Tag)
 			if err != nil || len(*online) != 1 || (*online)[0].UID != 1 {
 				t.Fatalf("policy not applied: %v %v", online, err)
 			}

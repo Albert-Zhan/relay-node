@@ -10,8 +10,7 @@ import (
 	"github.com/XrayR-project/XrayR/app/mydispatcher"
 	_ "github.com/XrayR-project/XrayR/cmd/distro/all"
 	"github.com/XrayR-project/XrayR/common/trafficqueue"
-	"github.com/XrayR-project/XrayR/service"
-	"github.com/r3labs/diff/v2"
+	"github.com/XrayR-project/XrayR/service/controller"
 	"github.com/xtls/xray-core/app/dispatcher"
 	"github.com/xtls/xray-core/app/proxyman"
 	"github.com/xtls/xray-core/app/stats"
@@ -28,7 +27,7 @@ type Panel struct {
 	access            sync.Mutex
 	panelConfig       *Config
 	Server            *core.Instance
-	Service           []service.Service
+	controllers       []*controller.Controller
 	Running           bool
 	prepared          bool
 	pending           map[string][]api.UserTraffic
@@ -44,9 +43,7 @@ func (p *Panel) loadCore(panelConfig *Config) (*core.Instance, error) {
 	coreLogConfig := &conf.LogConfig{}
 	logConfig := getDefaultLogConfig()
 	if panelConfig.LogConfig != nil {
-		if _, err := diff.Merge(logConfig, panelConfig.LogConfig, logConfig); err != nil {
-			return nil, fmt.Errorf("Read Log config failed: %s", err)
-		}
+		logConfig = panelConfig.LogConfig
 	}
 	coreLogConfig.LogLevel = logConfig.Level
 	coreLogConfig.AccessLog = logConfig.AccessPath
@@ -63,11 +60,6 @@ func (p *Panel) loadCore(panelConfig *Config) (*core.Instance, error) {
 			}
 		}
 	}
-
-	// init controller's DNS config
-	// for _, config := range p.panelConfig.NodesConfig {
-	// 	config.ControllerConfig.DNSConfig = coreDnsConfig
-	// }
 
 	dnsConfig, err := coreDnsConfig.Build()
 	if err != nil {
@@ -129,9 +121,6 @@ func (p *Panel) loadCore(panelConfig *Config) (*core.Instance, error) {
 	}
 	// Policy config
 	levelPolicyConfig := parseConnectionConfig(panelConfig.ConnectionConfig)
-	if levelPolicyConfig == nil {
-		return nil, fmt.Errorf("invalid ConnectionConfig")
-	}
 	corePolicyConfig := &conf.PolicyConfig{}
 	corePolicyConfig.Levels = map[uint32]*conf.Policy{0: levelPolicyConfig}
 	policyConfig, err := corePolicyConfig.Build()
@@ -164,9 +153,7 @@ func (p *Panel) loadCore(panelConfig *Config) (*core.Instance, error) {
 func parseConnectionConfig(c *ConnectionConfig) (policy *conf.Policy) {
 	connectionConfig := getDefaultConnectionConfig()
 	if c != nil {
-		if _, err := diff.Merge(connectionConfig, c, connectionConfig); err != nil {
-			return nil
-		}
+		connectionConfig = c
 	}
 	policy = &conf.Policy{
 		StatsUserUplink:   true,

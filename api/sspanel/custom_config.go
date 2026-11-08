@@ -9,8 +9,7 @@ import (
 	"strings"
 )
 
-// UnmarshalJSON accepts both historical string scalars and current SSPanel
-// numeric/boolean fields without changing the exported legacy field types.
+// UnmarshalJSON accepts SSPanel string, numeric and boolean scalars.
 func (c *CustomConfig) UnmarshalJSON(data []byte) error {
 	var fields map[string]jsontext.Value
 	if err := json.Unmarshal(data, &fields); err != nil {
@@ -19,7 +18,7 @@ func (c *CustomConfig) UnmarshalJSON(data []byte) error {
 	if fields == nil {
 		return fmt.Errorf("custom_config must be an object")
 	}
-	for _, field := range []string{"offset_port_node", "tls", "enable_vless", "allow_insecure", "enable_xtls"} {
+	for _, field := range []string{"offset_port_node", "enable_vless"} {
 		raw, ok := fields[field]
 		if !ok {
 			continue

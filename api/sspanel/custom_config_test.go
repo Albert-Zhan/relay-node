@@ -19,7 +19,7 @@ func TestCustomConfigSupportsLegacyAndCurrentScalars(t *testing.T) {
 		`{"offset_port_node":8443,"network":"tcp","enable_vless":1,"allow_insecure":0}`,
 	} {
 		node, err := c.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(raw)})
-		if err != nil || node.Port != 8443 || !node.EnableVless {
+		if err != nil || node.Port != 8443 || node.NodeType != "Vless" {
 			t.Fatalf("scalar compatibility: %v", err)
 		}
 	}
@@ -83,7 +83,7 @@ func TestInvalidCustomConfigDoesNotCommitNodeETag(t *testing.T) {
 	if _, err := c.GetNodeInfo(); err == nil {
 		t.Fatal("invalid config accepted")
 	}
-	if node, err := c.GetNodeInfo(); err != nil || node.Port != 8443 || !node.EnableVless {
+	if node, err := c.GetNodeInfo(); err != nil || node.Port != 8443 || node.NodeType != "Vless" {
 		t.Fatalf("valid retry rejected: %v", err)
 	}
 	mu.Lock()

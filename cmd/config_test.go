@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/XrayR-project/XrayR/panel"
 )
 
 func TestReadConfigDefaultsNestedOptionsAndFreshReload(t *testing.T) {
@@ -52,5 +54,48 @@ Backend:
 	}
 	if _, err := readConfig(path); err == nil {
 		t.Fatal("unknown option accepted")
+	}
+}
+
+func TestReadConfigConnectionDefaultsAndExplicitZeros(t *testing.T) {
+	const base = "ApiHost: https://example.invalid\nApiKey: test-key\nNodeID: 7\n"
+	path := filepath.Join(t.TempDir(), "config.yml")
+	for _, tc := range []struct {
+		name, options string
+		want          panel.ConnectionConfig
+	}{
+		{"omitted", "", panel.ConnectionConfig{Handshake: 4, ConnIdle: 30, UplinkOnly: 2, DownlinkOnly: 4, BufferSize: 64}},
+		{"partial", "ConnectionConfig:\n  Handshake: 5\n", panel.ConnectionConfig{Handshake: 5, ConnIdle: 30, UplinkOnly: 2, DownlinkOnly: 4, BufferSize: 64}},
+		{"explicit_zero", "ConnectionConfig:\n  Handshake: 0\n  ConnIdle: 0\n  UplinkOnly: 0\n  DownlinkOnly: 0\n  BufferSize: 0\n", panel.ConnectionConfig{}},
+		{"reset_after_zero", "", panel.ConnectionConfig{Handshake: 4, ConnIdle: 30, UplinkOnly: 2, DownlinkOnly: 4, BufferSize: 64}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(base+tc.options+"Log:\n  AccessPath: access.log\nBackend:\n  DisableSniffing: false\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := readConfig(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if *cfg.ConnectionConfig != tc.want {
+				t.Fatalf("connection policy = %+v, want %+v", *cfg.ConnectionConfig, tc.want)
+			}
+			if cfg.LogConfig.Level != "warning" || cfg.LogConfig.AccessPath != filepath.Join(filepath.Dir(path), "access.log") || cfg.NodesConfig[0].ControllerConfig.DisableSniffing {
+				t.Fatal("partial log configuration or explicit false changed")
+			}
+		})
+	}
+}
+
+func TestReadConfigRejectsUnusedIVCheckOption(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yml")
+	for _, value := range []string{"true", "false"} {
+		content := "ApiHost: https://example.invalid\nApiKey: test-key\nNodeID: 7\nBackend:\n  DisableIVCheck: " + value + "\n"
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readConfig(path); err == nil {
+			t.Fatalf("unused DisableIVCheck=%s accepted", value)
+		}
 	}
 }

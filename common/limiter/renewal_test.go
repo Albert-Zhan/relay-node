@@ -114,7 +114,6 @@ func TestGlobalIPIdentitySurvivesProtocolCredentialDifferences(t *testing.T) {
 	u := api.UserInfo{UID: 1, UUID: "uuid", DeviceLimit: 1}
 	v := u
 	v.Passwd = "derived-ss-key"
-	v.Method = "2022-blake3-aes-128-gcm"
 	aa, bb := []api.UserInfo{u}, []api.UserInfo{v}
 	if err := a.AddInboundLimiter("a", 0, &aa, cfg); err != nil {
 		t.Fatal(err)

@@ -37,12 +37,10 @@ type NodeInfo struct {
 	NodeID              int
 	Port                uint32
 	SpeedLimit          uint64 // Bps
-	AlterID             uint16
 	TransportProtocol   string
 	Host                string
 	Path                string
 	EnableTLS           bool
-	EnableVless         bool
 	VlessFlow           string
 	VlessDecryption     string
 	XHTTPMode           string
@@ -60,7 +58,6 @@ type UserInfo struct {
 	Email       string
 	UUID        string
 	Passwd      string
-	Method      string
 	SpeedLimit  uint64 // Bps
 	DeviceLimit int
 }
@@ -80,7 +77,6 @@ type UserTraffic struct {
 type ClientInfo struct {
 	APIHost  string
 	NodeID   int
-	Key      string
 	NodeType string
 }
 

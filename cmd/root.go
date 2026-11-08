@@ -46,7 +46,7 @@ func readConfig(filename string) (*panel.Config, error) {
 	if err := yaml.Unmarshal(data, &fields); err != nil {
 		return nil, fmt.Errorf("read configuration: invalid YAML")
 	}
-	cfg := new(panel.FileConfig)
+	cfg := panel.NewFileConfig()
 	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{Result: cfg, ErrorUnused: true, TagName: "mapstructure", DecodeHook: strictConfigNumbers})
 	if err != nil {
 		return nil, err

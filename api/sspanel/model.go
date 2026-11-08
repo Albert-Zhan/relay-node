@@ -4,16 +4,10 @@ import "encoding/json/jsontext"
 
 // NodeInfoResponse is the response of node
 type NodeInfoResponse struct {
-	Extensions      jsontext.Value `json:"extensions"`
-	Group           int            `json:"node_group"`
-	Class           int            `json:"node_class"`
-	SpeedLimit      float64        `json:"node_speedlimit"`
-	TrafficRate     float64        `json:"traffic_rate"`
-	Sort            *int           `json:"sort"`
-	RawServerString string         `json:"server"`
-	Type            string         `json:"type"`
-	CustomConfig    jsontext.Value `json:"custom_config"`
-	Version         string         `json:"version"`
+	Extensions   jsontext.Value `json:"extensions"`
+	SpeedLimit   float64        `json:"node_speedlimit"`
+	Sort         *int           `json:"sort"`
+	CustomConfig jsontext.Value `json:"custom_config"`
 }
 
 type CustomConfig struct {
@@ -22,17 +16,12 @@ type CustomConfig struct {
 	Host            string            `json:"host"`
 	Method          string            `json:"method"`
 	ServerKey       string            `json:"server_key"`
-	TLS             string            `json:"tls"`
 	EnableVless     string            `json:"enable_vless"`
 	Network         string            `json:"network"`
 	Security        string            `json:"security"`
 	Path            string            `json:"path"`
-	VerifyCert      bool              `json:"verify_cert"`
-	Obfs            string            `json:"obfs"`
 	Header          jsontext.Value    `json:"header"`
-	AllowInsecure   string            `json:"allow_insecure"`
 	Servicename     string            `json:"servicename"`
-	EnableXtls      string            `json:"enable_xtls"`
 	Flow            string            `json:"flow"`
 	VlessDecryption string            `json:"vless_decryption"`
 	XHTTPOpts       *XHTTPOptions     `json:"xhttp-opts,omitempty"`
@@ -56,12 +45,9 @@ type GRPCOptions struct {
 type UserResponse struct {
 	ID          int     `json:"id"`
 	Passwd      string  `json:"passwd"`
-	Port        uint32  `json:"port"`
-	Method      string  `json:"method"`
 	SpeedLimit  float64 `json:"node_speedlimit"`
 	DeviceLimit int     `json:"node_iplimit"`
 	UUID        string  `json:"uuid"`
-	AliveIP     int     `json:"alive_ip"`
 }
 
 // Response is the common response

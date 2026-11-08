@@ -5,14 +5,11 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json/v2"
 	"fmt"
 	"os"
 	"strings"
 
-	"github.com/sagernet/sing-shadowsocks/shadowaead_2022"
-	C "github.com/sagernet/sing/common"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/infra/conf"
@@ -38,10 +35,7 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 	}
 	inboundDetourConfig := &conf.InboundDetourConfig{}
 	// Build Listen IP address
-	if nodeInfo.NodeType == "Shadowsocks-Plugin" {
-		// Shdowsocks listen in 127.0.0.1 for safety
-		inboundDetourConfig.ListenOn = &conf.Address{Address: net.ParseAddress("127.0.0.1")}
-	} else if config.ListenIP != "" {
+	if config.ListenIP != "" {
 		ipAddress := net.ParseAddress(config.ListenIP)
 		inboundDetourConfig.ListenOn = &conf.Address{Address: ipAddress}
 	}
@@ -71,8 +65,8 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 	var proxySetting any
 	// Build Protocol and Protocol setting
 	switch nodeInfo.NodeType {
-	case "V2ray", "Vmess", "Vless":
-		if nodeInfo.EnableVless || (nodeInfo.NodeType == "Vless" && nodeInfo.NodeType != "Vmess") {
+	case "Vmess", "Vless":
+		if nodeInfo.NodeType == "Vless" {
 			protocol = "vless"
 			decryption := nodeInfo.VlessDecryption
 			if decryption == "" {
@@ -116,58 +110,39 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 		} else {
 			proxySetting = &conf.TrojanServerConfig{}
 		}
-	case "Shadowsocks", "Shadowsocks-Plugin":
+	case "Shadowsocks":
 		protocol = "shadowsocks"
 		cipher := strings.ToLower(nodeInfo.CypherMethod)
-		if cipher == "2022-blake3-chacha20-poly1305" {
-			return nil, fmt.Errorf("Shadowsocks 2022 multi-user mode requires blake3-aes-128-gcm or blake3-aes-256-gcm")
-		}
-		if cipher == "none" || cipher == "plain" {
-			return nil, fmt.Errorf("unencrypted Shadowsocks cipher is no longer supported")
-		}
-		if config.DisableIVCheck {
-			return nil, fmt.Errorf("DisableIVCheck is no longer supported by Xray-core; remove this option")
+		keyBytes := 0
+		switch cipher {
+		case "2022-blake3-aes-128-gcm":
+			keyBytes = 16
+		case "2022-blake3-aes-256-gcm":
+			keyBytes = 32
+		default:
+			return nil, fmt.Errorf("Shadowsocks nodes require SS2022 AES-128 or AES-256")
 		}
 
-		proxySetting = &conf.ShadowsocksServerConfig{
+		ssConfig := &conf.ShadowsocksServerConfig{
 			Cipher:   cipher,
 			Password: nodeInfo.ServerKey, // shadowsocks2022 shareKey
 		}
 
-		proxySetting, _ := proxySetting.(*conf.ShadowsocksServerConfig)
-		// shadowsocks must have a random password
-		// shadowsocks2022's password == user PSK, thus should a length of string >= 32 and base64 encoder
-		keyBytes := 32
-		if cipher == "2022-blake3-aes-128-gcm" {
-			keyBytes = 16
-		}
+		// The core needs an initial SS2022 user; real users are installed separately.
 		b := make([]byte, keyBytes)
-		rand.Read(b)
-		randPasswd := hex.EncodeToString(b)
-		if C.Contains(shadowaead_2022.List, cipher) {
-			proxySetting.Users = append(proxySetting.Users, &conf.ShadowsocksUserConfig{
-				Password: base64.StdEncoding.EncodeToString(b),
-			})
-		} else {
-			proxySetting.Password = randPasswd
+		if _, err := rand.Read(b); err != nil {
+			return nil, fmt.Errorf("generate initial SS2022 user: %w", err)
 		}
+		ssConfig.Users = append(ssConfig.Users, &conf.ShadowsocksUserConfig{Password: base64.StdEncoding.EncodeToString(b)})
 
-		proxySetting.NetworkList = &conf.NetworkList{"tcp"}
+		ssConfig.NetworkList = &conf.NetworkList{"tcp"}
 		if !nodeInfo.DisableUDP {
-			*proxySetting.NetworkList = append(*proxySetting.NetworkList, "udp")
+			*ssConfig.NetworkList = append(*ssConfig.NetworkList, "udp")
 		}
+		proxySetting = ssConfig
 
-	case "dokodemo-door":
-		protocol = "dokodemo-door"
-		proxySetting = struct {
-			Host        string   `json:"address"`
-			NetworkList []string `json:"network"`
-		}{
-			Host:        "v1.mux.cool",
-			NetworkList: []string{"tcp", "udp"},
-		}
 	default:
-		return nil, fmt.Errorf("unsupported node type: %s, Only support: V2ray, Trojan, Shadowsocks, and Shadowsocks-Plugin", nodeInfo.NodeType)
+		return nil, fmt.Errorf("unsupported node type: %s; use Vmess, Vless, Trojan or Shadowsocks (SS2022)", nodeInfo.NodeType)
 	}
 
 	if err := marshalSettings(&inboundDetourConfig.Settings, proxySetting); err != nil {

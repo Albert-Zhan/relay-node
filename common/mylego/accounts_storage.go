@@ -104,10 +104,6 @@ func (s *AccountsStorage) GetRootPath() string {
 	return s.rootPath
 }
 
-func (s *AccountsStorage) GetRootUserPath() string {
-	return s.rootUserPath
-}
-
 func (s *AccountsStorage) GetUserID() string {
 	return s.userID
 }

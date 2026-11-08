@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"encoding/base64"
 	"testing"
 
 	"github.com/XrayR-project/XrayR/api"
@@ -8,13 +9,12 @@ import (
 	. "github.com/XrayR-project/XrayR/service/controller"
 )
 
-func TestBuildV2ray(t *testing.T) {
+func TestBuildVmess(t *testing.T) {
 	nodeInfo := &api.NodeInfo{
-		NodeType:          "V2ray",
+		NodeType:          "Vmess",
 		NodeID:            1,
 		Port:              1145,
 		SpeedLimit:        0,
-		AlterID:           2,
 		TransportProtocol: "ws",
 		Host:              "test.test.tk",
 		Path:              "v2ray",
@@ -41,7 +41,6 @@ func TestBuildTrojan(t *testing.T) {
 		NodeID:            1,
 		Port:              1145,
 		SpeedLimit:        0,
-		AlterID:           2,
 		TransportProtocol: "tcp",
 		Host:              "trojan.test.tk",
 		Path:              "v2ray",
@@ -69,11 +68,11 @@ func TestBuildTrojan(t *testing.T) {
 func TestBuildSS(t *testing.T) {
 	nodeInfo := &api.NodeInfo{
 		NodeType:          "Shadowsocks",
-		CypherMethod:      "aes-128-gcm",
+		CypherMethod:      "2022-blake3-aes-128-gcm",
+		ServerKey:         base64.StdEncoding.EncodeToString(make([]byte, 16)),
 		NodeID:            1,
 		Port:              1145,
 		SpeedLimit:        0,
-		AlterID:           2,
 		TransportProtocol: "tcp",
 		Host:              "test.test.tk",
 		Path:              "v2ray",
