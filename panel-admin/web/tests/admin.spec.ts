@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test("administrator manages node access and user limits", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/");
+  await page.goto("/admin");
   await page
     .getByLabel("用户名", { exact: true })
     .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
@@ -124,7 +124,7 @@ test("administrator manages node access and user limits", async ({ page }) => {
 test("VLESS REALITY and XHTTP export derived public credentials", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/admin");
   await page
     .getByLabel("用户名", { exact: true })
     .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
@@ -251,7 +251,7 @@ test("certificate upload and TLS node binding", async ({ page }) => {
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
-  await page.goto("/");
+  await page.goto("/admin");
   await page
     .getByLabel("用户名", { exact: true })
     .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
@@ -325,7 +325,7 @@ test("certificate upload and TLS node binding", async ({ page }) => {
 });
 
 test("administrator tests and manages destination rules", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/admin");
   await page
     .getByLabel("用户名", { exact: true })
     .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
@@ -375,7 +375,7 @@ test("administrator tests and manages destination rules", async ({ page }) => {
 test("node runtime distinguishes applied configuration and an update failure", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/admin");
   await page
     .getByLabel("用户名", { exact: true })
     .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
@@ -467,7 +467,7 @@ test("node runtime distinguishes applied configuration and an update failure", a
 });
 
 test("administrator configures bounded audit retention", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/admin");
   await page
     .getByLabel("用户名", { exact: true })
     .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");
@@ -508,7 +508,7 @@ test("administrator distributes and revokes user subscriptions", async ({
   page,
   request,
 }) => {
-  await page.goto("/");
+  await page.goto("/admin");
   await page
     .getByLabel("用户名", { exact: true })
     .fill(process.env.PANEL_TEST_ADMIN_NAME || "admin");

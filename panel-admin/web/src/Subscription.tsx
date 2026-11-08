@@ -36,8 +36,14 @@ type Subscription = {
 export function SubscriptionPanel({
   user,
   notify,
+  request = api,
+  pathOverride,
+  userMode = false,
 }: {
-  user: User;
+  request?: typeof api;
+  pathOverride?: string;
+  userMode?: boolean;
+  user: Pick<User, "id" | "name">;
   notify: (text: string) => void;
 }) {
   const [data, setData] = useState<Subscription | null>(null);
@@ -46,10 +52,10 @@ export function SubscriptionPanel({
   const [pending, setPending] = useState<"rotate" | "disable" | null>(null);
   const [format, setFormat] = useState("auto");
   const [infoNodes, setInfoNodes] = useState(true);
-  const path = `/users/${user.id}/subscription`;
+  const path = pathOverride || `/users/${user.id}/subscription`;
   useEffect(() => {
     let active = true;
-    api<Subscription>(path)
+    request<Subscription>(path)
       .then((value) => {
         if (active) setData(value);
       })
@@ -59,14 +65,14 @@ export function SubscriptionPanel({
     return () => {
       active = false;
     };
-  }, [path]);
+  }, [path, request]);
   async function change(action: "create" | "rotate" | "enable" | "disable") {
     setBusy(true);
     setError("");
     try {
       const suffix =
         action === "create" ? "" : action === "rotate" ? "/rotate" : "/status";
-      const next = await api<Subscription>(
+      const next = await request<Subscription>(
         path + suffix,
         "POST",
         action === "enable" || action === "disable"
@@ -104,8 +110,10 @@ export function SubscriptionPanel({
           <>
             <p className="notice">
               用户准入：{accessLabels[data.access_state] || data.access_state}
-              ；当前可分发 {data.eligible_nodes}{" "}
-              个节点。订阅链接包含访问权限，请只提供给该用户。
+              ；当前可分发 {data.eligible_nodes} 个节点。
+              {userMode
+                ? "订阅链接包含你的连接凭据，请妥善保管。"
+                : "订阅链接包含访问权限，请只提供给该用户。"}
             </p>
             {!data.initialized ? (
               <p>
@@ -187,7 +195,10 @@ export function SubscriptionPanel({
             )}
             <p className="notice">
               重置订阅会同时更换链接、UUID
-              和协议密码。所有客户端需要重新导入订阅；旧凭据在节点下一轮同步后不再接受新连接。禁用订阅只停止配置获取；停止用户连接请使用用户开关。
+              和协议密码。所有客户端需要重新导入订阅；旧凭据在节点下一轮同步后不再接受新连接。禁用订阅只停止配置获取；
+              {userMode
+                ? "如需停用网络服务，请联系管理员。"
+                : "停止用户连接请使用用户开关。"}
             </p>
             {pending && (
               <div className="notice" role="alert">

@@ -135,6 +135,8 @@ export type Node = {
   last_seen_ip: string;
 };
 export type User = {
+  portal_email: string;
+  portal_disabled: boolean;
   access_state: string;
   id: number;
   name: string;

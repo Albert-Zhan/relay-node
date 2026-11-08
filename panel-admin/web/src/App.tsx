@@ -1,3 +1,4 @@
+import { SiteSettings, PortalAccountEditor } from "./PortalAdmin";
 import { SubscriptionPanel, accessLabels } from "./Subscription";
 import { NodeRuntime } from "./NodeRuntime";
 import { Detection } from "./Detection";
@@ -363,7 +364,9 @@ function Login({ onLogin }: { onLogin: (s: Session) => void }) {
             {busy ? "正在登录…" : "登录管理后台"}
             <Icon name="arrow" size={17} />
           </button>
-          <p className="login-note">仅面向管理员，不开放用户注册。</p>
+          <p className="login-note">
+            <a href="/login">用户登录</a> · <a href="/">返回官网</a>
+          </p>
         </form>
       </section>
     </main>
@@ -371,6 +374,9 @@ function Login({ onLogin }: { onLogin: (s: Session) => void }) {
 }
 
 export default function App() {
+  useEffect(() => {
+    document.title = "Panel Admin · 管理后台";
+  }, []);
   const [session, updateSession] = useState<Session | null>(null);
   const [checking, setChecking] = useState(true);
   const [route, setRoute] = useState(location.hash.slice(2) || "overview");
@@ -378,6 +384,7 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [nodeForm, setNodeForm] = useState<Node | "new" | null>(null);
   const [userForm, setUserForm] = useState<User | "new" | null>(null);
+  const [portalAccountUser, setPortalAccountUser] = useState<User | null>(null);
   const [subscription, setSubscription] = useState<User | null>(null);
   const [connection, setConnection] = useState<{
     title: string;
@@ -616,7 +623,7 @@ export default function App() {
                       online: "查看节点最近上报的用户来源 IP。",
                       detection: "管理目标访问规则，查看节点上报的命中记录。",
                       audits: "追踪管理员的配置变更与关键操作。",
-                      settings: "管理登录凭据与部署信息。",
+                      settings: "管理官网、注册开关、登录凭据与部署信息。",
                     } as Record<string, string>
                   )[route]
                 }
@@ -666,6 +673,7 @@ export default function App() {
               edit={setUserForm}
               connect={userConnections}
               subscribe={setSubscription}
+              account={setPortalAccountUser}
               status={status}
               create={() => setUserForm("new")}
               action={action}
@@ -712,6 +720,21 @@ export default function App() {
             notify("用户已保存，等待后端同步");
           }}
         />
+      )}
+      {portalAccountUser && (
+        <Modal
+          title={`${portalAccountUser.name} · 门户账户`}
+          onClose={() => setPortalAccountUser(null)}
+        >
+          <PortalAccountEditor
+            user={portalAccountUser}
+            saved={() => {
+              setPortalAccountUser(null);
+              refresh();
+              notify("门户账户已保存，原登录会话已失效");
+            }}
+          />
+        </Modal>
       )}
       {subscription && (
         <Modal
@@ -1229,6 +1252,7 @@ function Nodes({
 }
 
 function Users({
+  account,
   subscribe,
   revision,
   nodes,
@@ -1243,6 +1267,7 @@ function Users({
   edit: (u: User) => void;
   connect: (u: User) => void;
   subscribe: (u: User) => void;
+  account: (u: User) => void;
   status: (k: string, id: number, value: boolean) => void;
   create: () => void;
   action: Actions;
@@ -1260,7 +1285,7 @@ function Users({
           <Icon name="search" size={17} />
           <input
             aria-label="搜索用户"
-            placeholder="搜索用户名称…"
+            placeholder="搜索用户名称或登录邮箱…"
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
@@ -1306,7 +1331,9 @@ function Users({
                         <span className="user-avatar">{user.name[0]}</span>
                         <div>
                           <strong>{user.name}</strong>
-                          <small>用户 #{user.id}</small>
+                          <small>
+                            {user.portal_email || `用户 #${user.id}`}
+                          </small>
                         </div>
                       </div>
                     </td>
@@ -1368,6 +1395,7 @@ function Users({
                     <td>
                       <div className="row-actions">
                         <button onClick={() => edit(user)}>编辑</button>
+                        <button onClick={() => account(user)}>门户账户</button>
                         <button onClick={() => connect(user)}>
                           客户端配置
                         </button>
@@ -1976,6 +2004,8 @@ const actionLabels: Record<string, string> = {
   "detection.save": "保存访问规则",
   "detection.delete": "删除访问规则",
   "detection.cleanup": "清理命中日志",
+  "portal.site_update": "更新站点设置",
+  "user.portal_account": "管理门户账户",
   "admin.login": "管理员登录",
   "admin.password": "修改管理员密码",
   "node.create": "创建节点",
@@ -2073,6 +2103,7 @@ function SettingsPage({
   }
   return (
     <div className="settings-grid">
+      <SiteSettings notify={notify} />
       <section className="card">
         <div className="card-heading">
           <div>
