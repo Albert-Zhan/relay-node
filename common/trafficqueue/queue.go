@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/Albert-Zhan/relay-node/api"
-	"github.com/google/uuid"
 	"golang.org/x/sys/unix"
 	_ "modernc.org/sqlite"
 )
@@ -155,7 +155,7 @@ func (q *Queue) Enqueue(identity, mode string, rows []api.UserTraffic) error {
 	if count >= 100000 || used+int64(len(payload)) > q.limit {
 		return ErrFull
 	}
-	_, err = tx.Exec("INSERT INTO batches(identity,batch_id,mode,payload,bytes,traffic_bytes,created_at) VALUES(?,?,?,?,?,?,?)", identity, uuid.NewString(), mode, payload, len(payload), up+down, time.Now().Unix())
+	_, err = tx.Exec("INSERT INTO batches(identity,batch_id,mode,payload,bytes,traffic_bytes,created_at) VALUES(?,?,?,?,?,?,?)", identity, uuid.NewV4().String(), mode, payload, len(payload), up+down, time.Now().Unix())
 	if err != nil {
 		return err
 	}

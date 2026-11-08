@@ -6,10 +6,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/common/audit"
-	"github.com/google/uuid"
 )
 
 type resultKey struct {
@@ -129,7 +129,7 @@ func (m *Manager) Detect(tag, destination, email string) bool {
 		value, exists := m.results[tag][key]
 		if exists || len(m.results[tag]) < 4096 {
 			if !exists {
-				value = api.DetectResult{UID: uid, RuleID: r.ID, EventID: uuid.NewString(), Destination: destination, Action: action, FirstSeen: now}
+				value = api.DetectResult{UID: uid, RuleID: r.ID, EventID: uuid.NewV4().String(), Destination: destination, Action: action, FirstSeen: now}
 			}
 			if value.Count < 1_000_000_000 {
 				value.Count++
