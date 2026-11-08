@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/XrayR-project/XrayR/api"
 )
@@ -42,5 +43,26 @@ func TestManagedTrafficIdentityAndConflict(t *testing.T) {
 	var pending *api.CertificatePendingError
 	if err == nil || errors.As(err, &pending) {
 		t.Fatal("traffic conflict misclassified as pending certificate", err)
+	}
+}
+func TestManagedTrafficPreservesCollectionTime(t *testing.T) {
+	at := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			BatchID     string            `json:"batch_id"`
+			Data        []api.UserTraffic `json:"data"`
+			CollectedAt int64             `json:"collected_at"`
+		}
+		if err := json.UnmarshalRead(r.Body, &body); err != nil || body.CollectedAt != at.Unix() || body.BatchID != "timed-batch" {
+			t.Error("timestamp changed", body, err)
+		}
+		fmt.Fprint(w, `{"ok":true,"batch_id":"timed-batch"}`)
+	}))
+	defer server.Close()
+	c := New(&api.Config{APIHost: server.URL, Key: "secret"})
+	for range 2 {
+		if err := c.ReportTrafficBatchAt("timed-batch", []api.UserTraffic{{UID: 1, Upload: 7}}, at); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

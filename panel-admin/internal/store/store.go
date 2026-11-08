@@ -175,12 +175,14 @@ func (s *Store) SaveNode(ctx context.Context, node *Node, actor uint64, ip strin
 	}
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		action := "node.create"
+		rateChanged := true
 		if node.ID != 0 {
 			action = "node.update"
 			var old Node
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&old, "id = ? AND deleted_at IS NULL", node.ID).Error; err != nil {
 				return err
 			}
+			rateChanged = old.RateMillis != node.RateMillis
 			node.TrafficCycleStartedAt, node.NextTrafficResetAt, node.LastTrafficResetAt = old.TrafficCycleStartedAt, old.NextTrafficResetAt, old.LastTrafficResetAt
 			if node.TrafficResetDay != old.TrafficResetDay {
 				node.NextTrafficResetAt = nil
@@ -201,6 +203,9 @@ func (s *Store) SaveNode(ctx context.Context, node *Node, actor uint64, ip strin
 			node.TrafficCycleStartedAt = &now
 		}
 		if err := tx.Save(node).Error; err != nil {
+			return err
+		}
+		if err := snapshotNodeBaseRate(tx, *node, rateChanged, actor); err != nil {
 			return err
 		}
 		if node.CertificateID == 0 {
@@ -285,9 +290,16 @@ func (s *Store) EligibleUsers(ctx context.Context, nodeID uint64) ([]User, error
 // ApplyTraffic accounts raw bytes once per request in a transaction. The legacy
 // API has no batch identity: retry after an ambiguous response can count twice.
 func (s *Store) ApplyTraffic(ctx context.Context, nodeID uint64, rows []Traffic) error {
-	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return applyTrafficTx(tx, nodeID, rows) })
+	now := time.Now().UTC()
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		_, rate, err := trafficPolicyTx(tx, nodeID, now)
+		if err != nil {
+			return err
+		}
+		return applyTrafficTx(tx, nodeID, rows, now, rate)
+	})
 }
-func applyTrafficTx(tx *gorm.DB, nodeID uint64, rows []Traffic) error {
+func applyTrafficTx(tx *gorm.DB, nodeID uint64, rows []Traffic, at time.Time, rate int64) error {
 	if len(rows) > 5000 {
 		return errors.New("too many traffic rows")
 	}
@@ -338,11 +350,11 @@ func applyTrafficTx(tx *gorm.DB, nodeID uint64, rows []Traffic) error {
 		if err := tx.First(&carry, "node_id = ? AND user_id = ?", nodeID, id).Error; err != nil {
 			return err
 		}
-		billedUp, nextUp, err := billBytes(row.Upload, node.RateMillis, carry.UploadRemainder)
+		billedUp, nextUp, err := billBytes(row.Upload, rate, carry.UploadRemainder)
 		if err != nil {
 			return err
 		}
-		billedDown, nextDown, err := billBytes(row.Download, node.RateMillis, carry.DownloadRemainder)
+		billedDown, nextDown, err := billBytes(row.Download, rate, carry.DownloadRemainder)
 		if err != nil {
 			return err
 		}
@@ -356,8 +368,8 @@ func applyTrafficTx(tx *gorm.DB, nodeID uint64, rows []Traffic) error {
 		if err := tx.Model(&User{}).Where("id = ?", id).Updates(map[string]any{"upload": gorm.Expr("upload + ?", billedUp), "download": gorm.Expr("download + ?", billedDown)}).Error; err != nil {
 			return err
 		}
-		daily := DailyUsage{Day: time.Now().UTC().Format("2006-01-02"), NodeID: nodeID, UserID: id, Upload: row.Upload, Download: row.Download}
-		if err := tx.Clauses(clause.OnConflict{DoUpdates: clause.Assignments(map[string]any{"upload": gorm.Expr("upload + ?", row.Upload), "download": gorm.Expr("download + ?", row.Download)})}).Create(&daily).Error; err != nil {
+		daily := DailyUsage{Day: at.UTC().Format("2006-01-02"), NodeID: nodeID, UserID: id, Upload: row.Upload, Download: row.Download, BilledUpload: billedUp, BilledDownload: billedDown, BillingComplete: true}
+		if err := tx.Clauses(clause.OnConflict{DoUpdates: clause.Assignments(map[string]any{"upload": gorm.Expr("upload + ?", row.Upload), "download": gorm.Expr("download + ?", row.Download), "billed_upload": gorm.Expr("billed_upload + ?", billedUp), "billed_download": gorm.Expr("billed_download + ?", billedDown)})}).Create(&daily).Error; err != nil {
 			return err
 		}
 	}

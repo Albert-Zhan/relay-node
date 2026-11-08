@@ -91,6 +91,9 @@ func (m *Manager) Run(ctx context.Context) {
 	}
 }
 func (m *Manager) Scan(ctx context.Context, now time.Time) error {
+	if err := m.Store.ScanUserUsageReports(ctx, now); err != nil {
+		return err
+	}
 	if err := m.ScanOperations(ctx, now); err != nil {
 		return err
 	}

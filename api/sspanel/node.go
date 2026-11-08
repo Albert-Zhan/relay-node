@@ -164,6 +164,7 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 				Version            int                       `json:"version"`
 				Certificate        *api.CertificateReference `json:"certificate"`
 				TrafficVersion     int                       `json:"traffic_version"`
+				TrafficTimeVersion int                       `json:"traffic_time_version"`
 				StatusVersion      int                       `json:"status_version"`
 				ConfigRevision     string                    `json:"config_revision"`
 				UsersStatusVersion int                       `json:"users_status_version"`
@@ -174,6 +175,10 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 			return nil, configurationError("invalid node extensions")
 		}
 		if ext := extensions.XrayR; ext != nil {
+			if ext.TrafficTimeVersion < 0 || ext.TrafficTimeVersion > 1 || (ext.TrafficTimeVersion > 0 && ext.TrafficVersion != 1) {
+				return nil, configurationError("unsupported traffic time extension")
+			}
+			node.TrafficTimeVersion = ext.TrafficTimeVersion
 			if ext.Version != 1 || ext.TrafficVersion < 0 || ext.TrafficVersion > 1 || ext.StatusVersion < 0 || ext.StatusVersion > 1 {
 				return nil, configurationError("unsupported runtime extension")
 			}

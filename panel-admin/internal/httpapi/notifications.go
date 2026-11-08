@@ -242,7 +242,7 @@ func (s *Server) telegramSetup(c *gin.Context) {
 		}
 		if err == nil {
 			commands := []map[string]string{}
-			for _, cmd := range []string{"menu", "account", "traffic", "wallet", "orders", "subscription", "status", "notifications", "unbind", "help", "ping"} {
+			for _, cmd := range []string{"menu", "account", "traffic", "wallet", "orders", "subscription", "status", "logins", "online", "subhistory", "usage", "audit", "rates", "notifications", "unbind", "help", "ping"} {
 				commands = append(commands, map[string]string{"command": cmd, "description": cmd})
 			}
 			err = s.Messages.Bot.Call(ctx, "setMyCommands", map[string]any{"commands": commands, "scope": map[string]string{"type": "all_private_chats"}}, nil)

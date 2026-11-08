@@ -6,6 +6,11 @@ import "time"
 type ManagedTrafficClient interface {
 	ReportTrafficBatch(string, []UserTraffic) error
 }
+
+// ManagedTimedTrafficClient preserves the durable sample time when supported by the panel.
+type ManagedTimedTrafficClient interface {
+	ReportTrafficBatchAt(string, []UserTraffic, time.Time) error
+}
 type UsersRevisionClient interface{ FetchedUsersRevision() string }
 
 type RuntimeClient interface {

@@ -62,11 +62,14 @@ type NodeUser struct {
 	Enabled bool
 }
 type DailyUsage struct {
-	Day      string `gorm:"primaryKey" json:"day"`
-	NodeID   uint64 `gorm:"primaryKey" json:"node_id"`
-	UserID   uint64 `gorm:"primaryKey" json:"user_id"`
-	Upload   int64  `json:"upload"`
-	Download int64  `json:"download"`
+	BilledUpload    int64  `json:"billed_upload"`
+	BilledDownload  int64  `json:"billed_download"`
+	BillingComplete bool   `json:"billing_complete"`
+	Day             string `gorm:"primaryKey" json:"day"`
+	NodeID          uint64 `gorm:"primaryKey" json:"node_id"`
+	UserID          uint64 `gorm:"primaryKey" json:"user_id"`
+	Upload          int64  `json:"upload"`
+	Download        int64  `json:"download"`
 }
 
 func (DailyUsage) TableName() string { return "daily_usage" }
@@ -125,10 +128,13 @@ type TrafficRemainder struct {
 	DownloadRemainder int64
 }
 type TrafficReceipt struct {
-	NodeID      uint64 `gorm:"primaryKey"`
-	BatchID     string `gorm:"primaryKey"`
-	PayloadHash string
-	CreatedAt   time.Time
+	BillingPolicyID uint64
+	RateMillis      int64
+	CollectedAt     *time.Time
+	NodeID          uint64 `gorm:"primaryKey"`
+	BatchID         string `gorm:"primaryKey"`
+	PayloadHash     string
+	CreatedAt       time.Time
 }
 type NodeRuntime struct {
 	UsersStatusVersion   int        `json:"users_status_version"`

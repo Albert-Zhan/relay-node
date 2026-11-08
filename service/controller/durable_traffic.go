@@ -37,6 +37,9 @@ func (c *Controller) stagePendingTraffic() error {
 		mode := "legacy"
 		if c.nodeInfo != nil && c.nodeInfo.TrafficVersion == 1 {
 			mode = "v1"
+			if c.nodeInfo.TrafficTimeVersion == 1 {
+				mode = "v1-timed"
+			}
 		}
 		if err = c.trafficQueue.Enqueue(c.Identity(), mode, rows); err != nil {
 			return err
@@ -82,7 +85,13 @@ func (c *Controller) flushDurableTraffic(ctx context.Context, transport api.API)
 		if batch == nil {
 			break
 		}
-		if batch.Mode == "v1" {
+		if batch.Mode == "v1-timed" {
+			client, ok := transport.(api.ManagedTimedTrafficClient)
+			if !ok || c.nodeInfo == nil || c.nodeInfo.TrafficTimeVersion != 1 {
+				return errors.New("managed timed traffic transport unavailable")
+			}
+			err = sendWithoutStateLock(c, func() error { return client.ReportTrafficBatchAt(batch.ID, batch.Rows, batch.CreatedAt) })
+		} else if batch.Mode == "v1" {
 			client, ok := transport.(api.ManagedTrafficClient)
 			if !ok {
 				return errors.New("managed traffic transport unavailable")

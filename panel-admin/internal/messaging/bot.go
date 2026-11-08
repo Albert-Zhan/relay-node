@@ -144,12 +144,12 @@ func (m *Manager) deliverPrivate(ctx context.Context, row store.NotificationDeli
 	if p.Text != "" {
 		return m.send(ctx, row.TelegramID, p.Text, nil)
 	}
-	keyboard := map[string]any{"keyboard": [][]string{{"/account", "/traffic", "/wallet"}, {"/orders", "/subscription", "/status"}, {"/notifications", "/help"}}, "resize_keyboard": true}
+	keyboard := map[string]any{"keyboard": [][]string{{"/account", "/traffic", "/wallet"}, {"/orders", "/subscription", "/status"}, {"/logins", "/online", "/subhistory"}, {"/usage", "/audit", "/rates"}, {"/notifications", "/help"}}, "resize_keyboard": true}
 	base := m.Config.PublicURL + "/user"
 	text := ""
 	switch p.Command {
 	case "start", "menu", "help":
-		text = "可用命令：\n/account 账户概况\n/traffic 流量与到期时间\n/wallet 余额\n/orders 最近订单\n/subscription 订阅\n/status 节点状态\n/notifications 消息设置\n/unbind 解绑\n/ping 连通检查\n\n账户绑定与安全设置：" + base + "#/notifications"
+		text = "可用命令：\n/account 账户概况\n/traffic 流量与到期时间\n/wallet 余额\n/orders 最近订单\n/subscription 订阅\n/status 节点状态\n/logins 最近成功登录\n/online 在线连接快照\n/subhistory 订阅更新历史\n/usage 昨日用量\n/audit 本人审计命中\n/rates 当前倍率\n/notifications 消息设置\n/unbind 解绑\n/ping 连通检查\n\n账户绑定与安全设置：" + base + "#/notifications"
 	case "ping":
 		text = "Pong：机器人在线。"
 	case "notifications":
@@ -178,6 +178,12 @@ func (m *Manager) deliverPrivate(ctx context.Context, row store.NotificationDeli
 			end = user.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC")
 		}
 		switch p.Command {
+		case "logins", "sessions", "online", "subhistory", "subscription_history", "usage", "daily", "audit", "rates", "status":
+			var err error
+			text, err = m.privateActivity(ctx, p.Command, user, now)
+			if err != nil {
+				return err
+			}
 		case "account", "my":
 			text = "账户：" + user.Name + "\n到期：" + end + "\n用户中心：" + base
 		case "traffic":
@@ -225,8 +231,6 @@ func (m *Manager) deliverPrivate(ctx context.Context, row store.NotificationDeli
 					return err
 				}
 			}
-		case "status":
-			text = "查看分配给你的节点状态、维护公告和在线连接：" + base + "#/status"
 		default:
 			text = "命令未识别，请发送 /help 查看菜单。"
 		}

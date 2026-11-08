@@ -14,6 +14,7 @@ import (
 )
 
 type NotificationPreferences struct {
+	DailyUsage        bool      `json:"daily_usage"`
 	UserID            uint64    `gorm:"primaryKey" json:"-"`
 	EmailEnabled      bool      `json:"email_enabled"`
 	TelegramEnabled   bool      `json:"telegram_enabled"`
@@ -35,6 +36,8 @@ func DefaultNotificationPreferences(id uint64) NotificationPreferences {
 }
 func (p NotificationPreferences) Enabled(kind string) bool {
 	switch kind {
+	case "daily_usage":
+		return p.DailyUsage
 	case "low_traffic":
 		return p.LowTraffic
 	case "expiry":

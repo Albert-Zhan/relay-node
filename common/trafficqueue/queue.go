@@ -26,8 +26,9 @@ type Queue struct {
 	auditLimit int64
 }
 type Batch struct {
-	ID, Mode string
-	Rows     []api.UserTraffic
+	ID, Mode  string
+	Rows      []api.UserTraffic
+	CreatedAt time.Time
 }
 type Stats struct {
 	Batches, Bytes, StorageBytes int64
@@ -119,7 +120,7 @@ func Open(directory string, limit int64, auditLimits ...int64) (*Queue, error) {
 }
 func (q *Queue) Close() error { err := q.db.Close(); q.lock.Close(); return err }
 func (q *Queue) Enqueue(identity, mode string, rows []api.UserTraffic) error {
-	if identity == "" || (mode != "legacy" && mode != "v1") || len(rows) == 0 || len(rows) > 500 {
+	if identity == "" || (mode != "legacy" && mode != "v1" && mode != "v1-timed") || len(rows) == 0 || len(rows) > 500 {
 		return errors.New("invalid traffic batch")
 	}
 	var up, down int64
@@ -158,7 +159,8 @@ func (q *Queue) Enqueue(identity, mode string, rows []api.UserTraffic) error {
 func (q *Queue) Peek(identity string) (*Batch, error) {
 	var b Batch
 	var raw []byte
-	err := q.db.QueryRow("SELECT batch_id,mode,payload FROM batches WHERE identity=? ORDER BY seq LIMIT 1", identity).Scan(&b.ID, &b.Mode, &raw)
+	var stamp int64
+	err := q.db.QueryRow("SELECT batch_id,mode,payload,created_at FROM batches WHERE identity=? ORDER BY seq LIMIT 1", identity).Scan(&b.ID, &b.Mode, &raw, &stamp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -168,7 +170,8 @@ func (q *Queue) Peek(identity string) (*Batch, error) {
 	if err = json.Unmarshal(raw, &b.Rows); err != nil {
 		return nil, errors.New("invalid persisted traffic batch")
 	}
-	if b.Mode != "legacy" && b.Mode != "v1" {
+	b.CreatedAt = time.Unix(stamp, 0).UTC()
+	if b.Mode != "legacy" && b.Mode != "v1" && b.Mode != "v1-timed" {
 		return nil, errors.New("unsupported persisted traffic mode")
 	}
 	return &b, nil

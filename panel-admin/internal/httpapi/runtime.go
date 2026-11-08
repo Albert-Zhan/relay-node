@@ -26,7 +26,7 @@ func digest(value any) (string, error) {
 }
 func (s *Server) nodeRuntimeData(node store.Node, view nodeView) (gin.H, string, error) {
 	sort, custom := protocol.Runtime(node.Protocol, view.Settings)
-	ext := gin.H{"version": 1, "traffic_version": 1, "status_version": 1, "audit_status_version": 1, "users_status_version": 1}
+	ext := gin.H{"version": 1, "traffic_version": 1, "traffic_time_version": 1, "status_version": 1, "audit_status_version": 1, "users_status_version": 1}
 	data := gin.H{"sort": sort, "server": node.Address, "node_speedlimit": node.SpeedLimit, "custom_config": custom, "type": "Panel Admin", "version": "2026.11", "api_version": "sspanel-master-v1", "extensions": gin.H{"xrayr": ext}}
 	if view.CertificateID != 0 {
 		var profile store.Certificate
@@ -59,8 +59,9 @@ func (s *Server) currentRulesRevision(nodeID uint64) (string, error) {
 }
 func (s *Server) managedTraffic(c *gin.Context) {
 	var body struct {
-		BatchID string          `json:"batch_id"`
-		Data    []store.Traffic `json:"data"`
+		BatchID     string          `json:"batch_id"`
+		Data        []store.Traffic `json:"data"`
+		CollectedAt *int64          `json:"collected_at"`
 	}
 	if !bind(c, &body) {
 		return
@@ -69,7 +70,12 @@ func (s *Server) managedTraffic(c *gin.Context) {
 		nodeError(c, 400, "Invalid traffic batch.")
 		return
 	}
-	if err := s.Store.ApplyTrafficBatch(c.Request.Context(), nodeFrom(c).ID, body.BatchID, body.Data); err != nil {
+	var collected *time.Time
+	if body.CollectedAt != nil {
+		at := time.Unix(*body.CollectedAt, 0).UTC()
+		collected = &at
+	}
+	if err := s.Store.ApplyTrafficBatchAt(c.Request.Context(), nodeFrom(c).ID, body.BatchID, body.Data, collected); err != nil {
 		if errors.Is(err, store.ErrBatchConflict) {
 			nodeError(c, 409, "Traffic batch content conflict.")
 		} else {

@@ -26,6 +26,7 @@ type NodeInfo struct {
 	UsersStatusVersion  int
 	AuditStatusVersion  int
 	TrafficVersion      int
+	TrafficTimeVersion  int
 	StatusVersion       int
 	ConfigRevision      string
 	Certificate         *CertificateReference

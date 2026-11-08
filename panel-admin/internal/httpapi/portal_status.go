@@ -171,25 +171,30 @@ func (s *Server) portalUsage(c *gin.Context) {
 		base = base.Where("node_id = ?", nodeID)
 	}
 	type usageDay struct {
-		Day      string `json:"day"`
-		Upload   int64  `json:"upload"`
-		Download int64  `json:"download"`
+		BilledUpload    int64  `json:"billed_upload"`
+		BilledDownload  int64  `json:"billed_download"`
+		BillingComplete bool   `json:"billing_complete"`
+		Day             string `json:"day"`
+		Upload          int64  `json:"upload"`
+		Download        int64  `json:"download"`
 	}
 	daily := []usageDay{}
-	if err := base.Select("DATE_FORMAT(day, '%Y-%m-%d') AS day,SUM(upload) AS upload,SUM(download) AS download").Group("day").Order("day ASC").Scan(&daily).Error; err != nil {
+	if err := base.Select("DATE_FORMAT(day, '%Y-%m-%d') AS day,SUM(upload) AS upload,SUM(download) AS download,SUM(billed_upload) billed_upload,SUM(billed_download) billed_download,MIN(billing_complete) billing_complete").Group("day").Order("day ASC").Scan(&daily).Error; err != nil {
 		fail(c, err)
 		return
 	}
-	var totalUp, totalDown int64
+	var totalUp, totalDown, billedUp, billedDown int64
 	for _, d := range daily {
-		if d.Upload < 0 || d.Download < 0 || totalUp > math.MaxInt64-d.Upload || totalDown > math.MaxInt64-d.Download {
+		if d.Upload < 0 || d.Download < 0 || d.BilledUpload < 0 || d.BilledDownload < 0 || billedUp > math.MaxInt64-d.BilledUpload || billedDown > math.MaxInt64-d.BilledDownload || totalUp > math.MaxInt64-d.Upload || totalDown > math.MaxInt64-d.Download {
 			bad(c, "用量总计超出范围，请缩小查询区间")
 			return
 		}
 		totalUp += d.Upload
 		totalDown += d.Download
+		billedUp += d.BilledUpload
+		billedDown += d.BilledDownload
 	}
-	writeJSON(c, 200, gin.H{"from": start.Format(time.DateOnly), "to": end.Format(time.DateOnly), "timezone": "UTC", "daily": daily, "nodes": nodes, "upload": totalUp, "download": totalDown, "billed_upload": user.Upload, "billed_download": user.Download, "quota": user.Quota, "node_id": nodeID})
+	writeJSON(c, 200, gin.H{"from": start.Format(time.DateOnly), "to": end.Format(time.DateOnly), "timezone": "UTC", "daily": daily, "nodes": nodes, "upload": totalUp, "download": totalDown, "period_billed_upload": billedUp, "period_billed_download": billedDown, "billed_upload": user.Upload, "billed_download": user.Download, "quota": user.Quota, "node_id": nodeID})
 }
 func (s *Server) portalSubscriptionQR(c *gin.Context) {
 	format := c.DefaultQuery("format", "auto")

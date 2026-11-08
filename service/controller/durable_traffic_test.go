@@ -3,6 +3,7 @@ package controller
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/XrayR-project/XrayR/api"
 	"github.com/XrayR-project/XrayR/common/trafficqueue"
@@ -11,6 +12,67 @@ import (
 type managedFake struct {
 	*fakeAPI
 	batch func(string, []api.UserTraffic) error
+}
+type timedManagedFake struct {
+	*managedFake
+	timed func(string, []api.UserTraffic, time.Time) error
+}
+
+func (f *timedManagedFake) ReportTrafficBatchAt(id string, rows []api.UserTraffic, at time.Time) error {
+	return f.timed(id, rows, at)
+}
+func TestTimedTrafficRetryAndLegacyQueueUpgrade(t *testing.T) {
+	dir := t.TempDir()
+	q, err := trafficqueue.Open(dir, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, client := trafficController(t)
+	c.clientInfo = api.ClientInfo{APIHost: "http://panel.test", NodeID: 9}
+	c.nodeInfo = &api.NodeInfo{TrafficVersion: 1, TrafficTimeVersion: 1}
+	c.SetTrafficQueue(q)
+	legacyCalls := 0
+	timedCalls := 0
+	var stamp time.Time
+	var batchID string
+	fake := &timedManagedFake{managedFake: &managedFake{client, func(string, []api.UserTraffic) error { legacyCalls++; return nil }}, timed: func(id string, rows []api.UserTraffic, at time.Time) error {
+		timedCalls++
+		batchID, stamp = id, at
+		return errors.New("response lost")
+	}}
+	c.apiClient = fake
+	if err = q.Enqueue(c.Identity(), "v1", []api.UserTraffic{{UID: 1, Upload: 3}}); err != nil {
+		t.Fatal(err)
+	}
+	c.pending[1] = api.UserTraffic{UID: 1, Upload: 7}
+	if c.flushTraffic() == nil || legacyCalls != 1 || timedCalls != 1 || stamp.IsZero() {
+		t.Fatal("queue upgrade changed old wire format", legacyCalls, timedCalls, stamp)
+	}
+	q.Close()
+	q, err = trafficqueue.Open(dir, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	c.SetTrafficQueue(q)
+	c.nodeInfo.TrafficTimeVersion = 0
+	if c.flushTraffic() == nil {
+		t.Fatal("timed batch silently downgraded")
+	}
+	fake.timed = func(id string, rows []api.UserTraffic, at time.Time) error {
+		if id != batchID || !at.Equal(stamp) || rows[0].Upload != 7 {
+			t.Fatal("retry changed frozen sample", id, at, rows)
+		}
+		return nil
+	}
+	c.nodeInfo.TrafficTimeVersion = 1
+	if err = c.flushTraffic(); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := q.Stats(c.Identity())
+	if err != nil || stats.Batches != 0 {
+		t.Fatal("acknowledged timed batch remained", stats, err)
+	}
 }
 
 func (f *managedFake) ReportTrafficBatch(id string, rows []api.UserTraffic) error {
