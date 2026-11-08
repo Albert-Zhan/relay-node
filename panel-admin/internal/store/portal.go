@@ -28,6 +28,10 @@ type PortalSiteSettings struct {
 	UpdatedAt           time.Time `json:"updated_at"`
 }
 type PortalAccount struct {
+	MFAVersion      int64      `gorm:"default:1" json:"-"`
+	TOTPCipher      []byte     `json:"-"`
+	TOTPEnabledAt   *time.Time `json:"totp_enabled_at"`
+	TOTPLastStep    int64      `gorm:"default:-1" json:"-"`
 	UserID          uint64     `gorm:"primaryKey" json:"user_id"`
 	Email           string     `json:"email"`
 	EmailVerifiedAt *time.Time `json:"email_verified_at"`

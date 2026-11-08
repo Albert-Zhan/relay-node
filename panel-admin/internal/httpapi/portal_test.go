@@ -136,7 +136,7 @@ func TestPortalRegistrationAndRoleBoundaries(t *testing.T) {
 	adminCookie.Name = portalCookieName
 	fakeUser.cookie = &adminCookie
 	responseMap(t, fakeUser.request("GET", "/api/user/session", nil, nil), 401)
-	responseMap(t, p.request("PUT", "/api/user/profile", map[string]any{"enabled": true}, nil), 404)
+	responseMap(t, p.request("PUT", "/api/user/profile", map[string]any{"enabled": true}, nil), 400)
 	responseMap(t, p.request("GET", "/api/user/users/999/subscription", nil, nil), 404)
 	list := responseMap(t, f.request("GET", "/api/admin/users?q=first%40example.com", nil, nil), 200)
 	if list["total"] != float64(1) || list["items"].([]any)[0].(map[string]any)["portal_email"] != account.Email {

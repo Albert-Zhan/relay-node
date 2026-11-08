@@ -46,6 +46,12 @@ func (s *Server) registerPortalAPI(admin *gin.RouterGroup) {
 	})
 	user.POST("/logout", s.portalLogout)
 	user.POST("/password", s.portalPassword)
+	user.GET("/security", s.securityState)
+	user.POST("/security/setup", s.setupTOTP)
+	user.POST("/security/:action", s.changeTOTP)
+	user.GET("/sessions", s.listPortalSessions)
+	user.POST("/sessions/revoke", s.revokePortalSessions)
+	user.PUT("/profile", s.savePortalProfile)
 	user.POST("/email/code", s.requestEmailCode)
 	user.POST("/email/confirm", s.applyEmailCode)
 	user.GET("/payments/:id/qr", s.paymentQR)
@@ -67,8 +73,10 @@ func (s *Server) registerPortalAPI(admin *gin.RouterGroup) {
 		user.POST(path, func(c *gin.Context) { s.portalSubscription(c, action) })
 	}
 	s.registerCommerceAPI(admin, user)
+	s.registerSupportAPI(admin, user)
 	admin.GET("/site", s.publicSite)
 	admin.PUT("/site", s.saveSite)
+	admin.POST("/users/:id/mfa/reset", s.resetPortalMFA)
 	admin.GET("/users/:id/account", s.getPortalAccount)
 	admin.PUT("/users/:id/account", s.savePortalAccount)
 	admin.GET("/users/:id/activity", func(c *gin.Context) {
@@ -215,6 +223,7 @@ func (s *Server) portalLogin(c *gin.Context) {
 	var input struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
+		Code     string `json:"code"`
 	}
 	if !bind(c, &input) {
 		return
@@ -250,6 +259,19 @@ func (s *Server) portalLogin(c *gin.Context) {
 		writeJSON(c, 401, gin.H{"error": "邮箱或密码不正确，或账户已停用"})
 		return
 	}
+	if account.TOTPEnabledAt != nil && input.Code == "" {
+		writeJSON(c, 200, gin.H{"mfa_required": true})
+		return
+	}
+	revision, verified, err := s.Store.PortalLoginFactor(c.Request.Context(), account.UserID, account.SessionVersion, account.PasswordHash, input.Code, time.Now().UTC())
+	if err != nil {
+		if errors.Is(err, store.ErrFactor) || errors.Is(err, store.ErrPortalPassword) {
+			writeJSON(c, 401, gin.H{"error": "动态验证码无效、已使用或恢复码不可用"})
+		} else {
+			fail(c, err)
+		}
+		return
+	}
 	token := secret.Token()
 	sess := portalSession{Role: "user", UserID: user.ID, Version: account.SessionVersion, CSRF: secret.Token()}
 	raw, err := json.Marshal(sess)
@@ -261,7 +283,13 @@ func (s *Server) portalLogin(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	if err = store.PortalAuditTx(s.Store.DB.WithContext(c.Request.Context()), user.ID, "account.login", c.ClientIP()); err != nil {
+	now := time.Now().UTC()
+	agent := strings.ToValidUTF8(c.Request.UserAgent(), "")
+	runes := []rune(agent)
+	if len(runes) > 500 {
+		agent = string(runes[:500])
+	}
+	if err = s.Store.CreatePortalSession(c.Request.Context(), store.PortalLoginSession{ID: secret.Hash(token), UserID: user.ID, SessionVersion: account.SessionVersion, IP: c.ClientIP(), UserAgent: agent, CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(8 * time.Hour)}, revision, verified); err != nil {
 		s.Redis.Del(c.Request.Context(), s.key("user-session:"+secret.Hash(token)))
 		fail(c, err)
 		return
@@ -321,12 +349,28 @@ func (s *Server) authenticatePortal(c *gin.Context) {
 			return
 		}
 	}
+	var login store.PortalLoginSession
+	err = s.Store.DB.WithContext(c.Request.Context()).First(&login, "id = ? AND user_id = ? AND session_version = ? AND revoked_at IS NULL AND expires_at > ?", secret.Hash(token), sess.UserID, sess.Version, time.Now().UTC()).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			abortJSON(c, 401, gin.H{"error": "登录会话已失效，请重新登录"})
+		} else {
+			abortJSON(c, 503, gin.H{"error": "会话服务暂时不可用"})
+		}
+		return
+	}
+	s.Store.DB.WithContext(c.Request.Context()).Model(&login).Where("last_seen_at < ?", time.Now().UTC().Add(-time.Minute)).Update("last_seen_at", time.Now().UTC())
 	c.Set("portal_session", sess)
 	c.Set("portal_account", account)
 	c.Set("portal_user", user)
 	c.Next()
 }
 func (s *Server) portalLogout(c *gin.Context) {
+	a := portalAccount(c)
+	if err := s.Store.RevokePortalSessions(c.Request.Context(), a.UserID, a.SessionVersion, sessionHash(c), sessionHash(c), c.ClientIP(), time.Now().UTC()); err != nil {
+		commerceFail(c, err)
+		return
+	}
 	token, _ := c.Cookie(portalCookieName)
 	if err := s.Redis.Del(c.Request.Context(), s.key("user-session:"+secret.Hash(token))).Err(); err != nil {
 		fail(c, err)

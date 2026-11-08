@@ -248,6 +248,7 @@ func (s *Server) nodeOnline(c *gin.Context) {
 	for _, binding := range bindings {
 		known[binding.UserID] = true
 	}
+	byUser := map[uint64][]redis.Z{}
 	values := make([]redis.Z, 0, len(body.Data))
 	now := time.Now().Unix()
 	for _, row := range body.Data {
@@ -256,7 +257,9 @@ func (s *Server) nodeOnline(c *gin.Context) {
 			nodeError(c, 400, "Invalid online record.")
 			return
 		}
-		values = append(values, redis.Z{Score: float64(now), Member: fmt.Sprintf("%d/%d/%s", node.ID, row.UserID, ip.Unmap())})
+		value := redis.Z{Score: float64(now), Member: fmt.Sprintf("%d/%d/%s", node.ID, row.UserID, ip.Unmap())}
+		values = append(values, value)
+		byUser[row.UserID] = append(byUser[row.UserID], value)
 	}
 	_, err := s.Redis.TxPipelined(c.Request.Context(), func(pipe redis.Pipeliner) error {
 		if len(values) > 0 {
@@ -264,6 +267,12 @@ func (s *Server) nodeOnline(c *gin.Context) {
 		}
 		pipe.ZRemRangeByScore(c.Request.Context(), s.key("online"), "-inf", strconv.FormatInt(now-180, 10))
 		pipe.Expire(c.Request.Context(), s.key("online"), 10*time.Minute)
+		for user, records := range byUser {
+			key := s.key(fmt.Sprintf("online-user:%d", user))
+			pipe.ZAdd(c.Request.Context(), key, records...)
+			pipe.ZRemRangeByScore(c.Request.Context(), key, "-inf", strconv.FormatInt(now-180, 10))
+			pipe.Expire(c.Request.Context(), key, 10*time.Minute)
+		}
 		return nil
 	})
 	if err != nil {
