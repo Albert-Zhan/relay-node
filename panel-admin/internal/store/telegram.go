@@ -14,11 +14,13 @@ import (
 )
 
 type TelegramBinding struct {
-	UserID     uint64    `gorm:"primaryKey" json:"-"`
-	TelegramID int64     `json:"telegram_id"`
-	Username   string    `json:"username"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	LoginEnabled bool      `json:"login_enabled"`
+	LoginVersion int64     `gorm:"default:1" json:"-"`
+	UserID       uint64    `gorm:"primaryKey" json:"-"`
+	TelegramID   int64     `json:"telegram_id"`
+	Username     string    `json:"username"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 type TelegramBindToken struct {
 	UserID         uint64 `gorm:"primaryKey"`
@@ -172,6 +174,9 @@ func (s *Store) ConsumeTelegramBindTx(tx *gorm.DB, token string, tgID int64, use
 }
 func UnbindTelegramTx(tx *gorm.DB, id uint64, ip string, now time.Time) error {
 	if err := tx.Where("user_id = ?", id).Delete(&TelegramBinding{}).Error; err != nil {
+		return err
+	}
+	if err := revokeTelegramLoginTx(tx, id, now); err != nil {
 		return err
 	}
 	if err := tx.Where("user_id = ?", id).Delete(&TelegramBindToken{}).Error; err != nil {

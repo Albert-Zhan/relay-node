@@ -242,13 +242,13 @@ func (s *Server) telegramSetup(c *gin.Context) {
 		}
 		if err == nil {
 			commands := []map[string]string{}
-			for _, cmd := range []string{"menu", "account", "traffic", "wallet", "orders", "subscription", "status", "logins", "online", "subhistory", "usage", "audit", "rates", "notifications", "unbind", "help", "ping"} {
+			for _, cmd := range []string{"menu", "login", "account", "traffic", "wallet", "orders", "subscription", "status", "logins", "online", "subhistory", "usage", "audit", "rates", "notifications", "unbind", "help", "ping"} {
 				commands = append(commands, map[string]string{"command": cmd, "description": cmd})
 			}
 			err = s.Messages.Bot.Call(ctx, "setMyCommands", map[string]any{"commands": commands, "scope": map[string]string{"type": "all_private_chats"}}, nil)
 		}
 		if err == nil {
-			err = s.Messages.Bot.Call(ctx, "setWebhook", map[string]any{"url": s.Config.PublicURL + "/api/telegram/webhook", "secret_token": s.Config.Telegram.WebhookSecret, "allowed_updates": []string{"message", "edited_message", "chat_member", "my_chat_member", "chat_join_request"}, "drop_pending_updates": false}, nil)
+			err = s.Messages.Bot.Call(ctx, "setWebhook", map[string]any{"url": s.Config.PublicURL + "/api/telegram/webhook", "secret_token": s.Config.Telegram.WebhookSecret, "allowed_updates": []string{"message", "edited_message", "callback_query", "chat_member", "my_chat_member", "chat_join_request"}, "drop_pending_updates": false}, nil)
 		}
 	case "delete":
 		err = s.Messages.Bot.Call(ctx, "deleteWebhook", map[string]bool{"drop_pending_updates": false}, nil)

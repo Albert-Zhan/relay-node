@@ -25,18 +25,20 @@ type Manager struct {
 	Bot    telegram.API
 }
 type Payload struct {
-	EventID   uint64 `json:"event_id"`
-	Email     string `json:"email"`
-	Version   int64  `json:"version"`
-	Text      string `json:"text"`
-	Command   string `json:"command"`
-	ActorID   int64  `json:"actor_id"`
-	TargetID  int64  `json:"target_id"`
-	MessageID int64  `json:"message_id"`
-	IsBot     bool   `json:"is_bot"`
-	Admission bool   `json:"admission"`
-	Observed  bool   `json:"observed"`
-	Until     int64  `json:"until"`
+	LoginID    string `json:"login_id"`
+	CallbackID string `json:"callback_id"`
+	EventID    uint64 `json:"event_id"`
+	Email      string `json:"email"`
+	Version    int64  `json:"version"`
+	Text       string `json:"text"`
+	Command    string `json:"command"`
+	ActorID    int64  `json:"actor_id"`
+	TargetID   int64  `json:"target_id"`
+	MessageID  int64  `json:"message_id"`
+	IsBot      bool   `json:"is_bot"`
+	Admission  bool   `json:"admission"`
+	Observed   bool   `json:"observed"`
+	Until      int64  `json:"until"`
 }
 
 var errCancel = errors.New("delivery no longer applicable")
@@ -201,6 +203,8 @@ func (m *Manager) DeliverOne(ctx context.Context, now time.Time) (bool, error) {
 	}
 	if err == nil {
 		switch row.Action {
+		case "telegram_login_prompt", "telegram_login_ack":
+			err = m.deliverTelegramLogin(ctx, row, now)
 		case "operations":
 			err = m.deliverOperation(ctx, row, now)
 		case "notification":

@@ -75,6 +75,7 @@ func (s *Server) registerPortalAPI(admin *gin.RouterGroup) {
 	s.registerCommerceAPI(admin, user)
 	s.registerSupportAPI(admin, user)
 	s.registerNotificationsAPI(admin, user)
+	s.registerTelegramLoginAPI(user)
 	s.registerUserActivityAPI(admin, user)
 	admin.GET("/site", s.publicSite)
 	admin.PUT("/site", s.saveSite)

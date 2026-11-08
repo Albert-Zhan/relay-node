@@ -25,7 +25,7 @@ func (s *Server) paymentCapabilities(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	writeJSON(c, 200, gin.H{"captcha": gin.H{"enabled": policy.CaptchaEnabled, "available": s.Captcha != nil, "site_key": s.Config.Captcha.SiteKey}, "gateways": items, "mail_enabled": s.Mail != nil, "registration_verification": s.Mail != nil, "telegram_enabled": s.Messages.Enabled()})
+	writeJSON(c, 200, gin.H{"captcha": gin.H{"enabled": policy.CaptchaEnabled, "available": s.Captcha != nil, "site_key": s.Config.Captcha.SiteKey}, "gateways": items, "mail_enabled": s.Mail != nil, "registration_verification": s.Mail != nil, "telegram_enabled": s.Messages.Enabled(), "telegram_login_enabled": s.Messages.Enabled()})
 }
 func (s *Server) paymentAction(c *gin.Context, orderID uint64) bool {
 	action := c.Param("action")

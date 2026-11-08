@@ -38,6 +38,15 @@ func (s *Store) CleanupActivityHistory(ctx context.Context, now time.Time) error
 			break
 		}
 	}
+	for range 10 {
+		r := s.DB.WithContext(ctx).Where("expires_at < ?", now.Add(-time.Hour)).Limit(1000).Delete(&TelegramLoginChallenge{})
+		if r.Error != nil {
+			return r.Error
+		}
+		if r.RowsAffected < 1000 {
+			break
+		}
+	}
 	return s.DB.WithContext(ctx).Where("created_at < ?", now.AddDate(0, 0, -400)).Limit(1000).Delete(&UserUsageReport{}).Error
 }
 func (s *Store) SaveActivityPolicy(ctx context.Context, p ActivitySettings, actor uint64, ip string) error {
@@ -85,6 +94,7 @@ func (s *Store) SubscriptionHistory(ctx context.Context, user uint64, page, size
 }
 
 type UserLoginRecord struct {
+	AuthMethod string     `json:"auth_method"`
 	IP         string     `json:"ip"`
 	UserAgent  string     `json:"user_agent"`
 	CreatedAt  time.Time  `json:"created_at"`
@@ -98,7 +108,7 @@ func (s *Store) UserLoginHistory(ctx context.Context, user uint64, limit int) ([
 	if limit < 1 || limit > 100 {
 		return rows, commerceError("无效日志数量")
 	}
-	err := s.DB.WithContext(ctx).Model(&PortalLoginSession{}).Select("ip,user_agent,created_at,last_seen_at,expires_at,revoked_at").Where("user_id=?", user).Order("created_at DESC,id DESC").Limit(limit).Scan(&rows).Error
+	err := s.DB.WithContext(ctx).Model(&PortalLoginSession{}).Select("auth_method,ip,user_agent,created_at,last_seen_at,expires_at,revoked_at").Where("user_id=?", user).Order("created_at DESC,id DESC").Limit(limit).Scan(&rows).Error
 	return rows, err
 }
 

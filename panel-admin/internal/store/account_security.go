@@ -17,6 +17,7 @@ import (
 var ErrFactor = errors.New("动态验证码无效、已使用或恢复码不可用")
 
 type PortalLoginSession struct {
+	AuthMethod     string     `gorm:"default:password" json:"auth_method"`
 	ID             string     `gorm:"primaryKey" json:"id"`
 	UserID         uint64     `json:"-"`
 	SessionVersion int64      `json:"-"`
@@ -98,20 +99,23 @@ func (s *Store) CreatePortalSession(ctx context.Context, row PortalLoginSession,
 		if a.MFAVersion != mfaRevision || (a.TOTPEnabledAt != nil && !factorVerified) {
 			return ErrFactor
 		}
-		var old []PortalLoginSession
-		if err := tx.Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", row.UserID, row.CreatedAt).Order("created_at DESC,id DESC").Offset(24).Limit(100).Find(&old).Error; err != nil {
-			return err
-		}
-		for _, r := range old {
-			if err := tx.Model(&r).Update("revoked_at", row.CreatedAt).Error; err != nil {
-				return err
-			}
-		}
-		if err := tx.Create(&row).Error; err != nil {
-			return err
-		}
-		return PortalAuditTx(tx, row.UserID, "account.login", row.IP)
+		return createPortalSessionTx(tx, row)
 	})
+}
+func createPortalSessionTx(tx *gorm.DB, row PortalLoginSession) error {
+	var old []PortalLoginSession
+	if err := tx.Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", row.UserID, row.CreatedAt).Order("created_at DESC,id DESC").Offset(24).Limit(100).Find(&old).Error; err != nil {
+		return err
+	}
+	for _, r := range old {
+		if err := tx.Model(&r).Update("revoked_at", row.CreatedAt).Error; err != nil {
+			return err
+		}
+	}
+	if err := tx.Create(&row).Error; err != nil {
+		return err
+	}
+	return PortalAuditTx(tx, row.UserID, "account.login", row.IP)
 }
 func (s *Store) RevokePortalSessions(ctx context.Context, id uint64, version int64, current, target, ip string, now time.Time) error {
 	return s.commerceTx(ctx, func(tx *gorm.DB) error {
