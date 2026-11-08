@@ -62,9 +62,10 @@ func Run(ctx context.Context, cfg config.Config) error {
 	go func() {
 		defer close(workerDone)
 		var wg sync.WaitGroup
-		wg.Add(2)
+		wg.Add(3)
 		go func() { defer wg.Done(); (&certificates.Manager{Store: s}).Run(workerCtx) }()
 		go func() { defer wg.Done(); (&maintenance.Detection{Store: s}).Run(workerCtx) }()
+		go func() { defer wg.Done(); (&maintenance.Commerce{Store: s}).Run(workerCtx) }()
 		wg.Wait()
 	}()
 	defer func() { stopWorker(); <-workerDone }()

@@ -56,6 +56,7 @@ func (s *Server) registerPortalAPI(admin *gin.RouterGroup) {
 		}
 		user.POST(path, func(c *gin.Context) { s.portalSubscription(c, action) })
 	}
+	s.registerCommerceAPI(admin, user)
 	admin.GET("/site", s.publicSite)
 	admin.PUT("/site", s.saveSite)
 	admin.GET("/users/:id/account", s.getPortalAccount)

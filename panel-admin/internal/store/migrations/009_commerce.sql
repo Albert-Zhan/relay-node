@@ -1,0 +1,122 @@
+CREATE TABLE IF NOT EXISTS products (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ name VARCHAR(100) NOT NULL,
+ description TEXT NOT NULL,
+ kind VARCHAR(16) NOT NULL,
+ enabled BOOLEAN NOT NULL DEFAULT FALSE,
+ sort_order INT NOT NULL DEFAULT 0,
+ quota BIGINT NOT NULL DEFAULT 0,
+ speed_limit DOUBLE NOT NULL DEFAULT 0,
+ ip_limit INT NOT NULL DEFAULT 0,
+ node_ids JSON NOT NULL,
+ target_product_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+ reset_unit VARCHAR(16) NOT NULL DEFAULT 'none',
+ reset_every INT NOT NULL DEFAULT 0,
+ stock BIGINT NOT NULL DEFAULT -1,
+ sale_count BIGINT NOT NULL DEFAULT 0,
+ per_user_limit INT NOT NULL DEFAULT 0,
+ new_user_only BOOLEAN NOT NULL DEFAULT FALSE,
+ created_at DATETIME(6) NOT NULL,
+ updated_at DATETIME(6) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS product_prices (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ product_id BIGINT UNSIGNED NOT NULL,
+ label VARCHAR(64) NOT NULL,
+ amount BIGINT NOT NULL,
+ months INT NOT NULL DEFAULT 0,
+ days INT NOT NULL DEFAULT 0,
+ enabled BOOLEAN NOT NULL DEFAULT TRUE,
+ INDEX idx_product_prices(product_id,enabled),
+ CONSTRAINT fk_price_product FOREIGN KEY(product_id) REFERENCES products(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS wallets (
+ user_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+ balance BIGINT NOT NULL DEFAULT 0,
+ updated_at DATETIME(6) NOT NULL,
+ CONSTRAINT fk_wallet_user FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS wallet_entries (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ user_id BIGINT UNSIGNED NOT NULL,
+ amount BIGINT NOT NULL,
+ balance_after BIGINT NOT NULL,
+ reference VARCHAR(160) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+ note VARCHAR(500) NOT NULL,
+ admin_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+ created_at DATETIME(6) NOT NULL,
+ INDEX idx_wallet_entries_user(user_id,id),
+ CONSTRAINT fk_wallet_entry_user FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS coupons (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ code VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+ kind VARCHAR(16) NOT NULL,
+ value BIGINT NOT NULL,
+ enabled BOOLEAN NOT NULL DEFAULT FALSE,
+ product_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+ min_amount BIGINT NOT NULL DEFAULT 0,
+ max_uses BIGINT NOT NULL DEFAULT 0,
+ per_user_limit INT NOT NULL DEFAULT 1,
+ used_count BIGINT NOT NULL DEFAULT 0,
+ expires_at DATETIME(6) NULL,
+ created_at DATETIME(6) NOT NULL,
+ updated_at DATETIME(6) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS commerce_orders (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ number CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+ user_id BIGINT UNSIGNED NOT NULL,
+ request_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ request_hash CHAR(64) NOT NULL,
+ product_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+ product_name VARCHAR(100) NOT NULL,
+ kind VARCHAR(16) NOT NULL,
+ snapshot JSON NOT NULL,
+ original_amount BIGINT NOT NULL,
+ discount BIGINT NOT NULL DEFAULT 0,
+ amount BIGINT NOT NULL,
+ coupon_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+ coupon_code VARCHAR(64) NOT NULL DEFAULT '',
+ status VARCHAR(24) NOT NULL,
+ payment_method VARCHAR(24) NOT NULL DEFAULT '',
+ payment_note VARCHAR(500) NOT NULL DEFAULT '',
+ paid_at DATETIME(6) NULL,
+ activated_at DATETIME(6) NULL,
+ expires_at DATETIME(6) NULL,
+ created_at DATETIME(6) NOT NULL,
+ updated_at DATETIME(6) NOT NULL,
+ UNIQUE KEY idx_order_request(user_id,request_id),
+ INDEX idx_orders_user(user_id,id),
+ INDEX idx_orders_pending(status,created_at),
+ CONSTRAINT fk_order_user FOREIGN KEY(user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS user_services (
+ user_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+ order_id BIGINT UNSIGNED NOT NULL,
+ product_id BIGINT UNSIGNED NOT NULL,
+ product_name VARCHAR(100) NOT NULL,
+ base_quota BIGINT NOT NULL,
+ reset_unit VARCHAR(16) NOT NULL,
+ reset_every INT NOT NULL,
+ reset_index BIGINT NOT NULL DEFAULT 0,
+ started_at DATETIME(6) NOT NULL,
+ next_reset_at DATETIME(6) NULL,
+ last_reset_at DATETIME(6) NULL,
+ updated_at DATETIME(6) NOT NULL,
+ INDEX idx_service_reset(next_reset_at,user_id),
+ CONSTRAINT fk_service_user FOREIGN KEY(user_id) REFERENCES users(id),
+ CONSTRAINT fk_service_order FOREIGN KEY(order_id) REFERENCES commerce_orders(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS service_cycles (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ user_id BIGINT UNSIGNED NOT NULL,
+ order_id BIGINT UNSIGNED NOT NULL,
+ cycle_index BIGINT NOT NULL,
+ upload BIGINT NOT NULL,
+ download BIGINT NOT NULL,
+ reset_at DATETIME(6) NOT NULL,
+ created_at DATETIME(6) NOT NULL,
+ UNIQUE KEY idx_service_cycle(user_id,order_id,cycle_index),
+ INDEX idx_cycles_user(user_id,id)
+) ENGINE=InnoDB;
