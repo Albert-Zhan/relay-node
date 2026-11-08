@@ -23,34 +23,33 @@ type Config struct {
 }
 
 type NodeInfo struct {
-	UsersStatusVersion  int
-	AuditStatusVersion  int
-	TrafficVersion      int
-	TrafficTimeVersion  int
-	StatusVersion       int
-	ConfigRevision      string
-	Certificate         *CertificateReference
-	AcceptProxyProtocol bool
-	DisableUDP          bool
-	Authority           string
-	NodeType            string // Normalized protocol discovered from the panel.
-	NodeID              int
-	Port                uint32
-	SpeedLimit          uint64 // Bps
-	TransportProtocol   string
-	Host                string
-	Path                string
-	EnableTLS           bool
-	VlessFlow           string
-	VlessDecryption     string
-	XHTTPMode           string
-	CypherMethod        string
-	ServerKey           string
-	ServiceName         string
-	Header              jsontext.Value
-	Headers             map[string]string
-	EnableREALITY       bool
-	REALITYConfig       *REALITYConfig
+	UsersStatusVersion int
+	AuditStatusVersion int
+	TrafficVersion     int
+	TrafficTimeVersion int
+	StatusVersion      int
+	ConfigRevision     string
+	Certificate        *CertificateReference
+	DisableUDP         bool
+	Authority          string
+	NodeType           string // Normalized protocol discovered from the panel.
+	NodeID             int
+	Port               uint32
+	SpeedLimit         uint64 // Bps
+	TransportProtocol  string
+	Host               string
+	Path               string
+	EnableTLS          bool
+	VlessFlow          string
+	VlessDecryption    string
+	XHTTPMode          string
+	CypherMethod       string
+	ServerKey          string
+	ServiceName        string
+	Header             jsontext.Value
+	Headers            map[string]string
+	EnableREALITY      bool
+	REALITYConfig      *REALITYConfig
 }
 
 type UserInfo struct {

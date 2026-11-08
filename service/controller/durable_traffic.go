@@ -29,8 +29,9 @@ func trafficChunk(rows []api.UserTraffic) ([]api.UserTraffic, error) {
 	return result, nil
 }
 func (c *Controller) stagePendingTraffic() error {
-	for len(c.pending) > 0 {
-		rows, err := trafficChunk(c.pendingTraffic())
+	snapshot := c.pendingTraffic()
+	for len(snapshot) > 0 {
+		rows, err := trafficChunk(snapshot)
 		if err != nil {
 			return err
 		}
@@ -54,8 +55,20 @@ func (c *Controller) stagePendingTraffic() error {
 				c.pending[row.UID] = rest
 			}
 		}
+		snapshot = remainingTraffic(snapshot, rows)
 	}
 	return nil
+}
+
+// Only a batch's last row can be partially consumed by its byte cap.
+func remainingTraffic(snapshot, batch []api.UserTraffic) []api.UserTraffic {
+	i := len(batch) - 1
+	snapshot[i].Upload -= batch[i].Upload
+	snapshot[i].Download -= batch[i].Download
+	if snapshot[i].Upload == 0 && snapshot[i].Download == 0 {
+		return snapshot[i+1:]
+	}
+	return snapshot[i:]
 }
 func (c *Controller) flushDurableTraffic(ctx context.Context, transport api.API) error {
 	if c.config.DisableUploadTraffic {

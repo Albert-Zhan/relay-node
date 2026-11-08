@@ -18,6 +18,7 @@ type Matcher struct {
 	Kind, Value, Action string
 	pattern             *regexp.Regexp
 	prefix              netip.Prefix
+	domainSuffix        string
 }
 
 func Compile(kind, value, action string) (*Matcher, error) {
@@ -60,6 +61,9 @@ func Compile(kind, value, action string) (*Matcher, error) {
 	if err != nil {
 		return nil, err
 	}
+	if kind == "domain_suffix" {
+		m.domainSuffix = "." + m.Value
+	}
 	return m, nil
 }
 func Domain(value string) (string, error) {
@@ -82,25 +86,49 @@ func Domain(value string) (string, error) {
 	}
 	return value, nil
 }
-func (m *Matcher) Match(destination string) bool {
-	if m.Kind == "regex" {
-		return m.pattern.MatchString(destination)
+
+// Target caches parsing for one destination across all rules. It is local to
+// one match operation; compiled matchers remain immutable and shareable.
+type Target struct {
+	raw, host, domain              string
+	ip                             netip.Addr
+	parsed, ipParsed, domainParsed bool
+}
+
+func NewTarget(destination string) Target { return Target{raw: destination} }
+
+func (t *Target) parse() {
+	if t.parsed {
+		return
 	}
-	_, address, ok := strings.Cut(destination, ":")
+	t.parsed = true
+	_, address, ok := strings.Cut(t.raw, ":")
 	if !ok {
-		return false
+		return
 	}
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return false
+	t.host, _, _ = net.SplitHostPort(address)
+}
+
+func (m *Matcher) Match(destination string) bool {
+	target := NewTarget(destination)
+	return m.MatchTarget(&target)
+}
+
+func (m *Matcher) MatchTarget(target *Target) bool {
+	if m.Kind == "regex" {
+		return m.pattern.MatchString(target.raw)
 	}
+	target.parse()
 	if m.Kind == "ip" || m.Kind == "cidr" {
-		ip, err := netip.ParseAddr(host)
-		return err == nil && m.prefix.Contains(ip.Unmap())
+		if !target.ipParsed {
+			target.ip, _ = netip.ParseAddr(target.host)
+			target.ipParsed = true
+		}
+		return target.ip.IsValid() && m.prefix.Contains(target.ip.Unmap())
 	}
-	host, err = Domain(host)
-	if err != nil {
-		return false
+	if !target.domainParsed {
+		target.domain, _ = Domain(target.host)
+		target.domainParsed = true
 	}
-	return host == m.Value || m.Kind == "domain_suffix" && strings.HasSuffix(host, "."+m.Value)
+	return target.domain != "" && (target.domain == m.Value || m.Kind == "domain_suffix" && strings.HasSuffix(target.domain, m.domainSuffix))
 }

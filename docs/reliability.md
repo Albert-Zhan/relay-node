@@ -21,6 +21,8 @@ TrafficQueueLimitMiB: 256
 
 队列按面板地址和节点 ID 隔离，轮换 API 密钥或改变协议不会改变身份。同一数据目录只允许一个 XrayR 进程使用。主配置重载会先关闭旧实例再复用队列；修改 `StateDir` 需要停止进程并显式迁移数据，不支持在线切换目录。
 
+同轮补报使用固定计量快照，上报期间新采集的流量进入后续批次。队列容量和积压汇总与明细在同一个 SQLite 事务内更新，确认失败时一并回滚；启动时从已提交明细校准汇总。
+
 ## panel-admin 幂等计量
 
 panel-admin 在节点响应的 `extensions.xrayr` 中声明 `traffic_version: 1`。XrayR 使用 HTTPS + Bearer 节点密钥调用 `/api/node/v1/traffic`；仅 loopback HTTP 开发环境可例外。

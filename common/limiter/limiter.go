@@ -377,7 +377,7 @@ func (l *Limiter) GetOnlineDevice(tag string) (*[]api.OnlineUser, error) {
 
 // Redis evaluates expiry, cardinality and admission in one atomic operation.
 // Leases use Redis time so nodes with different wall clocks agree.
-var admitIP = redis.NewScript(`
+const admitIPSource = `
 local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 local ttl = tonumber(ARGV[2])
@@ -388,22 +388,30 @@ end
 redis.call('ZADD', KEYS[1], now, ARGV[1])
 redis.call('PEXPIRE', KEYS[1], ttl)
 return 1
-`)
+`
+
+var admitIP = redis.NewScript(admitIPSource)
 
 func (info *InboundInfo) lease(parent context.Context, email, ip string, limit int) (bool, error) {
 	ctx, cancel := context.WithTimeout(parent, time.Duration(info.global.Timeout)*time.Second)
 	defer cancel()
-	// Credential generations differ by protocol (SS2022 derives a user key).
-	// Global IP admission must remain one identity per panel namespace and UID.
+	key, err := info.leaseKey(email)
+	if err != nil {
+		return false, err
+	}
+	result, err := admitIP.Run(ctx, info.redis, []string{key}, ip, info.global.Expiry*1000, limit).Int()
+	return result == 1, err
+}
+
+func (info *InboundInfo) leaseKey(email string) (string, error) {
+	// Credential generations share one global identity per namespace and UID.
 	identity := email[strings.LastIndexByte(email, '|')+1:]
 	uid, err := strconv.Atoi(identity)
 	if err != nil || uid <= 0 {
-		return false, errors.New("invalid device-limit user identity")
+		return "", errors.New("invalid device-limit user identity")
 	}
 	hash := sha256.Sum256([]byte(info.global.Namespace + "|" + identity))
-	key := fmt.Sprintf("xrayr:devices:%x", hash)
-	result, err := admitIP.Run(ctx, info.redis, []string{key}, ip, info.global.Expiry*1000, limit).Int()
-	return result == 1, err
+	return fmt.Sprintf("xrayr:devices:%x", hash), nil
 }
 
 func (info *InboundInfo) refreshLeases(ctx context.Context) {
@@ -420,13 +428,14 @@ func (info *InboundInfo) refreshLeases(ctx context.Context) {
 	}
 }
 
+type leaseRenewal struct {
+	email, ip string
+	limit     int
+	device    *device
+}
+
 func (info *InboundInfo) renewLeases(ctx context.Context, now time.Time) {
-	type lease struct {
-		email, ip string
-		limit     int
-		device    *device
-	}
-	var active []lease
+	var active []leaseRenewal
 	info.mu.Lock()
 	for email, ips := range info.devices {
 		u, exists := info.users[email]
@@ -435,54 +444,89 @@ func (info *InboundInfo) renewLeases(ctx context.Context, now time.Time) {
 		}
 		for ip, d := range ips {
 			if d.active > 0 {
-				active = append(active, lease{email, ip, u.DeviceLimit, d})
+				active = append(active, leaseRenewal{email, ip, u.DeviceLimit, d})
 			}
 		}
 	}
 	info.mu.Unlock()
-	for _, l := range active {
+	const batchSize = 128
+	for start := 0; start < len(active); start += batchSize {
 		if ctx.Err() != nil {
 			return
 		}
-		allowed, err := info.lease(ctx, l.email, l.ip, l.limit)
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			if ctx.Err() == nil {
-				log.WithError(err).Warn("Could not renew global device lease")
-			}
-			continue
-		}
-		var callbacks []func()
-		warn := false
-		info.mu.Lock()
-		d := info.devices[l.email][l.ip]
-		_, exists := info.users[l.email]
-		if d != l.device || !exists || info.closed || d.active == 0 {
-			info.mu.Unlock()
-			continue
-		}
-		if allowed {
-			d.deniedSince, d.revoked = time.Time{}, false
-		} else {
-			if d.deniedSince.IsZero() {
-				d.deniedSince = now
-				warn = true
-			}
-			if info.global.LeaseLossPolicy == "disconnect" && !d.revoked && now.Sub(d.deniedSince) >= time.Duration(info.global.LeaseLossGrace)*time.Second {
-				d.revoked = true
-				for r := range d.reservations {
-					callbacks = append(callbacks, r.cancel)
+		batch := active[start:min(start+batchSize, len(active))]
+		requestCtx, cancel := context.WithTimeout(ctx, time.Duration(info.global.Timeout)*time.Second)
+		pipe := info.redis.Pipeline()
+		commands := make([]*redis.Cmd, len(batch))
+		var firstError error
+		failed := 0
+		for i, lease := range batch {
+			key, err := info.leaseKey(lease.email)
+			if err != nil {
+				failed++
+				if firstError == nil {
+					firstError = err
 				}
+				continue
+			}
+			// EVAL avoids an ambiguous NOSCRIPT retry if Redis restarted between
+			// batches. Each user's admission remains one atomic Lua operation.
+			commands[i] = pipe.Eval(requestCtx, admitIPSource, []string{key}, lease.ip, info.global.Expiry*1000, lease.limit)
+		}
+		_, _ = pipe.Exec(requestCtx) // Inspect each command, including partial successes.
+		cancel()
+		if ctx.Err() != nil {
+			return
+		}
+		for i, command := range commands {
+			if command == nil {
+				continue
+			}
+			result, err := command.Int()
+			if err != nil {
+				failed++
+				if firstError == nil {
+					firstError = err
+				}
+				continue
+			}
+			info.applyRenewal(batch[i], result == 1, now)
+		}
+		if failed > 0 {
+			log.WithError(firstError).WithField("failed_leases", failed).Warn("Could not renew global device leases")
+		}
+	}
+}
+
+func (info *InboundInfo) applyRenewal(lease leaseRenewal, allowed bool, now time.Time) {
+	var callbacks []func()
+	warn := false
+	info.mu.Lock()
+	d := info.devices[lease.email][lease.ip]
+	_, exists := info.users[lease.email]
+	if d != lease.device || !exists || info.closed || d.active == 0 {
+		info.mu.Unlock()
+		return
+	}
+	if allowed {
+		d.deniedSince, d.revoked = time.Time{}, false
+	} else {
+		if d.deniedSince.IsZero() {
+			d.deniedSince = now
+			warn = true
+		}
+		if info.global.LeaseLossPolicy == "disconnect" && !d.revoked && now.Sub(d.deniedSince) >= time.Duration(info.global.LeaseLossGrace)*time.Second {
+			d.revoked = true
+			for r := range d.reservations {
+				callbacks = append(callbacks, r.cancel)
 			}
 		}
-		info.mu.Unlock()
-		if warn {
-			log.WithFields(log.Fields{"uid": l.device.uid, "policy": info.global.LeaseLossPolicy}).Warn("Global device lease renewal denied")
-		}
-		for _, cancel := range callbacks {
-			cancel()
-		}
+	}
+	info.mu.Unlock()
+	if warn {
+		log.WithFields(log.Fields{"uid": lease.device.uid, "policy": info.global.LeaseLossPolicy}).Warn("Global device lease renewal denied")
+	}
+	for _, cancel := range callbacks {
+		cancel()
 	}
 }

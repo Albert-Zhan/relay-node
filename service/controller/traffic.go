@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -73,27 +72,14 @@ func (c *Controller) flushTrafficContext(ctx context.Context) error {
 		clear(c.pending)
 		return nil
 	}
-	const maxRows = 500
-	const maxBytes int64 = 1 << 40
-	for len(c.pending) > 0 {
+	snapshot := c.pendingTraffic()
+	for len(snapshot) > 0 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		rows := c.pendingTraffic()
-		batch := make([]api.UserTraffic, 0, maxRows)
-		var up, down int64
-		for _, row := range rows {
-			row.Upload = min(row.Upload, maxBytes-up)
-			row.Download = min(row.Download, maxBytes-down)
-			if row.Upload < 0 || row.Download < 0 {
-				return fmt.Errorf("negative pending traffic")
-			}
-			batch = append(batch, row)
-			up += row.Upload
-			down += row.Download
-			if len(batch) == maxRows || up == maxBytes || down == maxBytes {
-				break
-			}
+		batch, err := trafficChunk(snapshot)
+		if err != nil {
+			return err
 		}
 		if err := sendWithoutStateLock(c, func() error { return client.ReportUserTraffic(&batch) }); err != nil {
 			return err
@@ -108,6 +94,7 @@ func (c *Controller) flushTrafficContext(ctx context.Context) error {
 				c.pending[row.UID] = rest
 			}
 		}
+		snapshot = remainingTraffic(snapshot, batch)
 	}
 	return nil
 }

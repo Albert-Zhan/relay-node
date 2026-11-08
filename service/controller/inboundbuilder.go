@@ -195,7 +195,7 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 			Headers:             nodeInfo.Headers,
 			Path:                nodeInfo.Path,
 			Host:                nodeInfo.Host,
-			AcceptProxyProtocol: nodeInfo.AcceptProxyProtocol,
+			AcceptProxyProtocol: config.EnableProxyProtocol,
 		}
 		streamSetting.HTTPUPGRADESettings = httpupgradeSettings
 	case "splithttp", "xhttp":

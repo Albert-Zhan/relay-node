@@ -173,7 +173,3 @@ func (c *Controller) UpdateRule(tag string, newRuleList []api.DetectRule) error 
 	err := c.dispatcher.RuleManager.UpdateRule(tag, newRuleList)
 	return err
 }
-
-func (c *Controller) GetDetectResult(tag string) (*[]api.DetectResult, error) {
-	return c.dispatcher.RuleManager.GetDetectResult(tag)
-}

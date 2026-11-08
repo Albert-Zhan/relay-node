@@ -16,7 +16,6 @@ import (
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/inbound"
 	"github.com/xtls/xray-core/features/outbound"
-	"github.com/xtls/xray-core/features/policy"
 	"github.com/xtls/xray-core/features/stats"
 	"google.golang.org/protobuf/proto"
 )
@@ -65,7 +64,6 @@ type Controller struct {
 	ibm                      inbound.Manager
 	obm                      outbound.Manager
 	stm                      stats.Manager
-	pm                       policy.Manager
 	dispatcher               *mydispatcher.DefaultDispatcher
 	logger                   *log.Entry
 	ctx                      context.Context
@@ -92,7 +90,6 @@ func New(server *core.Instance, client api.API, config *Config) *Controller {
 		ibm:           server.GetFeature(inbound.ManagerType()).(inbound.Manager),
 		obm:           server.GetFeature(outbound.ManagerType()).(outbound.Manager),
 		stm:           server.GetFeature(stats.ManagerType()).(stats.Manager),
-		pm:            server.GetFeature(policy.ManagerType()).(policy.Manager),
 		dispatcher:    server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher),
 		logger:        log.WithFields(log.Fields{"Host": api.SafeHost(info.APIHost), "Type": info.NodeType, "ID": info.NodeID}),
 		limitedUsers:  make(map[api.UserInfo]LimitInfo),
@@ -336,6 +333,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		node = c.nodeInfo
 	}
 	users, err := withoutStateLock(c, c.apiClient.GetUserList)
+	usersUnchanged := false
 	if err != nil {
 		c.usersError = "users_fetch_failed"
 		var unavailable *api.NodeUnavailableError
@@ -346,10 +344,15 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 			return err
 		}
 		users = c.userList
+		usersUnchanged = true
 		c.usersError = ""
 	}
 	applyingUsers = true
-	if err := validateNode(node, users); err != nil {
+	if usersUnchanged {
+		if err := validateNodeInfo(node); err != nil {
+			return err
+		}
+	} else if err := validateNode(node, users); err != nil {
 		return err
 	}
 	if c.suspended {
@@ -535,18 +538,25 @@ func listenerSettingsChanged(old, next []handlerPlan) bool {
 }
 
 func validateNode(node *api.NodeInfo, users *[]api.UserInfo) error {
-	if node == nil || node.Port == 0 || node.Port > 65535 {
-		return errors.New("node port must be between 1 and 65535")
+	if err := validateNodeInfo(node); err != nil {
+		return err
 	}
 	if users == nil {
 		return errors.New("panel returned nil user list")
 	}
-	seen := make(map[int]bool)
+	seen := make(map[int]bool, len(*users))
 	for _, u := range *users {
 		if seen[u.UID] {
 			return fmt.Errorf("duplicate user ID %d", u.UID)
 		}
 		seen[u.UID] = true
+	}
+	return nil
+}
+
+func validateNodeInfo(node *api.NodeInfo) error {
+	if node == nil || node.Port == 0 || node.Port > 65535 {
+		return errors.New("node port must be between 1 and 65535")
 	}
 	return nil
 }

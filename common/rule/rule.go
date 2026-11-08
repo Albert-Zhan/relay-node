@@ -78,10 +78,11 @@ func (m *Manager) Detect(tag, destination, email string) bool {
 	rules := m.rules[tag]
 	m.mu.Unlock()
 	blocked := false
+	target := audit.NewTarget(destination)
 	for _, r := range rules {
 		matches := false
 		if r.Matcher != nil {
-			matches = r.Matcher.Match(destination)
+			matches = r.Matcher.MatchTarget(&target)
 		} else if r.Pattern != nil {
 			matches = r.Pattern.MatchString(destination)
 		}

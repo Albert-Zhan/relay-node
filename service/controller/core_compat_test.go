@@ -9,7 +9,31 @@ import (
 	"github.com/XrayR-project/XrayR/api"
 	"github.com/XrayR-project/XrayR/service/controller"
 	"github.com/xtls/xray-core/proxy/freedom"
+	"github.com/xtls/xray-core/transport/internet"
 )
+
+func TestOutboundDNSStrategyNeedsOneSetting(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want internet.DomainStrategy
+	}{
+		{"", internet.DomainStrategy_AS_IS}, {"AsIs", internet.DomainStrategy_AS_IS},
+		{"UseIP", internet.DomainStrategy_USE_IP}, {"UseIPv4", internet.DomainStrategy_USE_IP4},
+		{"UseIPv6", internet.DomainStrategy_USE_IP6},
+	} {
+		built, err := controller.OutboundBuilder(&controller.Config{DNSType: tc.name}, &api.NodeInfo{NodeType: "Vless"}, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := built.ProxySettings.GetInstance()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raw.(*freedom.Config).DomainStrategy != tc.want {
+			t.Fatalf("%s was not applied", tc.name)
+		}
+	}
+}
 
 func TestInboundRejectsUnsupportedOptions(t *testing.T) {
 	for _, tc := range []struct {

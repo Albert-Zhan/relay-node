@@ -2,12 +2,78 @@ package limiter
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/XrayR-project/XrayR/api"
 	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 )
+
+type renewalPipelineHook struct {
+	mu    sync.Mutex
+	sizes []int
+}
+
+func (*renewalPipelineHook) DialHook(next redis.DialHook) redis.DialHook          { return next }
+func (*renewalPipelineHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook { return next }
+func (h *renewalPipelineHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return func(ctx context.Context, commands []redis.Cmder) error {
+		size := 0
+		for _, command := range commands {
+			if command.Name() == "eval" {
+				size++
+			}
+		}
+		if size > 0 {
+			h.mu.Lock()
+			h.sizes = append(h.sizes, size)
+			h.mu.Unlock()
+		}
+		return next(ctx, commands)
+	}
+}
+
+func TestRenewalBatchesSurviveEmptyScriptCache(t *testing.T) {
+	store := miniredis.RunT(t)
+	l := New()
+	defer l.Close()
+	users := make([]api.UserInfo, 260)
+	for i := range users {
+		users[i] = api.UserInfo{UID: i + 1, DeviceLimit: 1}
+	}
+	cfg := &GlobalDeviceLimitConfig{Enable: true, RedisAddr: store.Addr(), Timeout: 2, Expiry: 3600}
+	if err := l.AddInboundLimiter("node", 0, &users, cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range users {
+		_, release, err := l.Acquire(context.Background(), "node", userKey("node", user), "192.0.2.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+	}
+	value, _ := l.InboundInfo.Load("node")
+	info := value.(*InboundInfo)
+	store.FlushAll()
+	// A restart can clear the server-side script cache between two renewals.
+	if err := info.redis.ScriptFlush(context.Background()).Err(); err != nil {
+		t.Fatal(err)
+	}
+	hook := new(renewalPipelineHook)
+	info.redis.AddHook(hook)
+	info.renewLeases(context.Background(), time.Now())
+	hook.mu.Lock()
+	defer hook.mu.Unlock()
+	if fmt.Sprint(hook.sizes) != "[128 128 4]" {
+		t.Fatal("unexpected renewal batches", hook.sizes)
+	}
+	if len(store.Keys()) != len(users) {
+		t.Fatal("leases not renewed after restart", len(store.Keys()))
+	}
+}
 
 func renewalFixture(t *testing.T, policy string, grace int) (*InboundInfo, *miniredis.Miniredis, func() int) {
 	t.Helper()

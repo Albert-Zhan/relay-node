@@ -34,6 +34,15 @@ bash scripts/security.sh
 
 代理策略、计量和生命周期变更应补覆盖真实数据流或故障恢复的回归。SSPanel 参数变更除解析测试外，要核对实际监听、客户端参数、流量上报和 ETag 提交时机。
 
+性能基准可按目标包运行：
+
+```bash
+go test ./common/rule ./common/trafficqueue ./common/limiter ./service/controller \
+  -run '^$' -bench 'Benchmark(DomainRuleMiss|QueueEnqueueBacklog|UnlimitedWait|TrafficFlushMemory|UserNotModified)$' -benchmem
+```
+
+基准覆盖域名规则未命中、队列积压、无限速数据块等待、内存计量分批和用户 304。结果用于比较相同环境下的实现，不代表节点真实吞吐。队列汇总必须随明细事务提交或回滚；规则优化仍须保留全部匹配规则的审计结果。
+
 ## 构建与打包
 
 ```bash

@@ -72,7 +72,7 @@ func (q *Queue) EnqueueAudit(identity string, rows []api.DetectResult) error {
 		return err
 	}
 	var count, used int64
-	if err = tx.QueryRow("SELECT COUNT(*),COALESCE(SUM(bytes),0) FROM audit_events").Scan(&count, &used); err != nil {
+	if err = tx.QueryRow("SELECT items,storage_bytes FROM queue_usage WHERE kind='audit' AND identity=''").Scan(&count, &used); err != nil {
 		return err
 	}
 	var added int64
@@ -159,7 +159,9 @@ func (q *Queue) SetAuditError(identity, code string) error {
 func (q *Queue) AuditStats(identity string) (AuditStats, error) {
 	var s AuditStats
 	var oldest, last int64
-	if err := q.db.QueryRow("SELECT COUNT(*),COALESCE(SUM(hits),0),COALESCE(SUM(bytes),0),COALESCE(MIN(created_at),0) FROM audit_events WHERE identity=?", identity).Scan(&s.Events, &s.Hits, &s.StorageBytes, &oldest); err != nil {
+	if err := q.db.QueryRow(`SELECT COALESCE(items,0),COALESCE(units,0),COALESCE(storage_bytes,0),
+		COALESCE((SELECT MIN(created_at) FROM audit_events WHERE identity=?),0)
+		FROM (SELECT 1) LEFT JOIN queue_usage ON kind='audit' AND identity=? AND identity<>''`, identity, identity).Scan(&s.Events, &s.Hits, &s.StorageBytes, &oldest); err != nil {
 		return s, err
 	}
 	if err := q.db.QueryRow("SELECT COALESCE((SELECT dropped FROM audit_metrics WHERE identity=?),0),COALESCE((SELECT last_success FROM audit_metrics WHERE identity=?),0),COALESCE((SELECT last_error FROM audit_metrics WHERE identity=?),'')", identity, identity, identity).Scan(&s.Dropped, &last, &s.LastError); err != nil {

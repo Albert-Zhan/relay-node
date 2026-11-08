@@ -21,13 +21,9 @@ func OutboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.
 	}
 
 	// Freedom Protocol setting
-	var domainStrategy = "Asis"
-	if config.EnableDNS {
-		if config.DNSType != "" {
-			domainStrategy = config.DNSType
-		} else {
-			domainStrategy = "UseIP"
-		}
+	domainStrategy := config.DNSType
+	if domainStrategy == "" {
+		domainStrategy = "AsIs"
 	}
 	proxySetting := &conf.FreedomConfig{
 		DomainStrategy: domainStrategy,

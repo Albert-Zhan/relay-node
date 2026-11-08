@@ -99,3 +99,16 @@ func TestReadConfigRejectsUnusedIVCheckOption(t *testing.T) {
 		}
 	}
 }
+
+func TestReadConfigRejectsRemovedDNSFlagAndInvalidStrategy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yml")
+	for _, setting := range []string{"EnableDNS: true", "EnableDNS: false", "DNSType: UnknownStrategy"} {
+		content := "ApiHost: https://example.invalid\nApiKey: test-key\nNodeID: 7\nBackend:\n  " + setting + "\n"
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readConfig(path); err == nil {
+			t.Fatal("invalid DNS configuration accepted", setting)
+		}
+	}
+}

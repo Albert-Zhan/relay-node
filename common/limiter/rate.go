@@ -15,6 +15,12 @@ func wait(ctx context.Context, n int, buckets []*rate.Limiter) error {
 		if bucket == nil {
 			continue
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if bucket.Limit() == rate.Inf {
+			continue
+		}
 		remaining := n
 		for remaining > 0 {
 			if err := ctx.Err(); err != nil {

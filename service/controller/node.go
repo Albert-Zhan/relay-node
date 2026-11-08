@@ -185,7 +185,10 @@ func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) erro
 }
 
 func compareUserList(old, next *[]api.UserInfo) (deleted, added []api.UserInfo) {
-	oldUsers, newUsers := make(map[int]api.UserInfo), make(map[int]api.UserInfo)
+	if old == next {
+		return nil, nil
+	}
+	oldUsers, newUsers := make(map[int]api.UserInfo, len(*old)), make(map[int]api.UserInfo, len(*next))
 	for _, u := range *old {
 		oldUsers[u.UID] = u
 	}

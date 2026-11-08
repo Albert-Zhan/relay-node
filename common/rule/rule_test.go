@@ -10,6 +10,42 @@ import (
 	"github.com/XrayR-project/XrayR/common/audit"
 )
 
+func TestMixedRulesShareNormalizedTargetAndKeepAllMatches(t *testing.T) {
+	m := New()
+	var rules []api.DetectRule
+	for i, kind := range []string{"ip", "domain", "domain_suffix", "regex"} {
+		value := "例子.中国"
+		if kind == "ip" {
+			value = "192.0.2.1"
+		}
+		if kind == "regex" {
+			value = `:443$`
+		}
+		matcher, err := audit.Compile(kind, value, "log")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rules = append(rules, api.DetectRule{ID: i + 1, Matcher: matcher, Action: "log"})
+	}
+	if err := m.UpdateRule("node", rules); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"tcp:例子.中国:443", "tcp:xn--fsqu00a.xn--fiqs8s:443"} {
+		if m.Detect("node", target, "node|1") {
+			t.Fatal("log rule blocked")
+		}
+		rows, _ := m.GetDetectResult("node")
+		if len(*rows) != 3 {
+			t.Fatalf("normalized domain/regex matches lost: %+v", *rows)
+		}
+	}
+	m.Detect("node", "tcp:[::ffff:192.0.2.1]:443", "node|1")
+	rows, _ := m.GetDetectResult("node")
+	if len(*rows) != 2 {
+		t.Fatalf("IP/regex matches lost: %+v", *rows)
+	}
+}
+
 func TestRulesRetainLastGoodAndAggregateActions(t *testing.T) {
 	m := New()
 	matcher, _ := audit.Compile("domain_suffix", "example.com", "log")

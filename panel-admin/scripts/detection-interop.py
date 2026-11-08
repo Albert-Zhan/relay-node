@@ -56,7 +56,7 @@ def main():
                 detail = api(f'/nodes/{n["id"]}')
                 config += [f'  - ApiHost: {args.panel_url}', f'    ApiKey: {detail["api_key"]}', f'    NodeID: {n["id"]}']
             uid = api('/users', 'POST', {'name': 'Audit interop user', 'enabled': True, 'node_ids': nodes})['id']
-            config += ['Backend:', '  ListenIP: 127.0.0.1', '  AllowPrivateIP: true', '  EnableDNS: true', '  DNSType: UseIP', '  DisableSniffing: true', '  UpdatePeriodic: 1']
+            config += ['Backend:', '  ListenIP: 127.0.0.1', '  AllowPrivateIP: true', '  DNSType: UseIP', '  DisableSniffing: true', '  UpdatePeriodic: 1']
             (work/'config.yml').write_text('\n'.join(config)+'\n')
             log = open(work/'server.log', 'w+'); logs.append(log)
             server = subprocess.Popen([str(args.xrayr.resolve()), '-c', str(work/'config.yml')], stdout=log, stderr=subprocess.STDOUT)

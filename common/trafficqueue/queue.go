@@ -106,6 +106,11 @@ func Open(directory string, limit int64, auditLimits ...int64) (*Queue, error) {
 			return nil, err
 		}
 	}
+	if err = initUsage(tx); err != nil {
+		tx.Rollback()
+		q.Close()
+		return nil, err
+	}
 	if err = tx.Commit(); err != nil {
 		q.Close()
 		return nil, err
@@ -144,7 +149,7 @@ func (q *Queue) Enqueue(identity, mode string, rows []api.UserTraffic) error {
 	}
 	defer tx.Rollback()
 	var count, used int64
-	if err = tx.QueryRow("SELECT COUNT(*),COALESCE(SUM(bytes),0) FROM batches").Scan(&count, &used); err != nil {
+	if err = tx.QueryRow("SELECT items,storage_bytes FROM queue_usage WHERE kind='traffic' AND identity=''").Scan(&count, &used); err != nil {
 		return err
 	}
 	if count >= 100000 || used+int64(len(payload)) > q.limit {
@@ -193,7 +198,9 @@ func (q *Queue) Ack(identity, id string) error {
 func (q *Queue) Stats(identity string) (Stats, error) {
 	var s Stats
 	var oldest sql.NullInt64
-	err := q.db.QueryRow("SELECT COUNT(*),COALESCE(SUM(traffic_bytes),0),COALESCE(SUM(bytes),0),MIN(created_at) FROM batches WHERE identity=?", identity).Scan(&s.Batches, &s.Bytes, &s.StorageBytes, &oldest)
+	err := q.db.QueryRow(`SELECT COALESCE(items,0),COALESCE(units,0),COALESCE(storage_bytes,0),
+		(SELECT MIN(created_at) FROM batches WHERE identity=?)
+		FROM (SELECT 1) LEFT JOIN queue_usage ON kind='traffic' AND identity=? AND identity<>''`, identity, identity).Scan(&s.Batches, &s.Bytes, &s.StorageBytes, &oldest)
 	if oldest.Valid {
 		t := time.Unix(oldest.Int64, 0).UTC()
 		s.Oldest = &t

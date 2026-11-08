@@ -11,7 +11,6 @@ type Config struct {
 	SendIP                  string                           `mapstructure:"SendIP"`
 	UpdatePeriodic          int                              `mapstructure:"UpdatePeriodic"`
 	CertConfig              *mylego.CertConfig               `mapstructure:"CertConfig"`
-	EnableDNS               bool                             `mapstructure:"EnableDNS"`
 	DNSType                 string                           `mapstructure:"DNSType"`
 	DisableUploadTraffic    bool                             `mapstructure:"DisableUploadTraffic"`
 	DisableGetRule          bool                             `mapstructure:"DisableGetRule"`

@@ -259,3 +259,81 @@ func TestTrafficBatchLimitsAndPartialFailure(t *testing.T) {
 		t.Fatal(up, down, calls)
 	}
 }
+
+func TestTrafficSnapshotRetainsArrivalsDuringReporting(t *testing.T) {
+	c, _, client := trafficController(t)
+	const original = 3*(1<<40) + 7
+	c.pending[1] = api.UserTraffic{UID: 1, Upload: original, Download: 11}
+	var sent int64
+	client.report = func(batch *[]api.UserTraffic) error {
+		if sent == 0 {
+			c.mu.Lock()
+			row := c.pending[1]
+			row.Upload += 5
+			c.pending[1] = row
+			c.pending[2] = api.UserTraffic{UID: 2, Upload: 9}
+			c.mu.Unlock()
+		}
+		for _, row := range *batch {
+			sent += row.Upload
+		}
+		return nil
+	}
+	if err := c.flushTraffic(); err != nil {
+		t.Fatal(err)
+	}
+	if sent != original || c.pending[1].Upload != 5 || c.pending[1].Download != 0 || c.pending[2].Upload != 9 {
+		t.Fatal("new traffic mixed into the immutable snapshot", sent, c.pending)
+	}
+	if err := c.flushTraffic(); err != nil {
+		t.Fatal(err)
+	}
+	if sent != original+14 || len(c.pending) != 0 {
+		t.Fatal("new traffic lost", sent, c.pending)
+	}
+}
+
+func BenchmarkTrafficFlushMemory(b *testing.B) {
+	for _, n := range []int{1000, 10000, 50000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				c := &Controller{config: &Config{}, pending: make(map[int]api.UserTraffic, n), apiClient: &fakeAPI{report: func(*[]api.UserTraffic) error { return nil }}}
+				for j := 1; j <= n; j++ {
+					c.pending[j] = api.UserTraffic{UID: j, Upload: 1, Download: 1}
+				}
+				if err := c.flushTraffic(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+type unchangedUserAPI struct{ fakeAPI }
+
+func (*unchangedUserAPI) GetNodeInfo() (*api.NodeInfo, error) {
+	return nil, errors.New(api.NodeNotModified)
+}
+func (*unchangedUserAPI) GetUserList() (*[]api.UserInfo, error) {
+	return nil, errors.New(api.UserNotModified)
+}
+
+func BenchmarkUserNotModified(b *testing.B) {
+	for _, n := range []int{1000, 10000, 50000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			users := make([]api.UserInfo, n)
+			for i := range users {
+				users[i] = api.UserInfo{UID: i + 1}
+			}
+			c := &Controller{config: &Config{DisableGetRule: true}, apiClient: &unchangedUserAPI{}, nodeInfo: &api.NodeInfo{Port: 443}, userList: &users}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if err := c.nodeInfoMonitor(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

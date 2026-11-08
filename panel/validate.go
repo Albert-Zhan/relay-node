@@ -3,6 +3,8 @@ package panel
 import (
 	"fmt"
 	"net/url"
+
+	"github.com/xtls/xray-core/infra/conf"
 )
 
 // Validate supplies defaults and rejects missing required fields before startup.
@@ -52,6 +54,9 @@ func (c *Config) Validate() error {
 		seen[identity] = true
 		defaults := controllerConfigWithDefaults(node.ControllerConfig)
 		node.ControllerConfig = defaults
+		if _, err := (&conf.FreedomConfig{DomainStrategy: defaults.DNSType}).Build(); err != nil {
+			return fmt.Errorf("node %d: invalid DNSType", i)
+		}
 		if defaults.UpdatePeriodic <= 0 || defaults.UpdatePeriodic > 86400 {
 			return fmt.Errorf("node %d: UpdatePeriodic must be between 1 and 86400 seconds", i)
 		}

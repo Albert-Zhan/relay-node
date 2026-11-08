@@ -49,7 +49,7 @@ Backend:
 | `RequestTimeout`                     | `5` 秒，单次面板请求超时                                                                      |
 | `UpdatePeriodic`                     | `60`；面板同步、上报与托管证书版本检查按秒，本地证书检查按分钟；省略或 `0` 用默认值，负数无效 |
 | `AllowPrivateIP`                     | `false`，是否允许默认出站访问私网和回环；本地演示需显式开启                                   |
-| `EnableDNS` / `DNSType`              | `false` / `AsIs`，默认出站 DNS 策略                                                           |
+| `DNSType`                            | `AsIs`，默认出站 DNS 策略；可选 `UseIP`、`UseIPv4`、`UseIPv6` 等核心支持的策略                |
 | `DisableSniffing`                    | `false`，关闭核心嗅探                                                                         |
 | `EnableProxyProtocol`                | `false`，需要前置服务配合                                                                     |
 | `RuleListPath`                       | 空；逐行 Go 正则；空行与 `#` 注释忽略，本地规则不上传为面板违规记录                           |

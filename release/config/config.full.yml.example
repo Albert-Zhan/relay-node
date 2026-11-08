@@ -15,7 +15,6 @@ Backend:
   UpdatePeriodic: 60       # 面板同步 / 上报：秒；证书检查：分钟
   RequestTimeout: 5       # 单次面板请求超时，秒
   AllowPrivateIP: false
-  EnableDNS: false
   DNSType: AsIs
   DisableSniffing: false
   EnableProxyProtocol: false
