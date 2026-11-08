@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import secrets
 import socketserver
 import ssl
 import http.client
@@ -24,13 +25,23 @@ import urllib.request
 used_ports = set()
 
 def free_port():
-    with socket.socket() as s:
-        s.bind(('127.0.0.1', 0))
-        port = s.getsockname()[1]
+    # Mixed listeners bind TCP and UDP on the same number. A free TCP port
+    # alone may already be an active UDP source port. Keep fixture listeners
+    # below the Linux ephemeral range, check both transports, and never reuse
+    # a fixture port during this run (including recently closed listeners).
+    for _ in range(1000):
+        port = 15000 + secrets.randbelow(15000)
         if port in used_ports:
-            return free_port()
+            continue
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+            try:
+                tcp.bind(('127.0.0.1', port))
+                udp.bind(('127.0.0.1', port))
+            except OSError:
+                continue
         used_ports.add(port)
         return port
+    raise RuntimeError('No free TCP/UDP fixture listener port available')
 
 
 def wait_port(port, process):
