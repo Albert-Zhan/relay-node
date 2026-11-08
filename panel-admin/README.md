@@ -4,6 +4,12 @@
 
 后端使用 Go / Gin / GORM / go-redis，前端使用 React / TypeScript / Vite。MySQL 保存配置、计量与业务数据，Redis 提供会话、限流和近期在线记录。面板与 XrayR 分别构建和部署，通过 SSPanel 兼容 WebAPI 及显式扩展通信，不共用 PHP SSPanel 数据库。
 
+## 界面预览
+
+以下为本地运行面板后截取的管理后台，使用独立演示数据。[查看全部 10 张后台截图](screenshots/README.md)，包含节点、用户、套餐、订单、财务、证书、审计和 Telegram 群组配置。
+
+![管理后台概览](screenshots/01-overview.png)
+
 ## 功能与文档
 
 | 模块                                                                                                         | 功能与操作说明                                                                     |
