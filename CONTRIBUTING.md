@@ -23,7 +23,7 @@
 
 ```bash
 bash scripts/test.sh
-go test -tags=dns_light -timeout 3m ./...
+go test -tags=dns_full -timeout 3m ./...
 python3 scripts/test_vulnerability_baseline.py
 bash scripts/security.sh
 ```
@@ -44,11 +44,13 @@ VERSION=dev bash scripts/package.sh
 
 构建脚本注入版本、提交和构建时间。发行文件名映射位于 `scripts/release-targets.json`。打包另需 `jq`、`zip`、`sha256sum` 等命令，会携带当前提交的配置资源和操作文档；GeoIP / GeoSite 不在打包过程中远程下载。`SOURCE_DATE_EPOCH` 可指定归档文件时间。
 
-`dns_light` 只包含 `alidns`、`cloudflare`、`dnspod`，完整与精简版本应分别验证。核心以 Go 模块嵌入，不能通过替换一个外部 `xray` 文件升级。
+默认构建只包含 `alidns`、`cloudflare`、`dnspod`；`dns_full` 显式启用全部 Lego DNS 服务商，两种构建应分别验证。核心以 Go 模块嵌入，不能通过替换一个外部 `xray` 文件升级。
+
+`cmd/distro/all` 显式注册节点核心组装需要的应用，并保留自定义入站、出站可能使用的代理及传输组件。Commander、命令服务、metrics、reverse 没有节点配置入口，不在这里重复引入；Xray 的 `infra/conf` 仍会间接引用并注册这些包，删除显式导入不代表它们已从二进制移除。进一步裁剪需要调整上游配置解析依赖。
 
 ## 工作流与发布
 
-- `ci.yml`：`main` / `dev` 推送与 PR 的测试、漏洞基线检查、精简版本和 Linux amd64/arm64 构建；另构建两个架构的 Docker 镜像，并在 amd64 运行 Compose 初始化、配置保护、只读文件系统、模拟面板监听和正常停止检查。
+- `ci.yml`：`main` / `dev` 推送与 PR 的测试、漏洞基线检查、完整 DNS 版本和 Linux amd64/arm64 默认构建；另构建两个架构的 Docker 镜像，并在 amd64 运行 Compose 初始化、配置保护、只读文件系统、模拟面板监听和正常停止检查。
 - `release.yml`：统一完成发布前验证，再交叉编译并上传 ZIP 与 `SHA256SUMS`，同时调用镜像构建；手动运行只产生工作流产物，不发布 Release 或镜像。
 - `docker.yml`：由 Release 工作流复用其验证结果后调用，构建多架构 GHCR 镜像；镜像名从当前仓库推导。
 - `codeql-analysis.yml`：公开仓库自动运行；私有仓库需要符合 GitHub Code Security 的授权条件并启用代码扫描，再设 `ENABLE_CODEQL=true`，或启用后手动勾选 `run_codeql`。显示跳过不代表完成扫描。

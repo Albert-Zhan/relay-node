@@ -110,7 +110,7 @@ Backend:
       CLOUDFLARE_DNS_API_TOKEN: CHANGE_ME
 ```
 
-凭据按 Lego 服务商要求填写。自动签发要求域名和验证条件可用；HTTP-01 使用 TCP 80，TLS-ALPN-01 使用 TCP 443，已有监听可能冲突。ACME 账户和产物保留在配置目录下的 `cert/`。`RejectUnknownSni` 默认 false。仅当 TLS 确实由前置代理终止、后端接收明文时，才显式配置 `CertMode: none`。
+默认支持阿里云 `alidns`、Cloudflare `cloudflare`、DNSPod `dnspod`，凭据按 Lego 服务商要求填写。其他服务商需使用 [`dns_full` 构建](deployment.md#从源码构建)。自动签发要求域名和验证条件可用；HTTP-01 使用 TCP 80，TLS-ALPN-01 使用 TCP 443，已有监听可能冲突。ACME 账户和产物保留在配置目录下的 `cert/`。`RejectUnknownSni` 默认 false。仅当 TLS 确实由前置代理终止、后端接收明文时，才显式配置 `CertMode: none`。
 
 ## Redis 与自动限速
 

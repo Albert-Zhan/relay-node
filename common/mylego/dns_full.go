@@ -1,4 +1,4 @@
-//go:build !dns_light
+//go:build dns_full
 
 package mylego
 

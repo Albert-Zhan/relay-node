@@ -9,18 +9,11 @@ import (
 	// Required features. Can't remove unless there is replacements.
 	_ "github.com/XrayR-project/XrayR/app/mydispatcher"
 
-	// Default commander and all its services. This is an optional feature.
-	_ "github.com/xtls/xray-core/app/commander"
-	_ "github.com/xtls/xray-core/app/log/command"
-	_ "github.com/xtls/xray-core/app/proxyman/command"
-	_ "github.com/xtls/xray-core/app/stats/command"
-
-	// Other optional features.
+	// Applications configured by panel.loadCore. infra/conf also imports other
+	// core applications; listing them here would not make them configurable.
 	_ "github.com/xtls/xray-core/app/dns"
 	_ "github.com/xtls/xray-core/app/log"
-	_ "github.com/xtls/xray-core/app/metrics"
 	_ "github.com/xtls/xray-core/app/policy"
-	_ "github.com/xtls/xray-core/app/reverse"
 	_ "github.com/xtls/xray-core/app/router"
 	_ "github.com/xtls/xray-core/app/stats"
 

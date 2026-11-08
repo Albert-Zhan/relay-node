@@ -1,10 +1,13 @@
-//go:build dns_light
+//go:build !dns_full
 
 package mylego
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-func TestLightDNSProviderSelection(t *testing.T) {
+func TestDefaultDNSProviderSelection(t *testing.T) {
 	t.Setenv("CF_DNS_API_TOKEN", "local-test-token")
 	t.Setenv("ALICLOUD_ACCESS_KEY", "local-test-key")
 	t.Setenv("ALICLOUD_SECRET_KEY", "local-test-secret")
@@ -14,7 +17,7 @@ func TestLightDNSProviderSelection(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := newDNSProvider("route53"); err == nil {
-		t.Fatal("unsupported provider accepted")
+	if _, err := newDNSProvider("route53"); err == nil || !strings.Contains(err.Error(), "-tags=dns_full") {
+		t.Fatal("unsupported provider did not explain how to build support", err)
 	}
 }
