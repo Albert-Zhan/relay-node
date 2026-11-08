@@ -98,6 +98,6 @@ upload=3038689362; download=42949672960; total=139586437120; expire=0
 
 响应带 `X-Subscription-Node-Count`、`X-Subscription-Skipped-Nodes` 和 `X-Subscription-Info-Nodes`，分别是有效节点数、按格式筛选数和信息条目数。还提供 `Profile-Title`、`Profile-Web-Page-Url`。支持 GET、HEAD、ETag / 304；每次先检查当前授权再处理条件请求，用量变化会更新 ETag。响应仅允许私有缓存并要求重新验证，自动识别时带 `Vary: User-Agent`。
 
-MySQL 保存持久授权、令牌查询哈希和绑定用户 ID 的加密原值。Redis 不缓存连接凭据，只保存限流和每用户最多 100 次请求记录，连续 7 天无访问后过期；后台显示最近 10 次的时间、IP、规范化客户端类型、格式及响应状态，不记录令牌或配置正文。
+MySQL 保存持久授权、令牌查询哈希、绑定用户 ID 的加密原值和长期订阅历史。长期历史默认保留 365 天，支持分页、日期和响应状态查询，不保存令牌、完整 URL、原始 User-Agent 或配置正文。Redis 不缓存连接凭据，仍保存限流及每用户最多 100 条的兼容缓存，连续 7 天无访问后过期。日志归属、保留期和故障边界见[用户日志与时段倍率](user-activity.md)。
 
 部署无需增加启动参数。`PANEL_PUBLIC_URL` 使用用户可访问的 HTTPS 根地址；反代和 CDN 对 `/sub/` 绕过共享缓存，并关闭该路径日志或脱敏路径中的令牌。备份仍需同时保留 MySQL 与原主密钥。本次格式扩展和合并重置不修改既有数据表。

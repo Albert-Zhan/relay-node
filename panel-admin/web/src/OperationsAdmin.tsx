@@ -3,6 +3,7 @@ import { api } from "./api";
 import { Field } from "./FormField";
 import { errorText, when } from "./commerce-api";
 import { Finance } from "./Finance";
+import { ActivitySettings } from "./UserActivity";
 import "./messaging.css";
 type Policy = {
   alerts_enabled: boolean;
@@ -30,6 +31,7 @@ export function OperationsAdmin({ notify }: { notify: (s: string) => void }) {
           ["alerts", "告警与定期报告"],
           ["finance", "财务统计"],
           ["registration", "注册防刷"],
+          ["activity", "用户日志与日报"],
         ].map(([id, label]) => (
           <button
             key={id}
@@ -41,7 +43,9 @@ export function OperationsAdmin({ notify }: { notify: (s: string) => void }) {
           </button>
         ))}
       </nav>
-      {tab === "finance" ? (
+      {tab === "activity" ? (
+        <ActivitySettings notify={notify} />
+      ) : tab === "finance" ? (
         <Finance />
       ) : tab === "registration" ? (
         <RegistrationPolicy notify={notify} />

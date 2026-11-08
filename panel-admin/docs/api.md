@@ -158,16 +158,18 @@ applied 必须匹配该证书的真实历史版本与指纹，实际应用版本
 
 ## 可靠计量与运行状态扩展
 
-节点响应 `extensions.xrayr` 新增 `traffic_version: 1`、`status_version: 1` 和 `config_revision`。配置修订值为面板生成的规范配置摘要，不包含运行状态和接口访问时间。应用旧版面板时，后端不猜测这些能力。
+节点响应 `extensions.xrayr` 声明 `traffic_version: 1`、`traffic_time_version: 1`、`status_version: 1` 和 `config_revision`。时间能力只在已声明的面板使用；配置修订值为面板生成的规范配置摘要，不包含运行状态和接口访问时间。应用旧版面板时，后端不猜测这些能力。
 
 以下接口复用证书接口的 HTTPS、Bearer 节点密钥和来源白名单校验；生产不允许明文 HTTP，节点身份从密钥确定：
 
 | 方法 | 路径 | 正文 / 返回 |
 | --- | --- | --- |
-| POST | `/api/node/v1/traffic` | `{batch_id,data:[{user_id,u,d}]}`；返回 `{ok:true,batch_id}` |
+| POST | `/api/node/v1/traffic` | `{batch_id,data:[{user_id,u,d}],collected_at?}`；返回 `{ok:true,batch_id}` |
 | POST | `/api/node/v1/status` | 运行状态；返回 `{ok:true}` |
 
 新流量接口每批最多 500 行、每方向最多 1 TiB。`batch_id` 为固定的 UUID 字符串，相同节点与 ID 的重复请求仅确认已有结果；改变正文返回 409。入账、计费余数和回执在同一事务中更新。旧 `/mod_mu/users/traffic` 仍无幂等保证，但同样使用累计计费余数。
+
+`collected_at` 为持久化批次封存时刻的 Unix 秒，存在时参与回执摘要，并决定历史倍率与 UTC 日统计；不得早于 2000 年或超前服务器超过 5 分钟。省略时保留旧请求摘要格式，按首次接收时间计费。节点不得为已经落盘 / 上报的旧批次补加或修改时间。
 
 状态字段为 `observed_at/state/listener_ready/applied_config_revision/applied_rules_revision/rules_disabled/xrayr_version/core_version/report_interval/pending_batches/pending_bytes/unsaved_bytes/oldest_pending_at/storage_bytes/last_error/traffic_error/storage_error`。`observed_at` 为 Unix 秒，`oldest_pending_at` 为可空 RFC3339 时间。错误字段使用受控分类，不接收任意错误正文；`report_interval` 为 1–86400 秒。状态记录的节点 ID 与接收时间由服务器设置，节点传入的身份字段不能改变归属。
 
@@ -350,3 +352,22 @@ GET 不创建令牌，POST 创建幂等，rotate / status 要求先创建。rota
 兑换请求为 `{code:"RC-…"}`，不接受客户端提供金额或用户 ID。返回 `{id,code_hint,amount,redeemed_at,balance,already_redeemed}`，`balance` 为该事务内可用余额。同一用户重试自己的成功码返回 `already_redeemed:true`，不重复入账；其他不可用情况统一返回 409。受用户会话、CSRF、账户 / IP 限流约束，触限返回 429。
 
 财务响应 `totals` / `days` 新增 `gift_redemptions`（分），CSV 末尾追加充值码兑换列，定期报告同步列出；该项不计入现金收款或商品销售。
+
+## 用户日志、日报与时段倍率
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /api/user/audit/rules` | 本人已分配节点适用的当前规则，分页 |
+| `GET /api/user/audit/logs` | 本人命中，支持 `from/to=YYYY-MM-DD` 和 `action=log|block` |
+| `GET /api/user/subscription/history` | 本人持久化订阅历史，支持 `from/to`、HTTP `status`、分页 |
+| `GET /api/admin/users/:id/subscription/history` | 管理员查询指定账户订阅历史 |
+| `GET/PUT /api/admin/activity/settings` | `subscription_retention_days=7..730`、`daily_report_hour_utc=0..23`；写入需带当前 `version` |
+| `GET/PUT /api/admin/nodes/:id/billing-policy` | 当前计费策略及每周阶梯曲线；写入需带当前策略 `id` |
+| `GET /api/admin/nodes/:id/billing-history` | 该节点历史策略版本，分页 |
+| `GET /api/user/nodes/:id/billing-policy` | 仅可读取本人当前分配节点的策略 |
+
+`notification-preferences` 增加 `daily_usage`，默认 false；保存偏好沿用会话版本、CSRF 及渠道授权。`/api/user/usage` 的 `daily` 增加 `billed_upload`、`billed_download`、`billing_complete`，顶层新增区间计费汇总 `period_billed_upload` / `period_billed_download`；原顶层 `billed_upload` / `billed_download` 仍表示账户当前周期计数。
+
+计费策略写入：`{id,base_rate_millis,timezone,periods:[{days:[0..6],start_minute,end_minute,rate_millis}]}`。星期 0 为周日，分钟范围 0–1440，开始小于结束，结束时刻不包含；每段至少一个星期，同星期不能重叠，最多 64 段。倍率为 1–100000 的整数千分比。生效时间由服务器在锁内确定，不能通过接口回写历史版本。
+
+策略读取返回 `{policy,current_rate_millis,curve:[{weekday,segments:[{start_minute,end_minute,rate_millis}]}]}`。策略改变不重算已确认回执；历史和日志均不包含连接凭据，详见[用户日志与时段倍率](user-activity.md)。

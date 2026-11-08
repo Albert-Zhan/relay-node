@@ -13,6 +13,7 @@ export type Notice = {
   created_at: string;
 };
 type Preferences = {
+  daily_usage: boolean;
   email_enabled: boolean;
   telegram_enabled: boolean;
   low_traffic: boolean;
@@ -32,6 +33,7 @@ type Binding = {
   binding: { telegram_id: number; username: string; created_at: string } | null;
 };
 const kinds: Record<string, string> = {
+  daily_usage: "每日用量报告",
   low_traffic: "流量提醒",
   expiry: "到期提醒",
   payment: "到账与支付",
@@ -156,6 +158,7 @@ export function NotificationCenter({
     }
   }
   const checks: [keyof Preferences, string][] = [
+    ["daily_usage", "每日用量报告（上一 UTC 自然日）"],
     ["low_traffic", "流量不足"],
     ["expiry", "到期与已到期"],
     ["payments", "余额到账与订单支付"],

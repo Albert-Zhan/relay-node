@@ -1,0 +1,37 @@
+.billing-rate-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+}
+.activity-period {
+  margin: 0;
+  min-width: 0;
+  border: 1px solid #e1e8f3;
+  border-radius: 12px;
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+}
+.activity-period legend {
+  padding: 0 8px;
+  font-weight: 600;
+}
+.activity-weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.activity-weekdays label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.activity-weekdays input {
+  width: auto;
+}
+.activity-rule {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 36rem;
+}

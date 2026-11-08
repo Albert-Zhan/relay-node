@@ -1,4 +1,5 @@
 import { Turnstile } from "./Turnstile";
+import { UserActivity } from "./UserActivity";
 import { NotificationCenter } from "./NotificationCenter";
 import { AccountSafety } from "./AccountSafety";
 import { HelpCenter } from "./HelpCenter";
@@ -555,6 +556,7 @@ const portalRoutes = [
   ["wallet", "我的钱包", "wallet"],
   ["nodes", "我的节点", "nodes"],
   ["subscription", "我的订阅", "link"],
+  ["activity", "审计规则与记录", "security"],
   ["security", "账户安全", "security"],
   ["notifications", "消息与 Telegram", "notification"],
   ["guide", "帮助中心", "book"],
@@ -727,6 +729,8 @@ function UserPortal({ site }: { site: PublicSite }) {
                 userMode
               />
             </section>
+          ) : route === "activity" ? (
+            <UserActivity />
           ) : route === "security" ? (
             <div className="billing-stack">
               <AccountSafety

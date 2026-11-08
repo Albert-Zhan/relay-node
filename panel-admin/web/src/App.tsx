@@ -1,4 +1,5 @@
 import { OperationsAdmin } from "./OperationsAdmin";
+import { BillingPolicyDialog } from "./BillingPolicy";
 import { AdminSecurity } from "./AdminSecurity";
 import { MessagingAdmin } from "./MessagingAdmin";
 import { SupportAdmin } from "./SupportAdmin";
@@ -703,6 +704,7 @@ export default function App() {
           {route === "nodes" && (
             <Nodes
               revision={revision}
+              notify={notify}
               edit={openNode}
               connect={connectNode}
               status={status}
@@ -1123,6 +1125,7 @@ type Actions = (
 ) => void;
 function Nodes({
   revision,
+  notify,
   edit,
   connect,
   status,
@@ -1130,6 +1133,7 @@ function Nodes({
   action,
 }: {
   revision: number;
+  notify: (text: string) => void;
   edit: (n: Node) => void;
   connect: (n: Node) => void;
   status: (k: string, id: number, value: boolean) => void;
@@ -1138,9 +1142,11 @@ function Nodes({
 }) {
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const [billingNode, setBillingNode] = useState<Node | null>(null),
+    [billingRevision, setBillingRevision] = useState(0);
   const { data, error, loading } = usePage<Node>(
     `/nodes?page=${page}&q=${encodeURIComponent(q)}`,
-    revision,
+    revision + billingRevision,
   );
   return (
     <section className="card">
@@ -1257,6 +1263,9 @@ function Nodes({
                   <td>
                     <div className="row-actions">
                       <button onClick={() => edit(node)}>编辑</button>
+                      <button onClick={() => setBillingNode(node)}>
+                        计费策略
+                      </button>
                       <button onClick={() => connect(node)}>接入配置</button>
                       <details>
                         <summary aria-label={`${node.name}更多操作`}>
@@ -1314,6 +1323,17 @@ function Nodes({
         </div>
       )}
       <Pagination total={data.total} page={page} setPage={setPage} />
+      {billingNode && (
+        <BillingPolicyDialog
+          node={billingNode}
+          close={() => setBillingNode(null)}
+          saved={() => {
+            setBillingNode(null);
+            setBillingRevision((v) => v + 1);
+            notify("计费策略已保存");
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -2082,6 +2102,8 @@ function OnlinePage({ revision, nodes }: { revision: number; nodes: Node[] }) {
   );
 }
 const actionLabels: Record<string, string> = {
+  "activity.settings": "修改用户日志与日报设置",
+  "node.billing_policy": "修改节点时段计费策略",
   "commerce.gift_generate": "批量生成充值码",
   "commerce.gift_disable": "停用充值码",
   "commerce.gift_disable_batch": "停用整批充值码",

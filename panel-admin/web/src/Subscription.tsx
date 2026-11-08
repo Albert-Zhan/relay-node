@@ -1,4 +1,5 @@
 import { ClientAccess } from "./HelpCenter";
+import { SubscriptionHistory } from "./UserActivity";
 import { useEffect, useState } from "react";
 import { api, type User } from "./api";
 import { Field } from "./FormField";
@@ -32,6 +33,7 @@ type Subscription = {
     client?: string;
   }[];
   logs_unavailable?: boolean;
+  history_source?: string;
 };
 
 export function SubscriptionPanel({
@@ -244,6 +246,7 @@ export function SubscriptionPanel({
             {data.logs_unavailable ? (
               <p>近期请求记录暂时不可用。</p>
             ) : (
+              data.history_source === "redis_legacy" &&
               data.recent_requests.length > 0 && (
                 <section>
                   <h3>近期订阅请求</h3>
@@ -276,13 +279,16 @@ export function SubscriptionPanel({
                     </table>
                   </div>
                   <p className="subtle">
-                    展示最近 10 次请求；记录最多保留 100 条，连续 7
-                    天没有访问后过期。
+                    这是升级前保留的近期缓存记录，最多 100 条，连续 7
+                    天没有访问后过期；新的订阅访问保存在下方长期历史中。
                   </p>
                 </section>
               )
             )}
           </>
+        )}
+        {data && (
+          <SubscriptionHistory request={request} path={`${path}/history`} />
         )}
       </div>
       {data && (

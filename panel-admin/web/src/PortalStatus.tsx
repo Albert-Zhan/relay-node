@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { BillingPolicyDialog } from "./BillingPolicy";
 import { userApi } from "./portal-api";
 import { Field } from "./FormField";
 import { errorText, when } from "./commerce-api";
@@ -33,7 +34,14 @@ type Usage = {
   from: string;
   to: string;
   timezone: string;
-  daily: { day: string; upload: number; download: number }[];
+  daily: {
+    day: string;
+    upload: number;
+    download: number;
+    billed_upload: number;
+    billed_download: number;
+    billing_complete: boolean;
+  }[];
   nodes: { id: number; name: string; upload: number; download: number }[];
   upload: number;
   download: number;
@@ -61,6 +69,10 @@ function bytes(n: number) {
   return `${(n / 1024 ** i).toFixed(i ? 2 : 0)} ${["B", "KiB", "MiB", "GiB", "TiB", "PiB"][i]}`;
 }
 export function PortalStatus() {
+  const [billingNode, setBillingNode] = useState<{
+    id: number;
+    name: string;
+  } | null>(null);
   const [data, setData] = useState<Status | null>(null),
     [error, setError] = useState(""),
     [rev, setRev] = useState(0),
@@ -139,6 +151,12 @@ export function PortalStatus() {
                 <p>{n.protocol.toUpperCase()}</p>
                 <small>运行上报 {when(n.last_report_at)}</small>
                 <small>接口访问 {when(n.last_sync_at)}</small>
+                <button
+                  className="button small"
+                  onClick={() => setBillingNode(n)}
+                >
+                  查看倍率曲线
+                </button>
               </article>
             ))}
           </div>
@@ -190,6 +208,13 @@ export function PortalStatus() {
         </>
       )}
       <UsageQuery revision={rev} />
+      {billingNode && (
+        <BillingPolicyDialog
+          node={billingNode}
+          userMode
+          close={() => setBillingNode(null)}
+        />
+      )}
     </div>
   );
 }
@@ -244,7 +269,7 @@ function UsageQuery({ revision }: { revision: number }) {
         <h2>用量查询</h2>
         <p className="subtle">
           按 UTC 日期查询最近区间，每次最多 93
-          天。下方为原始流量，账户计费流量包含节点倍率，并可能随套餐周期重置。
+          天。原始流量与倍率计费用量分别展示；账户当前计费流量可能随套餐周期重置。历史未采集的计费用量不会倒算。
         </p>
       </div>
       <form
@@ -353,6 +378,7 @@ function UsageQuery({ revision }: { revision: number }) {
                   <th>原始上传</th>
                   <th>原始下载</th>
                   <th>总计</th>
+                  <th>倍率计费用量</th>
                 </tr>
               </thead>
               <tbody>
@@ -362,6 +388,10 @@ function UsageQuery({ revision }: { revision: number }) {
                     <td>{bytes(d.upload)}</td>
                     <td>{bytes(d.download)}</td>
                     <td>{bytes(d.upload + d.download)}</td>
+                    <td>
+                      {bytes((d.billed_upload || 0) + (d.billed_download || 0))}
+                      {!d.billing_complete && <small>历史计费数据不完整</small>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
