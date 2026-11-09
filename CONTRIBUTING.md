@@ -62,7 +62,7 @@ VERSION=dev bash scripts/package.sh
 | `docker.yml` | Release 工作流调用，构建并发布以仓库名命名的多架构 GHCR 镜像 |
 | `codeql-analysis.yml` | 公开仓库运行 CodeQL；受支持的私有仓库可通过 `ENABLE_CODEQL` 或手动入口启用 |
 
-Dependabot 检查 Go、Actions 和 Docker 依赖，更新 PR 提交至 `dev`。跨平台发布以工作流矩阵和实际任务结果为准。
+跨平台发布以工作流矩阵和实际任务结果为准。
 
 ## 修改约定
 
