@@ -14,6 +14,9 @@ import (
 )
 
 func (c *APIClient) certificateRequest(method, path string, body any, out any) error {
+	if c.initErr != nil {
+		return c.initErr
+	}
 	u, err := url.Parse(c.APIHost)
 	if err != nil || u.Host == "" {
 		return errors.New("invalid managed node API host")

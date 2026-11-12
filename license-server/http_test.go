@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -8,14 +9,25 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
-func checkGrant(t *testing.T, handler http.Handler, public ed25519.PublicKey, code, nonce, want string) grant {
+var testPanelIPs = []netip.Addr{netip.MustParseAddr("192.0.2.20"), netip.MustParseAddr("2001:db8::20")}
+
+func checkGrant(t *testing.T, handler http.Handler, public ed25519.PublicKey, code, nonce, want string, requested ...netip.Addr) grant {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodPost, "/v1/authorize", strings.NewReader(`{"nonce":"`+nonce+`"}`))
+	if len(requested) == 0 {
+		requested = testPanelIPs
+	}
+	body, err := json.Marshal(map[string]any{"nonce": nonce, "panel_ips": requested})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/v1/authorize", bytes.NewReader(body))
 	r.Header.Set("Authorization", "Bearer "+code)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
@@ -35,6 +47,12 @@ func checkGrant(t *testing.T, handler http.Handler, public ed25519.PublicKey, co
 	if err := json.Unmarshal(payload, &g); err != nil || !ed25519.Verify(public, payload, sig) || g.Status != want || g.Nonce != nonce || g.CodeHash != codeHash(code) {
 		t.Fatalf("unexpected signed grant: %+v, %v", g, err)
 	}
+	if want == "active" {
+		ips, err := normalizePanelIPs(requested)
+		if err != nil || !slices.Equal(g.PanelIPs, ips) {
+			t.Fatalf("signed panel IPs = %v, want %v", g.PanelIPs, ips)
+		}
+	}
 	return g
 }
 
@@ -46,12 +64,22 @@ func TestGinAuthorizeSignsEachChallengeAndCapsExpiry(t *testing.T) {
 	const code = "rn_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	expiry := time.Now().Add(time.Minute).Truncate(time.Second)
 	status := "active"
-	handler := newHandler(func(_ context.Context, hash string) (time.Time, string, error) {
+	handler := newHandler(func(_ context.Context, hash string, ips []netip.Addr) (time.Time, string, error) {
 		if hash != codeHash(code) {
 			t.Error("lookup received a different hash")
 		}
+		if !slices.Equal(ips, testPanelIPs) {
+			t.Errorf("lookup received different IPs: %v", ips)
+		}
 		return expiry, status, nil
 	}, private)
+	legacy := httptest.NewRequest(http.MethodPost, "/v1/authorize", strings.NewReader(`{"nonce":"AAAAAAAAAAAAAAAAAAAAAA"}`))
+	legacy.Header.Set("Authorization", "Bearer "+code)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, legacy)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("legacy request without panel addresses got %d", w.Code)
+	}
 	const firstNonce = "AAAAAAAAAAAAAAAAAAAAAA"
 	const secondNonce = "AQAAAAAAAAAAAAAAAAAAAA"
 	if g := checkGrant(t, handler, public, code, firstNonce, "active"); !g.ValidUntil.Equal(expiry) {

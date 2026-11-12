@@ -52,10 +52,16 @@ func New(apiConfig *api.Config) *APIClient {
 	// Create Key for each requests
 	client.SetQueryParam("key", apiConfig.Key)
 	// Read local rule list
-	localRuleList, localRuleErr := api.ReadLocalRules(apiConfig.RuleListPath)
+	localRuleList, initErr := api.ReadLocalRules(apiConfig.RuleListPath)
+	if len(apiConfig.PanelIPs) > 0 {
+		if err := pinPanelTransport(client, apiConfig); err != nil {
+			initErr = errors.Join(initErr, err)
+			client.OnBeforeRequest(func(*resty.Client, *resty.Request) error { return err })
+		}
+	}
 
 	return &APIClient{
-		initErr:       localRuleErr,
+		initErr:       initErr,
 		state:         &clientState{},
 		client:        client,
 		NodeID:        apiConfig.NodeID,

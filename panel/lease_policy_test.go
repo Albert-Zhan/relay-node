@@ -2,6 +2,7 @@ package panel
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -54,9 +55,9 @@ func TestDeniedRedisLeaseStopsRealVLESSConnection(t *testing.T) {
 func TestProcessLifetimeCancellationStopsActiveProxy(t *testing.T) {
 	echo := echoServer(t)
 	port := availablePort(t)
-	server, _ := panelAPI(t, port)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+	server, state := panelAPI(t, port)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
 	p := NewWithContext(ctx, runtimeConfig(server.URL))
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
@@ -67,7 +68,9 @@ func TestProcessLifetimeCancellationStopsActiveProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	cancel()
+	p.controllers[0].AdoptTraffic([]api.UserTraffic{{UID: 1, Upload: 1024}})
+	requests := state.requests.Load()
+	cancel(errors.New("license denied"))
 	// Observe the stream before closing the panel. A slow shutdown or reload
 	// cannot keep forwarding after its authorization context is cancelled.
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -75,5 +78,11 @@ func TestProcessLifetimeCancellationStopsActiveProxy(t *testing.T) {
 		t.Fatal("expired proxy still returned data")
 	} else if timeout, ok := err.(net.Error); ok && timeout.Timeout() {
 		t.Fatal("expired proxy did not close the active connection")
+	}
+	if err := p.Close(); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if state.requests.Load() != requests {
+		t.Fatal("panel received requests during license shutdown")
 	}
 }

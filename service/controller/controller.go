@@ -297,9 +297,13 @@ func (c *Controller) Close() error {
 	c.running = false
 	var errs []error
 	errs = append(errs, c.uninstallNode(c.cleanupPlans), c.uninstallNode(c.plans))
-	// Use a fresh, bounded context for the final report after cancelling polls.
+	// Allow final reports on normal shutdown. A failed lifetime, including
+	// license denial or expiry, can persist queued data but cannot send it.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if cause := context.Cause(c.ctx); cause != nil && !errors.Is(cause, context.Canceled) {
+		ctx = c.ctx
+	}
 	c.bindContext(ctx)
 	c.collectTraffic()
 	c.mu.Unlock()

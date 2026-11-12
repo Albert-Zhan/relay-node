@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"time"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
@@ -27,13 +28,15 @@ type licenseRecord struct {
 	CodeHash  string `gorm:"type:char(64) CHARACTER SET ascii COLLATE ascii_bin;not null;uniqueIndex"`
 	ExpiresAt int64  `gorm:"not null"`
 	Revoked   bool   `gorm:"not null;default:false"`
+	PanelIPs  string `gorm:"type:varchar(768) CHARACTER SET ascii COLLATE ascii_bin;not null;default:''"`
 }
 
 func (licenseRecord) TableName() string { return "licenses" }
 
 type licenseState struct {
-	ExpiresAt int64 `json:"expires_at"`
-	Revoked   bool  `json:"revoked"`
+	ExpiresAt int64  `json:"expires_at"`
+	Revoked   bool   `json:"revoked"`
+	PanelIPs  string `json:"panel_ips"`
 }
 
 type licenses struct {
@@ -87,35 +90,50 @@ func codeHash(code string) string {
 	return hex.EncodeToString(hash[:])
 }
 
-func (s *licenses) issue(ctx context.Context, expiry time.Time) (id, code string, err error) {
+func (s *licenses) issue(ctx context.Context, expiry time.Time, panelIPs []netip.Addr) (id, code string, err error) {
+	bound, err := encodePanelIPs(panelIPs)
+	if err != nil {
+		return "", "", err
+	}
 	var secret [32]byte
 	rand.Read(secret[:])
 	code = codePrefix + base64.RawURLEncoding.EncodeToString(secret[:])
 	var publicID [16]byte
 	rand.Read(publicID[:])
 	id = base64.RawURLEncoding.EncodeToString(publicID[:])
-	row := licenseRecord{ID: id, CodeHash: codeHash(code), ExpiresAt: expiry.Unix()}
+	row := licenseRecord{ID: id, CodeHash: codeHash(code), ExpiresAt: expiry.Unix(), PanelIPs: bound}
 	return id, code, s.db.WithContext(ctx).Create(&row).Error
 }
 
 func (s *licenses) update(ctx context.Context, id string, expiry time.Time, revoke bool) error {
+	if revoke {
+		return s.change(ctx, id, map[string]any{"revoked": true}, true)
+	}
+	return s.change(ctx, id, map[string]any{"expires_at": expiry.Unix()}, false)
+}
+
+func (s *licenses) bind(ctx context.Context, id string, panelIPs []netip.Addr) error {
+	bound, err := encodePanelIPs(panelIPs)
+	if err != nil {
+		return err
+	}
+	return s.change(ctx, id, map[string]any{"panel_ips": bound}, false)
+}
+
+func (s *licenses) change(ctx context.Context, id string, updates map[string]any, allowRevoked bool) error {
 	if s.cache == nil {
 		return errors.New("set RELAY_LICENSE_REDIS_URL before changing a license")
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var row licenseRecord
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Take(&row).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && row.Revoked && !revoke) {
+		if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && row.Revoked && !allowRevoked) {
 			return errors.New("license ID is unknown or already revoked")
 		}
 		if err != nil {
 			return err
 		}
-		update := map[string]any{"expires_at": expiry.Unix()}
-		if revoke {
-			update = map[string]any{"revoked": true}
-		}
-		if err := tx.Model(&row).Updates(update).Error; err != nil {
+		if err := tx.Model(&row).Updates(updates).Error; err != nil {
 			return err
 		}
 		// A successful write always clears the shared cache. Cache misses that
@@ -126,14 +144,14 @@ func (s *licenses) update(ctx context.Context, id string, expiry time.Time, revo
 
 func readLicenseState(db *gorm.DB, hash string) (licenseState, error) {
 	var state licenseState
-	err := db.Model(&licenseRecord{}).Select("expires_at", "revoked").Where("code_hash = ?", hash).Take(&state).Error
+	err := db.Model(&licenseRecord{}).Select("expires_at", "revoked", "panel_ips").Where("code_hash = ?", hash).Take(&state).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return licenseState{}, nil
 	}
 	return state, err
 }
 
-func (s *licenses) lookup(ctx context.Context, hash string) (time.Time, string, error) {
+func (s *licenses) lookup(ctx context.Context, hash string, requested []netip.Addr) (time.Time, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	state, err := s.loadState(ctx, hash)
@@ -145,6 +163,12 @@ func (s *licenses) lookup(ctx context.Context, hash string) (time.Time, string, 
 	}
 	if state.ExpiresAt == 0 {
 		return time.Time{}, "invalid", nil
+	}
+	if state.PanelIPs == "" {
+		return time.Time{}, "panel_unbound", nil
+	}
+	if !matchPanelIPs(state.PanelIPs, requested) {
+		return time.Time{}, "panel_ip_mismatch", nil
 	}
 	return time.Unix(state.ExpiresAt, 0).UTC(), "active", nil
 }

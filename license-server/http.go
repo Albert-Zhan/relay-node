@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -15,14 +16,15 @@ import (
 const leaseMaximum = 5 * time.Minute
 
 type grant struct {
-	Nonce      string    `json:"nonce"`
-	CodeHash   string    `json:"code_hash"`
-	Status     string    `json:"status"`
-	IssuedAt   time.Time `json:"issued_at"`
-	ValidUntil time.Time `json:"valid_until"`
+	Nonce      string       `json:"nonce"`
+	CodeHash   string       `json:"code_hash"`
+	Status     string       `json:"status"`
+	IssuedAt   time.Time    `json:"issued_at"`
+	ValidUntil time.Time    `json:"valid_until"`
+	PanelIPs   []netip.Addr `json:"panel_ips,omitempty"`
 }
 
-func newHandler(lookup func(context.Context, string) (time.Time, string, error), key ed25519.PrivateKey) http.Handler {
+func newHandler(lookup func(context.Context, string, []netip.Addr) (time.Time, string, error), key ed25519.PrivateKey) http.Handler {
 	router := gin.New()
 	router.RedirectTrailingSlash = false
 	router.HandleMethodNotAllowed = true
@@ -32,10 +34,16 @@ func newHandler(lookup func(context.Context, string) (time.Time, string, error),
 		w, r := c.Writer, c.Request
 		c.Header("Cache-Control", "no-store")
 		var request struct {
-			Nonce string `json:"nonce"`
+			Nonce    string       `json:"nonce"`
+			PanelIPs []netip.Addr `json:"panel_ips"`
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 1024)
 		if len(r.Header.Values("Authorization")) != 1 || json.UnmarshalRead(r.Body, &request, json.RejectUnknownMembers(true)) != nil || !validNonce(request.Nonce) {
+			http.Error(w, "invalid authorization request", http.StatusBadRequest)
+			return
+		}
+		panelIPs, err := normalizePanelIPs(request.PanelIPs)
+		if err != nil {
 			http.Error(w, "invalid authorization request", http.StatusBadRequest)
 			return
 		}
@@ -50,7 +58,7 @@ func newHandler(lookup func(context.Context, string) (time.Time, string, error),
 			return
 		}
 		hash := codeHash(code)
-		expiry, status, err := lookup(r.Context(), hash)
+		expiry, status, err := lookup(r.Context(), hash, panelIPs)
 		if err != nil {
 			http.Error(w, "authorization unavailable", http.StatusServiceUnavailable)
 			return
@@ -61,6 +69,7 @@ func newHandler(lookup func(context.Context, string) (time.Time, string, error),
 			if !expiry.After(now) {
 				result.Status = "expired"
 			} else {
+				result.PanelIPs = panelIPs
 				result.ValidUntil = now.Add(leaseMaximum)
 				if expiry.Before(result.ValidUntil) {
 					result.ValidUntil = expiry

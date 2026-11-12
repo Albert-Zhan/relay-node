@@ -44,7 +44,7 @@ if "${compose[@]}" run --rm --no-deps relay-node init; then
   exit 1
 fi
 "$RELAY_NODE_TEST_LICENSE_SERVER" migrate
-license_line="$("$RELAY_NODE_TEST_LICENSE_SERVER" issue -expires "$(date -u -d '+30 minutes' +%Y-%m-%dT%H:%M:%SZ)" | sed -n 's/^LicenseCode=/LicenseCode: /p')"
+license_line="$("$RELAY_NODE_TEST_LICENSE_SERVER" issue -panel-ip 127.0.0.1 -expires "$(date -u -d '+30 minutes' +%Y-%m-%dT%H:%M:%SZ)" | sed -n 's/^LicenseCode=/LicenseCode: /p')"
 [[ -n "$license_line" ]]
 "$RELAY_NODE_TEST_LICENSE_SERVER" serve -listen 127.0.0.1:19896 -key-file "$RELAY_NODE_TEST_LICENSE_KEY" >"$work/license.log" 2>&1 &
 license_pid=$!

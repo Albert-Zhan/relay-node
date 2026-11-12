@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -26,11 +27,13 @@ const (
 )
 
 var (
-	ErrExpired     = errors.New("license expired")
-	errRevoked     = errors.New("license revoked")
-	errInvalid     = errors.New("license code is invalid")
-	errUnavailable = errors.New("license service unavailable")
-	errProof       = errors.New("invalid signed license response")
+	ErrExpired      = errors.New("license expired")
+	errRevoked      = errors.New("license revoked")
+	errInvalid      = errors.New("license code is invalid")
+	errPanelUnbound = errors.New("license has no bound panel IP; ask the issuer to bind the panel addresses")
+	errPanelIP      = errors.New("panel IP is not authorized by the license")
+	errUnavailable  = errors.New("license service unavailable")
+	errProof        = errors.New("invalid signed license response")
 )
 
 // BuildURL and BuildPublicKey are populated when building a distributable node.
@@ -84,7 +87,8 @@ func NewClient(origin, publicKey string) (*Client, error) {
 }
 
 type challenge struct {
-	Nonce string `json:"nonce"`
+	Nonce    string       `json:"nonce"`
+	PanelIPs []netip.Addr `json:"panel_ips"`
 }
 
 type envelope struct {
@@ -93,18 +97,19 @@ type envelope struct {
 }
 
 type grant struct {
-	Nonce      string    `json:"nonce"`
-	CodeHash   string    `json:"code_hash"`
-	Status     string    `json:"status"`
-	IssuedAt   time.Time `json:"issued_at"`
-	ValidUntil time.Time `json:"valid_until"`
+	Nonce      string       `json:"nonce"`
+	CodeHash   string       `json:"code_hash"`
+	Status     string       `json:"status"`
+	IssuedAt   time.Time    `json:"issued_at"`
+	ValidUntil time.Time    `json:"valid_until"`
+	PanelIPs   []netip.Addr `json:"panel_ips"`
 }
 
-func (c *Client) authorize(ctx context.Context, code string) (time.Time, error) {
+func (c *Client) authorize(ctx context.Context, code string, panelIPs []netip.Addr) (time.Time, error) {
 	var nonceBytes [16]byte
 	rand.Read(nonceBytes[:])
 	nonce := base64.RawURLEncoding.EncodeToString(nonceBytes[:])
-	body, err := json.Marshal(challenge{Nonce: nonce})
+	body, err := json.Marshal(challenge{Nonce: nonce, PanelIPs: panelIPs})
 	if err != nil {
 		return time.Time{}, errProof
 	}
@@ -149,7 +154,14 @@ func (c *Client) authorize(ctx context.Context, code string) (time.Time, error) 
 		return time.Time{}, errRevoked
 	case "expired":
 		return time.Time{}, ErrExpired
+	case "panel_unbound":
+		return time.Time{}, errPanelUnbound
+	case "panel_ip_mismatch":
+		return time.Time{}, errPanelIP
 	case "active":
+		if !slices.Equal(g.PanelIPs, panelIPs) {
+			return time.Time{}, errProof
+		}
 		duration := g.ValidUntil.Sub(g.IssuedAt)
 		if duration <= 0 || duration > leaseMaximum {
 			return time.Time{}, errProof

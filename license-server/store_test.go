@@ -39,7 +39,7 @@ func TestMySQLAndRedisLicenseCache(t *testing.T) {
 		t.Fatal("repeat migration:", err)
 	}
 	expiry := time.Now().Add(time.Minute).Truncate(time.Second)
-	id, code, err := writer.issue(t.Context(), expiry)
+	id, code, err := writer.issue(t.Context(), expiry, testPanelIPs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,6 +54,15 @@ func TestMySQLAndRedisLicenseCache(t *testing.T) {
 			cache.redis.Del(ctx, key)
 		}
 	})
+	if err := writer.db.Model(&licenseRecord{ID: id}).Update("panel_ips", "").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, status, err := reader.lookup(t.Context(), hash, testPanelIPs); err != nil || status != "panel_unbound" {
+		t.Fatalf("unbound legacy license got %q, %v", status, err)
+	}
+	if err := writer.bind(t.Context(), id, testPanelIPs); err != nil {
+		t.Fatal(err)
+	}
 	var queries atomic.Int64
 	if err := reader.db.Callback().Query().Before("gorm:query").Register("test:query-count", func(*gorm.DB) { queries.Add(1) }); err != nil {
 		t.Fatal(err)
@@ -62,7 +71,7 @@ func TestMySQLAndRedisLicenseCache(t *testing.T) {
 	group, ctx := errgroup.WithContext(t.Context())
 	for range 100 {
 		group.Go(func() error {
-			till, status, err := reader.lookup(ctx, hash)
+			till, status, err := reader.lookup(ctx, hash, testPanelIPs)
 			if err != nil || status != "active" || !till.Equal(expiry) {
 				return fmt.Errorf("cold lookup got %v, %s, %v", till, status, err)
 			}
@@ -98,7 +107,7 @@ func TestMySQLAndRedisLicenseCache(t *testing.T) {
 	if err := reader.cache.redis.Get(t.Context(), key).Err(); !errors.Is(err, redis.Nil) {
 		t.Fatal("renew did not invalidate the shared cache:", err)
 	}
-	if till, status, err := reader.lookup(t.Context(), hash); err != nil || status != "active" || !till.Equal(renewed) {
+	if till, status, err := reader.lookup(t.Context(), hash, testPanelIPs); err != nil || status != "active" || !till.Equal(renewed) {
 		t.Fatalf("reader did not see renewal: %v, %s, %v", till, status, err)
 	}
 
@@ -107,10 +116,18 @@ func TestMySQLAndRedisLicenseCache(t *testing.T) {
 	if err := badWriter.update(t.Context(), id, time.Time{}, true); !errors.Is(err, errCacheInvalidation) {
 		t.Fatalf("write during failed invalidation: %v", err)
 	}
-	if till, status, err := uncached.lookup(t.Context(), hash); err != nil || status != "active" || !till.Equal(renewed) {
+	if till, status, err := uncached.lookup(t.Context(), hash, testPanelIPs); err != nil || status != "active" || !till.Equal(renewed) {
 		t.Fatalf("failed invalidation did not roll back: %v, %s, %v", till, status, err)
 	}
 
+	if err := writer.bind(t.Context(), id, testPanelIPs[1:]); err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.cache.redis.Get(t.Context(), key).Err(); !errors.Is(err, redis.Nil) {
+		t.Fatal("changing panel IPs did not invalidate the shared cache:", err)
+	}
+	checkGrant(t, handler, public, code, nonce, "panel_ip_mismatch", testPanelIPs[0])
+	checkGrant(t, handler, public, code, nonce, "active", testPanelIPs[1])
 	const reservation = loadingPrefix + "before-revoke"
 	if err := reader.cache.redis.Set(t.Context(), key, reservation, loadingTimeout).Err(); err != nil {
 		t.Fatal(err)

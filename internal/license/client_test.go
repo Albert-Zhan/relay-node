@@ -11,6 +11,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,6 +20,8 @@ import (
 )
 
 const testCode = "rn_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+var testPanelIPs = []netip.Addr{netip.MustParseAddr("192.0.2.20"), netip.MustParseAddr("2001:db8::20")}
 
 func testAuthority(t *testing.T, respond func(grant) grant) *Client {
 	t.Helper()
@@ -27,13 +31,13 @@ func testAuthority(t *testing.T, respond func(grant) grant) *Client {
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var ch challenge
-		if err := json.UnmarshalRead(r.Body, &ch); err != nil || r.URL.Path != leasePath || r.Header.Get("Authorization") != "Bearer "+testCode {
+		if err := json.UnmarshalRead(r.Body, &ch); err != nil || r.URL.Path != leasePath || r.Header.Get("Authorization") != "Bearer "+testCode || !slices.Equal(ch.PanelIPs, testPanelIPs) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		now := time.Now().UTC()
 		hash := sha256.Sum256([]byte(testCode))
-		g := respond(grant{Nonce: ch.Nonce, CodeHash: hex.EncodeToString(hash[:]), Status: "active", IssuedAt: now, ValidUntil: now.Add(2 * time.Second)})
+		g := respond(grant{Nonce: ch.Nonce, CodeHash: hex.EncodeToString(hash[:]), Status: "active", PanelIPs: ch.PanelIPs, IssuedAt: now, ValidUntil: now.Add(2 * time.Second)})
 		if g.Status == "unavailable" {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -56,11 +60,13 @@ func TestRejectsSignedProofForDifferentRequest(t *testing.T) {
 	}{
 		{"replay", func(g grant) grant { g.Nonce = "previous-request"; return g }},
 		{"different code", func(g grant) grant { g.CodeHash = strings.Repeat("0", 64); return g }},
+		{"unsigned address set", func(g grant) grant { g.PanelIPs = nil; return g }},
+		{"different panel addresses", func(g grant) grant { g.PanelIPs = g.PanelIPs[:1]; return g }},
 		{"excessive lease", func(g grant) grant { g.ValidUntil = g.IssuedAt.Add(time.Hour); return g }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := testAuthority(t, tc.alter)
-			if _, _, err := client.Start(t.Context(), testCode); !errors.Is(err, errProof) {
+			if _, _, err := client.Start(t.Context(), testCode, testPanelIPs); !errors.Is(err, errProof) {
 				t.Fatalf("Start returned %v", err)
 			}
 		})
@@ -76,7 +82,7 @@ func TestSessionExpiresWhenAuthorityIsUnavailable(t *testing.T) {
 		return g
 	})
 	started := time.Now()
-	ctx, stop, err := client.Start(t.Context(), testCode)
+	ctx, stop, err := client.Start(t.Context(), testCode, testPanelIPs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,25 +97,35 @@ func TestSessionExpiresWhenAuthorityIsUnavailable(t *testing.T) {
 	}
 }
 
-func TestSessionHonorsRevocationBeforeExpiry(t *testing.T) {
-	var requests atomic.Int32
-	client := testAuthority(t, func(g grant) grant {
-		if requests.Add(1) > 1 {
-			g.Status = "revoked"
-		}
-		return g
-	})
-	ctx, stop, err := client.Start(t.Context(), testCode)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stop()
-	select {
-	case <-ctx.Done():
-		if !errors.Is(context.Cause(ctx), errRevoked) {
-			t.Fatal(context.Cause(ctx))
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("session remained active after revocation")
+func TestSessionStopsOnSignedDenial(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		cause  error
+	}{
+		{"revoked", errRevoked},
+		{"panel_ip_mismatch", errPanelIP},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			var requests atomic.Int32
+			client := testAuthority(t, func(g grant) grant {
+				if requests.Add(1) > 1 {
+					g.Status = tc.status
+				}
+				return g
+			})
+			ctx, stop, err := client.Start(t.Context(), testCode, testPanelIPs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stop()
+			select {
+			case <-ctx.Done():
+				if !errors.Is(context.Cause(ctx), tc.cause) {
+					t.Fatal(context.Cause(ctx))
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("session remained active after a signed denial")
+			}
+		})
 	}
 }

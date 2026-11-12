@@ -29,7 +29,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: relay-license-server <keygen|migrate|serve|issue|renew|revoke> [options]")
+		return errors.New("usage: relay-license-server <keygen|migrate|serve|issue|renew|revoke|bind> [options]")
 	}
 	if args[0] == "keygen" {
 		flags := flag.NewFlagSet("keygen", flag.ContinueOnError)
@@ -55,16 +55,27 @@ func run(args []string) error {
 	if args[0] == "serve" {
 		return serve(args[1:])
 	}
-	if args[0] != "issue" && args[0] != "renew" && args[0] != "revoke" {
-		return errors.New("expected keygen, migrate, serve, issue, renew or revoke")
+	if args[0] != "issue" && args[0] != "renew" && args[0] != "revoke" && args[0] != "bind" {
+		return errors.New("expected keygen, migrate, serve, issue, renew, revoke or bind")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	var id, expires string
 	if args[0] != "issue" {
 		flags.StringVar(&id, "id", "", "License ID printed by issue")
 	}
-	if args[0] != "revoke" {
+	if args[0] == "issue" || args[0] == "renew" {
 		flags.StringVar(&expires, "expires", "", "Expiration date and time in RFC3339")
+	}
+	var panelIPs []netip.Addr
+	if args[0] == "issue" || args[0] == "bind" {
+		flags.Func("panel-ip", "Direct IPv4 or IPv6 address of the panel (repeatable)", func(value string) error {
+			ip, err := netip.ParseAddr(value)
+			if err != nil {
+				return errors.New("panel-ip must be an IPv4 or IPv6 address")
+			}
+			panelIPs = append(panelIPs, ip)
+			return nil
+		})
 	}
 	if err := parse(flags, args[1:]); err != nil {
 		return err
@@ -72,8 +83,15 @@ func run(args []string) error {
 	if args[0] != "issue" && !validNonce(id) {
 		return errors.New("provide the license ID printed by issue")
 	}
+	if args[0] == "issue" || args[0] == "bind" {
+		var err error
+		panelIPs, err = normalizePanelIPs(panelIPs)
+		if err != nil {
+			return err
+		}
+	}
 	var expiry time.Time
-	if args[0] != "revoke" {
+	if args[0] == "issue" || args[0] == "renew" {
 		var err error
 		expiry, err = time.Parse(time.RFC3339, expires)
 		if err != nil || expiry.Unix() <= time.Now().Unix() {
@@ -88,14 +106,19 @@ func run(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if args[0] == "issue" {
-		id, code, err := store.issue(ctx, expiry)
+		id, code, err := store.issue(ctx, expiry, panelIPs)
 		if err != nil {
 			return err
 		}
 		fmt.Printf("ID=%s\nLicenseCode=%s\n", id, code)
 		return nil
 	}
-	if err := store.update(ctx, id, expiry, args[0] == "revoke"); err != nil {
+	if args[0] == "bind" {
+		err = store.bind(ctx, id, panelIPs)
+	} else {
+		err = store.update(ctx, id, expiry, args[0] == "revoke")
+	}
+	if err != nil {
 		return err
 	}
 	fmt.Printf("Updated license %s\n", id)

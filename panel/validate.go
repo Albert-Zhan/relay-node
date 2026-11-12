@@ -2,9 +2,13 @@ package panel
 
 import (
 	"fmt"
+	"net"
 	"net/url"
+	"strings"
+	"unicode"
 
 	"github.com/xtls/xray-core/infra/conf"
+	"golang.org/x/net/idna"
 )
 
 // Validate supplies defaults and rejects missing required fields before startup.
@@ -42,6 +46,18 @@ func (c *Config) Validate() error {
 		u, err := url.Parse(cfg.APIHost)
 		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 			return fmt.Errorf("node %d: ApiHost must be an HTTP(S) URL", i)
+		}
+		host := u.Hostname()
+		if strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) {
+			asciiHost, err := idna.Lookup.ToASCII(host)
+			if err != nil {
+				return fmt.Errorf("node %d: invalid ApiHost domain", i)
+			}
+			if port := u.Port(); port != "" {
+				u.Host = net.JoinHostPort(asciiHost, port)
+			} else {
+				u.Host = asciiHost
+			}
 		}
 		cfg.APIHost = u.Scheme + "://" + u.Host
 		if cfg.NodeID <= 0 || cfg.Key == "" {

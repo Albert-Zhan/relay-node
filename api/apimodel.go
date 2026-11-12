@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json/jsontext"
+	"net/netip"
 	"regexp"
 
 	"github.com/Albert-Zhan/relay-node/common/audit"
@@ -16,6 +17,7 @@ const (
 // Config API config
 type Config struct {
 	APIHost      string
+	PanelIPs     []netip.Addr // Resolved addresses verified by the process license.
 	NodeID       int
 	Key          string
 	Timeout      int

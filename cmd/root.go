@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -138,7 +141,11 @@ func run() (err error) {
 	if err != nil {
 		return err
 	}
-	active, stopLicense, err := client.Start(ctx, cfg.LicenseCode)
+	panelIPs, err := resolvePanelIPs(ctx, cfg.Config, net.DefaultResolver.LookupNetIP)
+	if err != nil {
+		return err
+	}
+	active, stopLicense, err := client.Start(ctx, cfg.LicenseCode, panelIPs)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil
@@ -182,6 +189,13 @@ func run() (err error) {
 			next, err := readConfig(filename)
 			if err == nil && next.LicenseCode != cfg.LicenseCode {
 				err = errors.New("changing LicenseCode requires restarting RelayNode")
+			}
+			if err == nil {
+				nextIPs, resolveErr := resolvePanelIPs(active, next.Config, net.DefaultResolver.LookupNetIP)
+				err = resolveErr
+				if err == nil && slices.ContainsFunc(nextIPs, func(ip netip.Addr) bool { return !slices.Contains(panelIPs, ip) }) {
+					err = errors.New("a new panel IP requires restarting RelayNode for authorization")
+				}
 			}
 			if err == nil {
 				err = p.Reload(next.Config)

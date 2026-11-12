@@ -43,7 +43,7 @@ func newLicenseCache(address, prefix string) (*licenseCache, error) {
 	return &licenseCache{redis: redis.NewClient(options), prefix: prefix}, nil
 }
 
-func (c *licenseCache) key(hash string) string { return c.prefix + ":record:" + hash }
+func (c *licenseCache) key(hash string) string { return c.prefix + ":record:v2:" + hash }
 
 func (c *licenseCache) get(ctx context.Context, hash string) (licenseState, error) {
 	ctx, cancel := context.WithTimeout(ctx, cacheTimeout)
