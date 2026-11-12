@@ -19,7 +19,7 @@ REALITY 支持 TCP/RAW、gRPC 和 XHTTP。传统 SS 多端口、TUIC、`h2/http`
 
 ## 快速开始
 
-构建需要 Go 1.27，工具链版本以 [go.mod](go.mod) 为准。运行节点无需安装 Go。先按[授权服务说明](license-server/README.md)启动授权服务并获取 `$PUBLIC_KEY`。
+构建需要 Go 1.27，工具链版本以 [go.mod](go.mod) 为准。运行节点无需安装 Go。先按[授权服务说明](https://github.com/Albert-Zhan/license-server)启动授权服务并获取 `$PUBLIC_KEY`。
 
 ```bash
 git clone https://github.com/Albert-Zhan/relay-node.git

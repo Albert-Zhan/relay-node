@@ -18,6 +18,7 @@
 | `common/mylego/` | ACME 与 DNS 服务商 |
 | `release/` | 配置模板、服务文件和发行资源 |
 | `tools/mockpanel/` | 本地模拟面板 |
+| `tools/mocklicense/` | 仅供测试的回环授权端点 |
 
 ## 验证
 
@@ -31,11 +32,21 @@ bash scripts/security.sh
 
 默认测试使用本地 HTTP/TCP、内存 Redis 和临时证书。`integration` 标签中的证书演示可能访问真实 CA，只在专用测试环境运行。交互调试见[模拟面板](dev/README.md)；与实际节点、客户端的联调由 [RelayPanel 贡献指南](https://github.com/Albert-Zhan/relay-panel/blob/main/CONTRIBUTING.md)说明。
 
-在 Linux Docker 主机验证容器：
+在 Linux Docker 主机使用本地测试授权端点验证容器：
 
 ```bash
-docker build -t relay-node:ci .
-bash scripts/test-docker.sh relay-node:ci
+fixture_dir=$(mktemp -d)
+(
+  set -a
+  RUNNER_TEMP="$fixture_dir" GITHUB_ENV="$fixture_dir/env" bash scripts/ci-license.sh
+  source "$fixture_dir/env"
+  set +a
+  docker build -t relay-node:ci \
+    --build-arg LICENSE_URL="$RELAY_NODE_LICENSE_URL" \
+    --build-arg LICENSE_PUBLIC_KEY="$RELAY_NODE_LICENSE_PUBLIC_KEY" .
+  bash scripts/test-docker.sh relay-node:ci
+)
+rm -rf "$fixture_dir"
 ```
 
 按需比较性能：

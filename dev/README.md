@@ -12,7 +12,7 @@
 go run ./tools/mockpanel
 ```
 
-按[授权服务说明](../license-server/README.md)在 `127.0.0.1:8090` 启动服务，签发一个测试授权码，并填入 `dev/config.yml`。使用服务生成的公钥构建并运行节点：
+按[授权服务说明](https://github.com/Albert-Zhan/license-server)在 `127.0.0.1:8090` 启动服务，为面板 IP `127.0.0.1` 签发一个测试授权码，并填入 `dev/config.yml`。使用服务生成的公钥构建并运行节点：
 
 ```bash
 RELAY_NODE_LICENSE_URL=http://127.0.0.1:8090 \

@@ -2,7 +2,6 @@
 .github
 .idea
 /dist
-/license-server
 /dev
 /node
 /docs

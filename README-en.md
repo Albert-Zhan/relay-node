@@ -19,7 +19,7 @@ REALITY supports TCP/RAW, gRPC and XHTTP. Traditional multi-port Shadowsocks, TU
 
 ## Quick start
 
-Build with Go 1.27 and the toolchain declared in [go.mod](go.mod). The node runtime does not require Go. Set up the [license server](license-server/README.md) and obtain its `$PUBLIC_KEY` first.
+Build with Go 1.27 and the toolchain declared in [go.mod](go.mod). The node runtime does not require Go. Set up the [license server](https://github.com/Albert-Zhan/license-server) and obtain its `$PUBLIC_KEY` first.
 
 ```bash
 git clone https://github.com/Albert-Zhan/relay-node.git

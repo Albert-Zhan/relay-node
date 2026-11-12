@@ -9,13 +9,8 @@ export RELAY_NODE_UID=0 RELAY_NODE_GID=0
 project="relay-node-test-$$"
 mock_pid=''
 license_pid=''
-: "${RELAY_NODE_TEST_LICENSE_SERVER:?set up the dedicated test license server before building the image}"
-: "${RELAY_NODE_TEST_LICENSE_KEY:?set the signing key used for the dedicated test image}"
-: "${RELAY_LICENSE_TEST_MYSQL_DSN:?set a disposable MySQL database for the license service}"
-: "${RELAY_LICENSE_TEST_REDIS_URL:?set a test Redis endpoint for the license service}"
-export RELAY_LICENSE_MYSQL_DSN="$RELAY_LICENSE_TEST_MYSQL_DSN"
-export RELAY_LICENSE_REDIS_URL="$RELAY_LICENSE_TEST_REDIS_URL"
-export RELAY_LICENSE_REDIS_PREFIX="relay-license:$project"
+: "${RELAY_NODE_TEST_LICENSE_SERVER:?run scripts/ci-license.sh before building the test image}"
+: "${RELAY_NODE_TEST_LICENSE_KEY:?run scripts/ci-license.sh before building the test image}"
 compose=(docker compose -f docker-compose.yml -p "$project")
 cleanup() {
   status=$?
@@ -43,10 +38,8 @@ if "${compose[@]}" run --rm --no-deps relay-node init; then
   echo 'init overwrote an existing configuration' >&2
   exit 1
 fi
-"$RELAY_NODE_TEST_LICENSE_SERVER" migrate
-license_line="$("$RELAY_NODE_TEST_LICENSE_SERVER" issue -panel-ip 127.0.0.1 -expires "$(date -u -d '+30 minutes' +%Y-%m-%dT%H:%M:%SZ)" | sed -n 's/^LicenseCode=/LicenseCode: /p')"
-[[ -n "$license_line" ]]
-"$RELAY_NODE_TEST_LICENSE_SERVER" serve -listen 127.0.0.1:19896 -key-file "$RELAY_NODE_TEST_LICENSE_KEY" >"$work/license.log" 2>&1 &
+license_line='LicenseCode: rn_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+"$RELAY_NODE_TEST_LICENSE_SERVER" -listen 127.0.0.1:19896 -key-file "$RELAY_NODE_TEST_LICENSE_KEY" >"$work/license.log" 2>&1 &
 license_pid=$!
 for attempt in $(seq 1 20); do
   if curl --fail --silent http://127.0.0.1:19896/healthz >/dev/null; then break; fi

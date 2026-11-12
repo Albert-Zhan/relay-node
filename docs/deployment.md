@@ -2,7 +2,7 @@
 
 [文档目录](README.md) · [配置参考](configuration.md) · [使用说明](usage.md)
 
-Linux amd64、arm64 是持续构建目标。节点需要访问[授权服务](../license-server/README.md)和面板，客户端需要访问面板指定的代理端口。面板与节点分别部署；[RelayPanel 部署文档](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/deployment.md)说明面板及其数据服务。
+Linux amd64、arm64 是持续构建目标。节点需要访问[授权服务](https://github.com/Albert-Zhan/license-server)和面板，客户端需要访问面板指定的代理端口。面板与节点分别部署；[RelayPanel 部署文档](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/deployment.md)说明面板及其数据服务。
 
 ## 源码构建
 

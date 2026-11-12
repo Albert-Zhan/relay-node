@@ -15,7 +15,7 @@ NodeID: 1
 
 | 字段      | 要求                                                                                     |
 | --------- | ---------------------------------------------------------------------------------------- |
-| `LicenseCode` | 必填，由[授权服务](../license-server/README.md)签发，应用于当前进程的所有节点 |
+| `LicenseCode` | 必填，由[授权服务](https://github.com/Albert-Zhan/license-server)签发，应用于当前进程的所有节点 |
 | `ApiHost` | 必填 HTTP(S) 根地址；允许端口和尾部 `/`，不接受路径、查询参数、URL 用户名密码或 fragment |
 | `ApiKey`  | 必填，RelayPanel 节点独立接入密钥或 SSPanel WebAPI 的 `muKey`                           |
 | `NodeID`  | 必填正整数，面板后台节点 ID                                                              |
