@@ -1,6 +1,6 @@
 # RelayNode 授权服务
 
-独立 Go 模块，使用 Go 1.27 和单个 SQLite 数据库。管理命令与 HTTP 服务使用同一个程序和数据库。节点端只需访问授权接口，签发、续期和撤销通过服务器本机的命令行完成。
+独立 Go 模块，使用 Go 1.27.4 或同系列更新版本、Gin、MySQL（GORM）和 Redis。节点端访问授权接口，签发、续期和撤销通过服务端命令行完成。
 
 ## 构建和运行
 
@@ -9,10 +9,16 @@ cd license-server
 go build -o relay-license-server .
 mkdir -m 700 -p data
 PUBLIC_KEY=$(./relay-license-server keygen -key-file data/signing.key)
-./relay-license-server serve -db data/licenses.db -key-file data/signing.key
+
+export RELAY_LICENSE_MYSQL_DSN='relay_license:CHANGE_ME@tcp(127.0.0.1:3306)/relay_license?charset=utf8mb4'
+export RELAY_LICENSE_REDIS_URL='redis://127.0.0.1:6379/0'
+./relay-license-server migrate
+./relay-license-server serve -key-file data/signing.key
 ```
 
-`keygen` 仅在首次部署时运行。它生成签名私钥并输出构建节点所需的公钥。备份私钥和数据库，私钥随授权服务保存。更换签名密钥需要用新公钥重新构建和分发节点二进制文件。
+先在 MySQL 8.0.22 或更高版本创建 `relay_license` 数据库，再用有建表权限的账号执行 `migrate`。运行服务的账号需要读取 `licenses`，管理命令还需要插入和更新权限。服务和管理命令使用同一个 MySQL 数据库和 Redis 缓存。不同部署共用 Redis 时，可通过 `RELAY_LICENSE_REDIS_PREFIX` 分开命名空间，默认值为 `relay-license:v1`。
+
+`keygen` 仅在首次部署时运行。它生成签名私钥并输出构建节点所需的公钥。备份私钥和 MySQL 数据，私钥随授权服务保存。更换签名密钥需要用新公钥重新构建和分发节点二进制文件。已有 SQLite 数据时，先迁入 `licenses` 表的 `id`、`code_hash`、`expires_at` 和 `revoked` 四列，再开始提供授权校验，即可沿用原授权码。
 
 服务默认监听 `127.0.0.1:8090`。生产环境用 HTTPS 反向代理转发至该端口，或为 `serve` 提供 `-listen`、`-tls-cert` 和 `-tls-key`。代理只需转发 `POST /v1/authorize` 和可选的 `GET /healthz`，保留 `Authorization` 请求头。访问日志应省略授权头。
 
@@ -21,12 +27,18 @@ PUBLIC_KEY=$(./relay-license-server keygen -key-file data/signing.key)
 `-expires` 使用带时区的 RFC 3339 时间，例如 `2027-12-31T23:59:59+08:00`。
 
 ```bash
-./relay-license-server issue -db data/licenses.db -expires 2027-12-31T23:59:59+08:00
-./relay-license-server renew -db data/licenses.db -id "$ID" -expires 2028-01-31T23:59:59+08:00
-./relay-license-server revoke -db data/licenses.db -id "$ID"
+./relay-license-server issue -expires 2027-12-31T23:59:59+08:00
+./relay-license-server renew -id "$ID" -expires 2028-01-31T23:59:59+08:00
+./relay-license-server revoke -id "$ID"
 ```
 
 `issue` 输出用于续期或撤销的 `ID`，以及交给节点用户的 `LicenseCode`。授权码只在签发时显示，库中保存其 SHA-256 摘要。续期保留原授权码。撤销后需要签发新码。当前按进程授权，一个进程内的多个面板节点共用同一个码。
+
+## 缓存与失效
+
+Redis 按授权码摘要缓存 MySQL 里的到期时间和撤销状态，默认保留 5 分钟。同一码的并发冷查询在一个服务进程内合并。缓存命中时，每次请求仍按当前时间判断是否到期，并为当前 `nonce` 签发新许可。未知授权码不会写入 Redis。
+
+续期、撤销时清除对应缓存。缓存删除失败时，MySQL 回滚该次变更，命令返回错误，可在 Redis 恢复后重试。校验读取 Redis 失败时回源 MySQL。所有服务实例及管理命令应指向同一 Redis 主端点和前缀。专用缓存实例可以关闭持久化，从 MySQL 重建缓存。从旧 Redis 快照恢复时，先清空本服务前缀下的缓存，再开放校验。
 
 ## 构建授权版节点
 
@@ -51,4 +63,4 @@ bash scripts/build.sh
 
 `POST /v1/authorize` 使用 `Authorization: Bearer <LicenseCode>`，请求体为 `{"nonce":"..."}`，其中 `nonce` 是 16 个随机字节的无填充 Base64URL。响应包含 `payload` 和 `signature`，两者使用同一编码。`payload` 解码后的原始 JSON 字节是 Ed25519 验签输入，字段为 `nonce`、`code_hash`、`status`、`issued_at` 和 `valid_until`。状态为 `active`、`invalid`、`expired` 或 `revoked`。仅 `active` 提供有效的截止时间。服务器异常使用 HTTP 503。
 
-在本目录执行 `go test ./...`。此服务不依赖 RelayNode 模块，可单独构建。
+在本目录执行 `go test ./...`。要运行 MySQL 和 Redis 集成测试，设置 `RELAY_LICENSE_TEST_MYSQL_DSN` 和 `RELAY_LICENSE_TEST_REDIS_URL` 指向测试实例。此服务不依赖 RelayNode 模块，可单独构建。

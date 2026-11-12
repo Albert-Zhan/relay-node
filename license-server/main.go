@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/gin-gonic/gin"
 )
 
 func main() {
@@ -27,7 +29,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: relay-license-server <keygen|serve|issue|renew|revoke> [options]")
+		return errors.New("usage: relay-license-server <keygen|migrate|serve|issue|renew|revoke> [options]")
 	}
 	if args[0] == "keygen" {
 		flags := flag.NewFlagSet("keygen", flag.ContinueOnError)
@@ -37,14 +39,26 @@ func run(args []string) error {
 		}
 		return keygen(*keyFile)
 	}
+	if args[0] == "migrate" {
+		if err := parse(flag.NewFlagSet("migrate", flag.ContinueOnError), args[1:]); err != nil {
+			return err
+		}
+		store, err := configuredLicenses(false)
+		if err != nil {
+			return err
+		}
+		defer store.close()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		return store.migrate(ctx)
+	}
 	if args[0] == "serve" {
 		return serve(args[1:])
 	}
 	if args[0] != "issue" && args[0] != "renew" && args[0] != "revoke" {
-		return errors.New("expected keygen, serve, issue, renew or revoke")
+		return errors.New("expected keygen, migrate, serve, issue, renew or revoke")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	path := flags.String("db", "licenses.db", "License database")
 	var id, expires string
 	if args[0] != "issue" {
 		flags.StringVar(&id, "id", "", "License ID printed by issue")
@@ -66,11 +80,11 @@ func run(args []string) error {
 			return errors.New("provide a future expiration as RFC3339, including the time zone")
 		}
 	}
-	store, err := openLicenses(*path)
+	store, err := configuredLicenses(args[0] != "issue")
 	if err != nil {
 		return err
 	}
-	defer store.db.Close()
+	defer store.close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if args[0] == "issue" {
@@ -86,6 +100,17 @@ func run(args []string) error {
 	}
 	fmt.Printf("Updated license %s\n", id)
 	return nil
+}
+
+func configuredLicenses(requireCache bool) (*licenses, error) {
+	var redisURL string
+	if requireCache {
+		redisURL = os.Getenv("RELAY_LICENSE_REDIS_URL")
+		if redisURL == "" {
+			return nil, errors.New("set RELAY_LICENSE_REDIS_URL to the shared Redis cache")
+		}
+	}
+	return openLicenses(os.Getenv("RELAY_LICENSE_MYSQL_DSN"), redisURL, os.Getenv("RELAY_LICENSE_REDIS_PREFIX"))
 }
 
 func parse(flags *flag.FlagSet, args []string) error {
@@ -118,7 +143,6 @@ func keygen(path string) error {
 
 func serve(args []string) error {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
-	path := flags.String("db", "licenses.db", "License database")
 	keyFile := flags.String("key-file", "license-signing.key", "Private signing key")
 	listen := flags.String("listen", "127.0.0.1:8090", "HTTP listen address")
 	cert := flags.String("tls-cert", "", "TLS certificate file")
@@ -145,13 +169,14 @@ func serve(args []string) error {
 	if err != nil || len(seed) != ed25519.SeedSize {
 		return errors.New("invalid private signing key")
 	}
-	store, err := openLicenses(*path)
+	store, err := configuredLicenses(true)
 	if err != nil {
 		return err
 	}
-	defer store.db.Close()
+	defer store.close()
+	gin.SetMode(gin.ReleaseMode)
 	server := &http.Server{
-		Addr: *listen, Handler: newHandler(store, ed25519.NewKeyFromSeed(seed)),
+		Addr: *listen, Handler: newHandler(store.lookup, ed25519.NewKeyFromSeed(seed)),
 		ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second,
 		WriteTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10,
 	}

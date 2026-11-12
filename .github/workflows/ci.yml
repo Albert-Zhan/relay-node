@@ -10,9 +10,29 @@ permissions:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+env:
+  RELAY_LICENSE_TEST_MYSQL_DSN: root:relay-license-ci@tcp(127.0.0.1:13389)/relay_license_ci
+  RELAY_LICENSE_TEST_REDIS_URL: redis://127.0.0.1:16389/15
 jobs:
   verify:
     runs-on: ubuntu-24.04
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: relay-license-ci
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: relay_license_ci
+        ports: ['13389:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+      redis:
+        image: redis:8-alpine
+        ports: ['16389:6379']
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s --health-timeout=5s --health-retries=10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -58,6 +78,23 @@ jobs:
   docker:
     name: Docker (${{ matrix.arch }})
     runs-on: ubuntu-24.04
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: relay-license-ci
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: relay_license_ci
+        ports: ['13389:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+      redis:
+        image: redis:8-alpine
+        ports: ['16389:6379']
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s --health-timeout=5s --health-retries=10
     strategy:
       fail-fast: false
       matrix:

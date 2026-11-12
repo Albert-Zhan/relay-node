@@ -4,60 +4,82 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"net/url"
-	"os"
-	"path/filepath"
+	"fmt"
 	"time"
 
-	_ "modernc.org/sqlite"
+	mysqldriver "github.com/go-sql-driver/mysql"
+	"golang.org/x/sync/singleflight"
+	"gorm.io/driver/mysql"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
 )
 
 const codePrefix = "rn_"
 
-type licenses struct{ db *sql.DB }
+var errCacheInvalidation = errors.New("could not invalidate the Redis license cache; the change was rolled back")
 
-func openLicenses(path string) (*licenses, error) {
-	if path == "" {
-		return nil, errors.New("database path is required")
+type licenseRecord struct {
+	ID        string `gorm:"type:varchar(22) CHARACTER SET ascii COLLATE ascii_bin;primaryKey"`
+	CodeHash  string `gorm:"type:char(64) CHARACTER SET ascii COLLATE ascii_bin;not null;uniqueIndex"`
+	ExpiresAt int64  `gorm:"not null"`
+	Revoked   bool   `gorm:"not null;default:false"`
+}
+
+func (licenseRecord) TableName() string { return "licenses" }
+
+type licenseState struct {
+	ExpiresAt int64 `json:"expires_at"`
+	Revoked   bool  `json:"revoked"`
+}
+
+type licenses struct {
+	db    *gorm.DB
+	cache *licenseCache
+	loads singleflight.Group
+}
+
+func openLicenses(dsn, redisURL, prefix string) (*licenses, error) {
+	cfg, err := mysqldriver.ParseDSN(dsn)
+	if err != nil || dsn == "" || cfg.DBName == "" {
+		return nil, errors.New("set RELAY_LICENSE_MYSQL_DSN to a MySQL DSN with a database name")
 	}
-	path, err := filepath.Abs(path)
+	cfg.Timeout = 3 * time.Second
+	cfg.ReadTimeout = 3 * time.Second
+	cfg.WriteTimeout = 3 * time.Second
+	db, err := gorm.Open(mysql.Open(cfg.FormatDSN()), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		return nil, fmt.Errorf("connect to license MySQL database: %w", err)
+	}
+	sqlDB, err := db.DB()
 	if err != nil {
 		return nil, err
 	}
-	// The file is created privately before SQLite opens it. Existing files
-	// retain their permissions and must be in an operator-controlled directory.
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	sqlDB.SetMaxOpenConns(20)
+	sqlDB.SetMaxIdleConns(5)
+	sqlDB.SetConnMaxLifetime(3 * time.Minute)
+	cache, err := newLicenseCache(redisURL, prefix)
 	if err != nil {
+		sqlDB.Close()
 		return nil, err
 	}
-	if err := file.Close(); err != nil {
-		return nil, err
+	return &licenses{db: db, cache: cache}, nil
+}
+
+func (s *licenses) close() {
+	if s.cache != nil {
+		s.cache.redis.Close()
 	}
-	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "_pragma=busy_timeout%3D5000"}
-	db, err := sql.Open("sqlite", uri.String())
-	if err != nil {
-		return nil, err
+	if db, err := s.db.DB(); err == nil {
+		db.Close()
 	}
-	db.SetMaxOpenConns(1)
-	for _, statement := range []string{
-		"PRAGMA journal_mode = WAL",
-		`CREATE TABLE IF NOT EXISTS licenses (
-		  id TEXT PRIMARY KEY,
-		  code_hash TEXT NOT NULL UNIQUE,
-		  expires_at INTEGER NOT NULL,
-		  revoked INTEGER NOT NULL DEFAULT 0
-		) STRICT`,
-	} {
-		if _, err := db.Exec(statement); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
-	return &licenses{db: db}, nil
+}
+
+func (s *licenses) migrate(ctx context.Context) error {
+	return s.db.WithContext(ctx).Set("gorm:table_options", "ENGINE=InnoDB").AutoMigrate(&licenseRecord{})
 }
 
 func codeHash(code string) string {
@@ -72,43 +94,111 @@ func (s *licenses) issue(ctx context.Context, expiry time.Time) (id, code string
 	var publicID [16]byte
 	rand.Read(publicID[:])
 	id = base64.RawURLEncoding.EncodeToString(publicID[:])
-	_, err = s.db.ExecContext(ctx, "INSERT INTO licenses (id, code_hash, expires_at) VALUES (?, ?, ?)", id, codeHash(code), expiry.Unix())
-	return id, code, err
+	row := licenseRecord{ID: id, CodeHash: codeHash(code), ExpiresAt: expiry.Unix()}
+	return id, code, s.db.WithContext(ctx).Create(&row).Error
 }
 
 func (s *licenses) update(ctx context.Context, id string, expiry time.Time, revoke bool) error {
-	var result sql.Result
-	var err error
-	if revoke {
-		result, err = s.db.ExecContext(ctx, "UPDATE licenses SET revoked = 1 WHERE id = ?", id)
-	} else {
-		result, err = s.db.ExecContext(ctx, "UPDATE licenses SET expires_at = ? WHERE id = ? AND revoked = 0", expiry.Unix(), id)
+	if s.cache == nil {
+		return errors.New("set RELAY_LICENSE_REDIS_URL before changing a license")
 	}
-	if err != nil {
-		return err
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if count == 0 {
-		return errors.New("license ID is unknown or already revoked")
-	}
-	return nil
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var row licenseRecord
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Take(&row).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && row.Revoked && !revoke) {
+			return errors.New("license ID is unknown or already revoked")
+		}
+		if err != nil {
+			return err
+		}
+		update := map[string]any{"expires_at": expiry.Unix()}
+		if revoke {
+			update = map[string]any{"revoked": true}
+		}
+		if err := tx.Model(&row).Updates(update).Error; err != nil {
+			return err
+		}
+		// A successful write always clears the shared cache. Cache misses that
+		// could refill it take a shared lock and see the committed state.
+		return s.cache.invalidate(ctx, row.CodeHash)
+	})
 }
 
-func (s *licenses) lookup(ctx context.Context, hash string) (expiry time.Time, status string, err error) {
-	var unix int64
-	var revoked bool
-	err = s.db.QueryRowContext(ctx, "SELECT expires_at, revoked FROM licenses WHERE code_hash = ?", hash).Scan(&unix, &revoked)
-	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, "invalid", nil
+func readLicenseState(db *gorm.DB, hash string) (licenseState, error) {
+	var state licenseState
+	err := db.Model(&licenseRecord{}).Select("expires_at", "revoked").Where("code_hash = ?", hash).Take(&state).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return licenseState{}, nil
 	}
+	return state, err
+}
+
+func (s *licenses) lookup(ctx context.Context, hash string) (time.Time, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	state, err := s.loadState(ctx, hash)
 	if err != nil {
 		return time.Time{}, "", err
 	}
-	if revoked {
+	if state.Revoked {
 		return time.Time{}, "revoked", nil
 	}
-	return time.Unix(unix, 0).UTC(), "active", nil
+	if state.ExpiresAt == 0 {
+		return time.Time{}, "invalid", nil
+	}
+	return time.Unix(state.ExpiresAt, 0).UTC(), "active", nil
+}
+
+func (s *licenses) loadState(ctx context.Context, hash string) (licenseState, error) {
+	if s.cache == nil {
+		return readLicenseState(s.db.WithContext(ctx), hash)
+	}
+	state, err := s.cache.get(ctx, hash)
+	if err != nil {
+		return readLicenseState(s.db.WithContext(ctx), hash)
+	}
+	if state.ExpiresAt != 0 {
+		return state, nil
+	}
+	// Group simultaneous cache misses for the same license. The query has
+	// its own timeout so cancelling one HTTP request doesn't fail the others.
+	result := s.loads.DoChan(hash, func() (any, error) {
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		db := s.db.WithContext(loadCtx)
+		state, err := s.cache.get(loadCtx, hash)
+		if err != nil {
+			return readLicenseState(db, hash)
+		}
+		if state.ExpiresAt != 0 {
+			return state, nil
+		}
+		err = db.Transaction(func(tx *gorm.DB) error {
+			var err error
+			state, err = readLicenseState(tx.Clauses(clause.Locking{Strength: "SHARE"}), hash)
+			if err == nil && state.ExpiresAt != 0 {
+				s.cache.fill(loadCtx, hash, state)
+			}
+			return err
+		})
+		return state, err
+	})
+	select {
+	case <-ctx.Done():
+		return licenseState{}, ctx.Err()
+	case r := <-result:
+		if r.Err != nil {
+			return licenseState{}, r.Err
+		}
+		state := r.Val.(licenseState)
+		if !r.Shared || state.ExpiresAt == 0 {
+			return state, nil
+		}
+		// A caller may join just after a mutation invalidated the state read
+		// by the group. Recheck the shared cache before using that result.
+		if current, _ := s.cache.get(ctx, hash); current.ExpiresAt != 0 {
+			return current, nil
+		}
+		return readLicenseState(s.db.WithContext(ctx), hash)
+	}
 }

@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json/v2"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/gin-gonic/gin"
 )
 
 const leaseMaximum = 5 * time.Minute
@@ -19,11 +22,15 @@ type grant struct {
 	ValidUntil time.Time `json:"valid_until"`
 }
 
-func newHandler(store *licenses, key ed25519.PrivateKey) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	mux.HandleFunc("POST /v1/authorize", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
+func newHandler(lookup func(context.Context, string) (time.Time, string, error), key ed25519.PrivateKey) http.Handler {
+	router := gin.New()
+	router.RedirectTrailingSlash = false
+	router.HandleMethodNotAllowed = true
+	router.GET("/healthz", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	router.HEAD("/healthz", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	router.POST("/v1/authorize", func(c *gin.Context) {
+		w, r := c.Writer, c.Request
+		c.Header("Cache-Control", "no-store")
 		var request struct {
 			Nonce string `json:"nonce"`
 		}
@@ -43,7 +50,7 @@ func newHandler(store *licenses, key ed25519.PrivateKey) http.Handler {
 			return
 		}
 		hash := codeHash(code)
-		expiry, status, err := store.lookup(r.Context(), hash)
+		expiry, status, err := lookup(r.Context(), hash)
 		if err != nil {
 			http.Error(w, "authorization unavailable", http.StatusServiceUnavailable)
 			return
@@ -71,7 +78,7 @@ func newHandler(store *licenses, key ed25519.PrivateKey) http.Handler {
 			"signature": base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, payload)),
 		})
 	})
-	return mux
+	return router
 }
 
 func validNonce(nonce string) bool {
