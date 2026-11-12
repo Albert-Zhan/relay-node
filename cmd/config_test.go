@@ -26,7 +26,7 @@ Backend:
     Timeout: 2
     Expiry: 60
 `
-	if err := os.WriteFile(path, []byte(base), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(testLicenseConfig+base), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := readConfig(path)
@@ -39,7 +39,7 @@ Backend:
 	}
 	// Each reload starts with a fresh config; removed options must disappear.
 	next := strings.Split(base, "  AutoSpeedLimitConfig:")[0]
-	if err := os.WriteFile(path, []byte(next), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(testLicenseConfig+next), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = readConfig(path)
@@ -49,7 +49,7 @@ Backend:
 	if cfg.NodesConfig[0].ControllerConfig.AutoSpeedLimitConfig != nil || cfg.NodesConfig[0].ControllerConfig.GlobalDeviceLimitConfig != nil {
 		t.Fatal("removed options survived reload")
 	}
-	if err := os.WriteFile(path, []byte(next+"  MisspelledOption: true\n"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(testLicenseConfig+next+"  MisspelledOption: true\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := readConfig(path); err == nil {
@@ -70,7 +70,7 @@ func TestReadConfigConnectionDefaultsAndExplicitZeros(t *testing.T) {
 		{"reset_after_zero", "", panel.ConnectionConfig{Handshake: 4, ConnIdle: 30, UplinkOnly: 2, DownlinkOnly: 4, BufferSize: 64}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := os.WriteFile(path, []byte(base+tc.options+"Log:\n  AccessPath: access.log\nBackend:\n  DisableSniffing: false\n"), 0600); err != nil {
+			if err := os.WriteFile(path, []byte(testLicenseConfig+base+tc.options+"Log:\n  AccessPath: access.log\nBackend:\n  DisableSniffing: false\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
 			cfg, err := readConfig(path)
@@ -91,7 +91,7 @@ func TestReadConfigRejectsUnusedIVCheckOption(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yml")
 	for _, value := range []string{"true", "false"} {
 		content := "ApiHost: https://example.invalid\nApiKey: test-key\nNodeID: 7\nBackend:\n  DisableIVCheck: " + value + "\n"
-		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		if err := os.WriteFile(path, []byte(testLicenseConfig+content), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := readConfig(path); err == nil {
@@ -104,7 +104,7 @@ func TestReadConfigRejectsRemovedDNSFlagAndInvalidStrategy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yml")
 	for _, setting := range []string{"EnableDNS: true", "EnableDNS: false", "DNSType: UnknownStrategy"} {
 		content := "ApiHost: https://example.invalid\nApiKey: test-key\nNodeID: 7\nBackend:\n  " + setting + "\n"
-		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		if err := os.WriteFile(path, []byte(testLicenseConfig+content), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := readConfig(path); err == nil {

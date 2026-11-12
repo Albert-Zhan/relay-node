@@ -13,7 +13,7 @@ func TestThreeFieldConfigurationAndMultipleNodes(t *testing.T) {
 		"ApiHost: https://panel.example.com/\nApiKey: secret\nNodeID: 7\n",
 		"Nodes:\n  - ApiHost: https://panel.example.com\n    ApiKey: secret\n    NodeID: 7\n  - ApiHost: https://panel.example.com\n    ApiKey: secret\n    NodeID: 8\n",
 	} {
-		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+		if err := os.WriteFile(file, []byte(testLicenseConfig+data), 0600); err != nil {
 			t.Fatal(err)
 		}
 		cfg, err := readConfig(file)
@@ -49,7 +49,7 @@ func TestConfigurationRejectsConflictsAndObsoleteOverrides(t *testing.T) {
 		"Nodes:\n  - PanelType: SSpanel\n    ApiConfig:\n      ApiHost: https://panel.example.com\n      ApiKey: secret\n      NodeID: 7\n",
 	} {
 		file := filepath.Join(t.TempDir(), "node.yml")
-		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+		if err := os.WriteFile(file, []byte(testLicenseConfig+data), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := readConfig(file); err == nil {
@@ -58,7 +58,7 @@ func TestConfigurationRejectsConflictsAndObsoleteOverrides(t *testing.T) {
 	}
 	for _, host := range []string{"ftp://panel.example.com", "https://panel.example.com/admin", "https://user:secret@panel.example.com", "https://panel.example.com/?key=secret", "https://panel.example.com/#fragment", "://broken"} {
 		file := filepath.Join(t.TempDir(), "node.yml")
-		if err := os.WriteFile(file, []byte("ApiHost: "+host+"\nApiKey: secret\nNodeID: 1\n"), 0600); err != nil {
+		if err := os.WriteFile(file, []byte(testLicenseConfig+"ApiHost: "+host+"\nApiKey: secret\nNodeID: 1\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := readConfig(file); err == nil {
@@ -71,7 +71,7 @@ func TestBackendPathsResolveBesideConfiguration(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "node.yml")
 	data := "ApiHost: https://panel.example.com\nApiKey: secret\nNodeID: 1\nDnsConfigPath: dns.json\nBackend:\n  RuleListPath: rules.txt\n  CertConfig:\n    CertMode: file\n    CertFile: cert.pem\n    KeyFile: key.pem\n"
-	if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+	if err := os.WriteFile(file, []byte(testLicenseConfig+data), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := readConfig(file)

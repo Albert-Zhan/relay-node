@@ -50,3 +50,30 @@ func TestDeniedRedisLeaseStopsRealVLESSConnection(t *testing.T) {
 		t.Fatal("renewal denial did not terminate the real connection")
 	}
 }
+
+func TestProcessLifetimeCancellationStopsActiveProxy(t *testing.T) {
+	echo := echoServer(t)
+	port := availablePort(t)
+	server, _ := panelAPI(t, port)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	p := NewWithContext(ctx, runtimeConfig(server.URL))
+	if err := p.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close() })
+	conn, err := dialVLESS(t, port, echo.Addr().(*net.TCPAddr).Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	cancel()
+	// Observe the stream before closing the panel. A slow shutdown or reload
+	// cannot keep forwarding after its authorization context is cancelled.
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := conn.Read(make([]byte, 1)); err == nil {
+		t.Fatal("expired proxy still returned data")
+	} else if timeout, ok := err.(net.Error); ok && timeout.Timeout() {
+		t.Fatal("expired proxy did not close the active connection")
+	}
+}

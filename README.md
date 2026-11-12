@@ -19,11 +19,14 @@ REALITY 支持 TCP/RAW、gRPC 和 XHTTP。传统 SS 多端口、TUIC、`h2/http`
 
 ## 快速开始
 
-构建需要 Go 1.27，工具链版本以 [go.mod](go.mod) 为准。运行节点无需安装 Go。
+构建需要 Go 1.27，工具链版本以 [go.mod](go.mod) 为准。运行节点无需安装 Go。先按[授权服务说明](license-server/README.md)启动授权服务并获取 `$PUBLIC_KEY`。
 
 ```bash
 git clone https://github.com/Albert-Zhan/relay-node.git
 cd relay-node
+git switch licensed
+RELAY_NODE_LICENSE_URL=https://license.example.com \
+RELAY_NODE_LICENSE_PUBLIC_KEY="$PUBLIC_KEY" \
 bash scripts/build.sh
 ./dist/relay-node init
 ```
@@ -31,19 +34,20 @@ bash scripts/build.sh
 在面板创建节点，编辑生成的 `config.yml`：
 
 ```yaml
+LicenseCode: ""
 ApiHost: https://panel.example.com
 ApiKey: CHANGE_ME
 NodeID: 1
 ```
 
-`ApiKey` 使用 RelayPanel 的节点接入密钥，或 SSPanel WebAPI 的 `muKey`。普通 TLS 节点需要在面板绑定证书，或准备本地证书，见[证书管理](docs/certificates.md)。然后校验并启动：
+`LicenseCode` 填写授权服务签发的授权码。`ApiKey` 使用 RelayPanel 的节点接入密钥，或 SSPanel WebAPI 的 `muKey`。普通 TLS 节点需要在面板绑定证书，或准备本地证书，见[证书管理](docs/certificates.md)。然后校验并启动：
 
 ```bash
 ./dist/relay-node -c config.yml --check
 ./dist/relay-node -c config.yml
 ```
 
-`--check` 仅校验本地配置；正常启动需要面板可访问。多节点与可选后端参数见[配置参考](docs/configuration.md)。
+`--check` 仅校验本地配置；正常启动需要授权服务和面板均可访问。多节点与可选后端参数见[配置参考](docs/configuration.md)。
 
 ## 文档
 

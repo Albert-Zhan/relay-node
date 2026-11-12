@@ -110,16 +110,21 @@ func (c *Controller) bindContext(ctx context.Context) {
 }
 
 // Prepare fetches and validates a complete node without opening its listener.
-func (c *Controller) Prepare() error {
+func (c *Controller) Prepare() error { return c.PrepareContext(context.Background()) }
+
+func (c *Controller) PrepareContext(parent context.Context) error {
 	c.lifecycle.Lock()
 	defer c.lifecycle.Unlock()
+	if err := parent.Err(); err != nil {
+		return err
+	}
 	if c.prepared {
 		return nil
 	}
 	if c.config == nil || c.config.UpdatePeriodic <= 0 {
 		return errors.New("UpdatePeriodic must be positive")
 	}
-	c.ctx, c.cancel = context.WithCancel(context.Background())
+	c.ctx, c.cancel = context.WithCancel(parent)
 	c.bindContext(c.ctx)
 	if client, ok := c.apiClient.(api.CacheInvalidator); ok {
 		client.InvalidateCache()
@@ -163,17 +168,22 @@ func (c *Controller) Prepare() error {
 	return nil
 }
 
-func (c *Controller) Start() error {
-	if err := c.Prepare(); err != nil {
+func (c *Controller) Start() error { return c.StartContext(context.Background()) }
+
+func (c *Controller) StartContext(parent context.Context) error {
+	if err := c.PrepareContext(parent); err != nil {
 		return err
 	}
 	c.lifecycle.Lock()
 	defer c.lifecycle.Unlock()
+	if err := parent.Err(); err != nil {
+		return err
+	}
 	if c.running {
 		return nil
 	}
 	if c.ctx == nil || c.ctx.Err() != nil {
-		c.ctx, c.cancel = context.WithCancel(context.Background())
+		c.ctx, c.cancel = context.WithCancel(parent)
 		c.bindContext(c.ctx)
 	}
 	if c.suspended && c.waitingCertificate && len(c.plans) == 0 {

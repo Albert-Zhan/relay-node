@@ -8,6 +8,9 @@ export RELAY_NODE_CONFIG_DIR="$work/node" RELAY_NODE_IMAGE="$image"
 export RELAY_NODE_UID=0 RELAY_NODE_GID=0
 project="relay-node-test-$$"
 mock_pid=''
+license_pid=''
+: "${RELAY_NODE_TEST_LICENSE_SERVER:?set up the dedicated test license server before building the image}"
+: "${RELAY_NODE_TEST_LICENSE_KEY:?set the signing key used for the dedicated test image}"
 compose=(docker compose -f docker-compose.yml -p "$project")
 cleanup() {
   status=$?
@@ -18,6 +21,7 @@ cleanup() {
   fi
   "${compose[@]}" down --timeout 15 >/dev/null 2>&1 || true
   if [[ -n "$mock_pid" ]]; then kill "$mock_pid" 2>/dev/null || true; wait "$mock_pid" 2>/dev/null || true; fi
+  if [[ -n "$license_pid" ]]; then kill "$license_pid" 2>/dev/null || true; wait "$license_pid" 2>/dev/null || true; fi
   rm -rf "$work"
   exit "$status"
 }
@@ -34,6 +38,16 @@ if "${compose[@]}" run --rm --no-deps relay-node init; then
   echo 'init overwrote an existing configuration' >&2
   exit 1
 fi
+license_line="$("$RELAY_NODE_TEST_LICENSE_SERVER" issue -db "$work/licenses.db" -expires "$(date -u -d '+30 minutes' +%Y-%m-%dT%H:%M:%SZ)" | sed -n 's/^LicenseCode=/LicenseCode: /p')"
+[[ -n "$license_line" ]]
+"$RELAY_NODE_TEST_LICENSE_SERVER" serve -listen 127.0.0.1:19896 -db "$work/licenses.db" -key-file "$RELAY_NODE_TEST_LICENSE_KEY" >"$work/license.log" 2>&1 &
+license_pid=$!
+for attempt in $(seq 1 20); do
+  if curl --fail --silent http://127.0.0.1:19896/healthz >/dev/null; then break; fi
+  if [[ "$attempt" == 20 ]] || ! kill -0 "$license_pid" 2>/dev/null; then cat "$work/license.log"; exit 1; fi
+  sleep 1
+done
+printf '%s\n' "$license_line" | "${compose[@]}" run --rm -T --no-deps --entrypoint sh relay-node -c 'sed -i "s/^LicenseCode: .*//" /etc/relay-node/config.yml; cat >> /etc/relay-node/config.yml'
 "${compose[@]}" run --rm --no-deps relay-node --check
 if "${compose[@]}" run --rm --no-deps --entrypoint sh relay-node -c 'touch /usr/local/must-not-write'; then
   echo 'container root filesystem was writable' >&2
@@ -50,7 +64,7 @@ for attempt in $(seq 1 60); do
   sleep 1
 done
 if [[ "$ready" != 1 ]]; then cat "$work/mockpanel.log"; exit 1; fi
-"${compose[@]}" run --rm -T --no-deps --entrypoint sh relay-node -c 'cat > /etc/relay-node/config.yml' <<'YAML'
+{ printf '%s\n' "$license_line"; cat <<'YAML'
 ApiHost: http://127.0.0.1:19897
 ApiKey: dev-token
 NodeID: 1
@@ -58,6 +72,7 @@ Backend:
   ListenIP: 127.0.0.1
   UpdatePeriodic: 1
 YAML
+} | "${compose[@]}" run --rm -T --no-deps --entrypoint sh relay-node -c 'cat > /etc/relay-node/config.yml'
 "${compose[@]}" up -d --no-build --pull never
 python3 - <<'PY'
 import socket,time

@@ -7,6 +7,7 @@
 ## 最小配置
 
 ```yaml
+LicenseCode: ""
 ApiHost: https://panel.example.com
 ApiKey: CHANGE_ME
 NodeID: 1
@@ -14,9 +15,12 @@ NodeID: 1
 
 | 字段      | 要求                                                                                     |
 | --------- | ---------------------------------------------------------------------------------------- |
+| `LicenseCode` | 必填，由[授权服务](../license-server/README.md)签发，应用于当前进程的所有节点 |
 | `ApiHost` | 必填 HTTP(S) 根地址；允许端口和尾部 `/`，不接受路径、查询参数、URL 用户名密码或 fragment |
 | `ApiKey`  | 必填，RelayPanel 节点独立接入密钥或 SSPanel WebAPI 的 `muKey`                           |
 | `NodeID`  | 必填正整数，面板后台节点 ID                                                              |
+
+授权码和面板接入密钥分别填写。续期沿用原授权码，更换授权码后重启进程。
 
 用户密码、UUID、SS2022 用户密钥及限制由用户接口提供。面板字段见[面板对接](sspanel.md)。
 
@@ -25,6 +29,7 @@ NodeID: 1
 用 `Nodes` 列表替代顶部三个字段，两种写法不能混用。同一面板和节点 ID 不允许重复：
 
 ```yaml
+LicenseCode: ""
 Nodes:
   - ApiHost: https://panel.example.com
     ApiKey: CHANGE_ME
@@ -63,6 +68,7 @@ Backend:
 `Log`、`ConnectionConfig` 和核心 JSON 文件路径放在顶层：
 
 ```yaml
+LicenseCode: ""
 ApiHost: https://panel.example.com
 ApiKey: CHANGE_ME
 NodeID: 1

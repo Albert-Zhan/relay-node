@@ -38,6 +38,9 @@ func Check(config *Config) error {
 }
 
 func (p *Panel) prepare(snapshots []controller.Snapshot) error {
+	if err := p.lifetime.Err(); err != nil {
+		return err
+	}
 	if p.prepared {
 		return nil
 	}
@@ -59,7 +62,7 @@ func (p *Panel) prepare(snapshots []controller.Snapshot) error {
 			client := newClient(node)
 			c := controller.New(server, client, node.ControllerConfig)
 			p.controllers = append(p.controllers, c)
-			if err := c.Prepare(); err != nil {
+			if err := c.PrepareContext(p.lifetime); err != nil {
 				return fail(fmt.Errorf("node %d: %w", i, err))
 			}
 		}
@@ -92,6 +95,10 @@ func (p *Panel) start() error {
 			s.SetTrafficQueue(q)
 		}
 	}
+	if err := p.lifetime.Err(); err != nil {
+		p.close()
+		return err
+	}
 	p.activateDialer()
 	if err := p.Server.Start(); err != nil {
 		p.close()
@@ -103,7 +110,7 @@ func (p *Panel) start() error {
 		delete(p.pendingAudits, c.Identity())
 		delete(p.pendingAuditDrops, c.Identity())
 		delete(p.pending, c.Identity())
-		if err := c.Start(); err != nil {
+		if err := c.StartContext(p.lifetime); err != nil {
 			p.close()
 			return err
 		}
@@ -163,7 +170,7 @@ func (p *Panel) Reload(config *Config) error {
 	if p.Running && config.StateDir != p.panelConfig.StateDir {
 		return fmt.Errorf("changing StateDir requires a restart and explicit queue migration")
 	}
-	candidate := New(config)
+	candidate := NewWithContext(p.lifetime, config)
 	if err := candidate.Prepare(); err != nil {
 		p.activateDialer()
 		return fmt.Errorf("reload rejected: %w", err)
@@ -181,7 +188,7 @@ func (p *Panel) Reload(config *Config) error {
 	candidate.pendingAudits = p.pendingAudits
 	candidate.pendingAuditDrops = p.pendingAuditDrops
 	if err := candidate.Start(); err != nil {
-		rollback := New(oldConfig)
+		rollback := NewWithContext(p.lifetime, oldConfig)
 		rollback.pending = candidate.pending
 		rollback.pendingAudits = candidate.pendingAudits
 		rollback.pendingAuditDrops = candidate.pendingAuditDrops

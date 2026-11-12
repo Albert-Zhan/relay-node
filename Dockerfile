@@ -9,6 +9,7 @@ COPY api/ ./api/
 COPY app/ ./app/
 COPY cmd/ ./cmd/
 COPY common/ ./common/
+COPY internal/ ./internal/
 COPY panel/ ./panel/
 COPY service/ ./service/
 COPY release/config/templates.go release/config/config.yml.example release/config/config.full.yml.example ./release/config/
@@ -19,11 +20,15 @@ ARG TARGETVARIANT
 ARG VERSION=dev
 ARG COMMIT=unknown
 ARG BUILD_TIME=unknown
+ARG LICENSE_URL
+ARG LICENSE_PUBLIC_KEY
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
+    : "${LICENSE_URL:?set the license service HTTPS origin}" && \
+    : "${LICENSE_PUBLIC_KEY:?set the license service Ed25519 public key}" && \
     if [ "$TARGETARCH" = arm ]; then export GOARM="${TARGETVARIANT#v}"; fi; \
     CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath -buildvcs=false \
-    -ldflags "-s -w -buildid= -X github.com/Albert-Zhan/relay-node/cmd.version=${VERSION} -X github.com/Albert-Zhan/relay-node/cmd.commit=${COMMIT} -X github.com/Albert-Zhan/relay-node/cmd.buildTime=${BUILD_TIME}" \
+    -ldflags "-s -w -buildid= -X github.com/Albert-Zhan/relay-node/cmd.version=${VERSION} -X github.com/Albert-Zhan/relay-node/cmd.commit=${COMMIT} -X github.com/Albert-Zhan/relay-node/cmd.buildTime=${BUILD_TIME} -X github.com/Albert-Zhan/relay-node/internal/license.BuildURL=${LICENSE_URL} -X github.com/Albert-Zhan/relay-node/internal/license.BuildPublicKey=${LICENSE_PUBLIC_KEY}" \
     -o /out/relay-node .
 
 # Certificates and timezone files are architecture-independent. Prepare them on

@@ -2,7 +2,7 @@
 
 [文档目录](README.md) · [配置参考](configuration.md) · [使用说明](usage.md)
 
-Linux amd64、arm64 是持续构建目标。节点需要访问面板，客户端需要访问面板指定的代理端口。面板与节点分别部署；[RelayPanel 部署文档](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/deployment.md)说明面板及其数据服务。
+Linux amd64、arm64 是持续构建目标。节点需要访问[授权服务](../license-server/README.md)和面板，客户端需要访问面板指定的代理端口。面板与节点分别部署；[RelayPanel 部署文档](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/deployment.md)说明面板及其数据服务。
 
 ## 源码构建
 
@@ -28,7 +28,7 @@ sudo systemctl status relay-node
 
 ## Docker Compose
 
-安装 Docker Engine 和 Compose v2，在源码根目录执行：
+安装 Docker Engine 和 Compose v2。在 shell 或根目录 `.env` 设置授权服务地址和公钥，再从源码根目录执行：
 
 ```bash
 mkdir -p node
@@ -46,6 +46,7 @@ Compose 使用 Linux host 网络，代理端口直接占用宿主机端口。检
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
+| `RELAY_NODE_LICENSE_URL` / `RELAY_NODE_LICENSE_PUBLIC_KEY` | 必填 | 从源码构建镜像时写入的授权服务地址和公钥 |
 | `RELAY_NODE_IMAGE` | `relay-node:local` | 本地镜像标签或已发布镜像 |
 | `RELAY_NODE_CONFIG_DIR` | `./node` | 宿主机配置与证书目录 |
 | `RELAY_NODE_VERSION` / `RELAY_NODE_COMMIT` / `RELAY_NODE_BUILD_TIME` | `dev` / `unknown` / `unknown` | 构建元数据 |

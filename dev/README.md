@@ -12,11 +12,13 @@
 go run ./tools/mockpanel
 ```
 
-终端二运行节点：
+按[授权服务说明](../license-server/README.md)在 `127.0.0.1:8090` 启动服务，签发一个测试授权码，并填入 `dev/config.yml`。使用服务生成的公钥构建并运行节点：
 
 ```bash
-go run . -c ./dev/config.yml --check
-go run . -c ./dev/config.yml
+RELAY_NODE_LICENSE_URL=http://127.0.0.1:8090 \
+RELAY_NODE_LICENSE_PUBLIC_KEY="$PUBLIC_KEY" bash scripts/build.sh
+./dist/relay-node -c ./dev/config.yml --check
+./dist/relay-node -c ./dev/config.yml
 ```
 
 | 项目 | 默认值 |
@@ -41,6 +43,6 @@ curl 'http://127.0.0.1:9897/mod_mu/nodes/1/info?key=dev-token'
 curl 'http://127.0.0.1:9897/mod_mu/users?node_id=1&key=dev-token'
 ```
 
-`/healthz` 检查模拟面板；日志只记录请求路径和上报行数。GoLand 调试根包时传入 `-c ./dev/config.yml`，Delve 使用 `dlv debug . -- -c ./dev/config.yml`。
+`/healthz` 检查模拟面板；日志只记录请求路径和上报行数。调试已构建的节点时，可使用 `dlv exec ./dist/relay-node -- -c ./dev/config.yml`。
 
 自动回归见[贡献指南](../CONTRIBUTING.md#验证)，测试会自行创建隔离服务，无需手动启动模拟器。

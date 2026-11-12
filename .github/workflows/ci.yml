@@ -1,9 +1,9 @@
 name: CI
 on:
   push:
-    branches: [main, dev]
+    branches: [main, dev, licensed]
   pull_request:
-    branches: [main, dev]
+    branches: [main, dev, licensed]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,6 +18,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+      - run: bash scripts/ci-license.sh
       - run: bash scripts/test.sh
       - name: Verify release archive
         run: |
@@ -49,6 +50,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+      - run: bash scripts/ci-license.sh
       - run: bash scripts/build.sh dist/relay-node
         env:
           GOOS: linux
@@ -63,9 +65,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        if: matrix.arch == 'amd64'
         with:
           go-version-file: go.mod
+      - run: bash scripts/ci-license.sh
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -79,6 +81,8 @@ jobs:
             VERSION=ci
             COMMIT=${{ github.sha }}
             BUILD_TIME=2000-01-01T00:00:00Z
+            LICENSE_URL=${{ env.RELAY_NODE_LICENSE_URL }}
+            LICENSE_PUBLIC_KEY=${{ env.RELAY_NODE_LICENSE_PUBLIC_KEY }}
       - name: Verify target architecture
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}

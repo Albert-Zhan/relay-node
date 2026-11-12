@@ -1,0 +1,6 @@
+/relay-license-server
+/data/
+*.key
+*.db
+*.db-wal
+*.db-shm

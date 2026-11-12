@@ -5,6 +5,9 @@ on:
     types: [published]
 permissions:
   contents: read
+env:
+  RELAY_NODE_LICENSE_URL: ${{ vars.RELAY_NODE_LICENSE_URL }}
+  RELAY_NODE_LICENSE_PUBLIC_KEY: ${{ vars.RELAY_NODE_LICENSE_PUBLIC_KEY }}
 jobs:
   verify:
     runs-on: ubuntu-24.04

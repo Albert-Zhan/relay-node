@@ -19,11 +19,14 @@ REALITY supports TCP/RAW, gRPC and XHTTP. Traditional multi-port Shadowsocks, TU
 
 ## Quick start
 
-Build with Go 1.27 and the toolchain declared in [go.mod](go.mod). The node runtime does not require Go.
+Build with Go 1.27 and the toolchain declared in [go.mod](go.mod). The node runtime does not require Go. Set up the [license server](license-server/README.md) and obtain its `$PUBLIC_KEY` first.
 
 ```bash
 git clone https://github.com/Albert-Zhan/relay-node.git
 cd relay-node
+git switch licensed
+RELAY_NODE_LICENSE_URL=https://license.example.com \
+RELAY_NODE_LICENSE_PUBLIC_KEY="$PUBLIC_KEY" \
 bash scripts/build.sh
 ./dist/relay-node init
 ```
@@ -31,6 +34,7 @@ bash scripts/build.sh
 Create a node in the panel, then edit the generated `config.yml`:
 
 ```yaml
+LicenseCode: ""
 ApiHost: https://panel.example.com
 ApiKey: CHANGE_ME
 NodeID: 1
@@ -43,7 +47,7 @@ Use the node's access key from RelayPanel, or the SSPanel WebAPI `muKey`. Ordina
 ./dist/relay-node -c config.yml
 ```
 
-`--check` only validates local configuration. Normal startup requires a reachable panel. See [configuration](docs/configuration.md) for multiple nodes and optional backend settings.
+Fill `LicenseCode` with the code issued by the license server. `--check` validates local configuration. Normal startup requires both the license server and the panel. See [configuration](docs/configuration.md) for multiple nodes and optional backend settings.
 
 ## Documentation
 

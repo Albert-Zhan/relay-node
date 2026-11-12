@@ -25,6 +25,7 @@ import (
 // through this manager.
 type DefaultDispatcher struct {
 	outbound.Manager
+	lifetime    context.Context
 	Limiter     *limiter.Limiter
 	RuleManager *rule.Manager
 	mu          sync.Mutex
@@ -41,6 +42,7 @@ func init() {
 		}
 		return &DefaultDispatcher{
 			Manager:     manager,
+			lifetime:    ctx,
 			Limiter:     limiter.New(),
 			RuleManager: rule.New(),
 			active:      make(map[*activeLink]bool), blocked: make(map[string]bool),
@@ -178,6 +180,23 @@ func (d *DefaultDispatcher) managedInbound(tag string) bool {
 }
 
 func (h *policyHandler) Dispatch(ctx context.Context, link *transport.Link) {
+	// Apply the process lifetime even to custom inbounds and untracked routes.
+	if lifetime := h.owner.lifetime; lifetime != nil && lifetime.Done() != nil {
+		request, cancel := context.WithCancel(ctx)
+		defer cancel()
+		reader, writer := link.Reader, link.Writer
+		stop := context.AfterFunc(lifetime, func() {
+			cancel()
+			common.Interrupt(reader)
+			common.Interrupt(writer)
+		})
+		defer stop()
+		if err := lifetime.Err(); err != nil {
+			reject(ctx, link, err)
+			return
+		}
+		ctx = request
+	}
 	in := session.InboundFromContext(ctx)
 	handler := h.Handler
 	if h.fallback && in != nil {

@@ -9,10 +9,23 @@ import (
 	"testing"
 )
 
+const testLicenseConfig = "LicenseCode: rn_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"
+
 func TestInitTemplatesUseAutomaticProtocolAndDefaults(t *testing.T) {
 	for _, full := range []bool{false, true} {
 		file := filepath.Join(t.TempDir(), "config.yml")
 		if err := createConfig(full, file); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readConfig(file); err == nil || !strings.Contains(err.Error(), "LicenseCode is required") {
+			t.Fatalf("unfilled license should be rejected: %v", err)
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = bytes.Replace(data, []byte("LicenseCode: \"\"\n"), []byte(testLicenseConfig), 1)
+		if err := os.WriteFile(file, data, 0600); err != nil {
 			t.Fatal(err)
 		}
 		cfg, err := readConfig(file)
@@ -61,7 +74,7 @@ func TestInitCommandWritesMinimalConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(strings.Split(strings.TrimSpace(string(data)), "\n")) != 3 || strings.Contains(string(data), "NodeType") {
+	if len(strings.Split(strings.TrimSpace(string(data)), "\n")) != 4 || !strings.Contains(string(data), "LicenseCode:") || strings.Contains(string(data), "NodeType") {
 		t.Fatal("minimal configuration is no longer minimal")
 	}
 }

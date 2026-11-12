@@ -48,6 +48,8 @@ jobs:
             VERSION=${{ github.event.release.tag_name }}
             COMMIT=${{ github.sha }}
             BUILD_TIME=${{ github.event.release.published_at }}
+            LICENSE_URL=${{ vars.RELAY_NODE_LICENSE_URL }}
+            LICENSE_PUBLIC_KEY=${{ vars.RELAY_NODE_LICENSE_PUBLIC_KEY }}
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
       - run: |
           mkdir -p /tmp/digests

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/internal/license"
 	"github.com/Albert-Zhan/relay-node/panel"
 	"github.com/fsnotify/fsnotify"
 	"github.com/go-viper/mapstructure/v2"
@@ -33,7 +34,12 @@ func init() {
 	rootCmd.Flags().BoolVar(&checkConfig, "check", false, "Validate local configuration without contacting panels or opening listeners")
 }
 
-func readConfig(filename string) (*panel.Config, error) {
+type nodeConfig struct {
+	*panel.Config
+	LicenseCode string
+}
+
+func readConfig(filename string) (*nodeConfig, error) {
 	ext := strings.ToLower(filepath.Ext(filename))
 	if ext != ".yml" && ext != ".yaml" {
 		return nil, fmt.Errorf("configuration file must end with .yml or .yaml")
@@ -53,13 +59,20 @@ func readConfig(filename string) (*panel.Config, error) {
 	}
 	if err := decoder.Decode(fields); err != nil {
 		// mapstructure errors can echo unknown map keys from untrusted YAML.
-		return nil, fmt.Errorf("decode configuration: unsupported fields or invalid values; use ApiHost, ApiKey, NodeID and optional Backend (see docs/configuration.md)")
+		return nil, fmt.Errorf("decode configuration: unsupported fields or invalid values; use LicenseCode and ApiHost/ApiKey/NodeID or Nodes (see docs/configuration.md)")
 	}
 	directory, err := filepath.Abs(filepath.Dir(filename))
 	if err != nil {
 		return nil, err
 	}
-	return cfg.RuntimeConfig(directory)
+	if err := license.ValidateCode(cfg.LicenseCode); err != nil {
+		return nil, err
+	}
+	runtime, err := cfg.RuntimeConfig(directory)
+	if err != nil {
+		return nil, err
+	}
+	return &nodeConfig{Config: runtime, LicenseCode: cfg.LicenseCode}, nil
 }
 
 // Do not truncate fractional ports/IDs or wrap negative/oversized integers.
@@ -113,15 +126,32 @@ func run() (err error) {
 		return err
 	}
 	if checkConfig {
-		if err := panel.Check(cfg); err != nil {
+		if err := panel.Check(cfg.Config); err != nil {
 			return err
 		}
 		fmt.Println("Configuration is valid")
 		return nil
 	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	client, err := license.NewClient(license.BuildURL, license.BuildPublicKey)
+	if err != nil {
+		return err
+	}
+	active, stopLicense, err := client.Start(ctx, cfg.LicenseCode)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return fmt.Errorf("authorize RelayNode: %w", err)
+	}
+	defer stopLicense()
 	log.SetReportCaller(cfg.LogConfig.Level == "debug")
-	p := panel.New(cfg)
+	p := panel.NewWithContext(active, cfg.Config)
 	if err := p.Start(); err != nil {
+		if active.Err() != nil {
+			return licenseStopError(active)
+		}
 		return err
 	}
 	defer func() { err = errors.Join(err, p.Close()) }()
@@ -136,24 +166,28 @@ func run() (err error) {
 		}
 	})
 	watch.WatchConfig()
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
 	defer timer.Stop()
 	var reload <-chan time.Time
 	for {
 		select {
-		case <-ctx.Done():
-			return nil
+		case <-active.Done():
+			return licenseStopError(active)
 		case <-events:
 			timer.Reset(300 * time.Millisecond)
 			reload = timer.C
 		case <-reload:
 			reload = nil
 			next, err := readConfig(filename)
+			if err == nil && next.LicenseCode != cfg.LicenseCode {
+				err = errors.New("changing LicenseCode requires restarting RelayNode")
+			}
 			if err == nil {
-				err = p.Reload(next)
+				err = p.Reload(next.Config)
+			}
+			if active.Err() != nil {
+				return licenseStopError(active)
 			}
 			if err != nil {
 				log.WithError(err).Error("Configuration reload failed")
@@ -166,6 +200,14 @@ func run() (err error) {
 			log.Info("Configuration reloaded")
 		}
 	}
+}
+
+func licenseStopError(ctx context.Context) error {
+	cause := context.Cause(ctx)
+	if errors.Is(cause, context.Canceled) {
+		return nil
+	}
+	return fmt.Errorf("RelayNode authorization ended: %w", cause)
 }
 
 func Execute() error { api.RuntimeVersion = version; return rootCmd.Execute() }

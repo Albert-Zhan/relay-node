@@ -9,6 +9,8 @@ services:
         VERSION: ${RELAY_NODE_VERSION:-dev}
         COMMIT: ${RELAY_NODE_COMMIT:-unknown}
         BUILD_TIME: ${RELAY_NODE_BUILD_TIME:-unknown}
+        LICENSE_URL: ${RELAY_NODE_LICENSE_URL:-}
+        LICENSE_PUBLIC_KEY: ${RELAY_NODE_LICENSE_PUBLIC_KEY:-}
     restart: unless-stopped
     network_mode: host
     stop_grace_period: 90s

@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"context"
 	"encoding/json/v2"
 	"fmt"
 	"os"
@@ -21,6 +22,7 @@ import (
 
 // Panel Structure
 type Panel struct {
+	lifetime          context.Context
 	pendingAudits     map[string][]api.DetectResult
 	pendingAuditDrops map[string]int64
 	trafficQueue      *trafficqueue.Queue
@@ -34,8 +36,12 @@ type Panel struct {
 }
 
 func New(panelConfig *Config) *Panel {
-	p := &Panel{panelConfig: panelConfig}
-	return p
+	return NewWithContext(context.Background(), panelConfig)
+}
+
+// NewWithContext ties the data plane and panel calls to the process lifetime.
+func NewWithContext(ctx context.Context, panelConfig *Config) *Panel {
+	return &Panel{lifetime: ctx, panelConfig: panelConfig}
 }
 
 func (p *Panel) loadCore(panelConfig *Config) (*core.Instance, error) {
@@ -142,7 +148,7 @@ func (p *Panel) loadCore(panelConfig *Config) (*core.Instance, error) {
 		Inbound:  inBoundConfig,
 		Outbound: outBoundConfig,
 	}
-	server, err := core.New(config)
+	server, err := core.NewWithContext(p.lifetime, config)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create instance: %s", err)
 	}

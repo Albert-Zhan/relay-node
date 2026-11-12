@@ -27,10 +27,11 @@ type BackendConfig struct {
 // FileConfig accepts either a single connection or a Nodes list, never both.
 // Protocol, port and transport deliberately have no local override.
 type FileConfig struct {
-	CoreConfig `mapstructure:",squash"`
-	Connection `mapstructure:",squash"`
-	Backend    *BackendConfig `mapstructure:"Backend"`
-	Nodes      []Connection   `mapstructure:"Nodes"`
+	CoreConfig  `mapstructure:",squash"`
+	Connection  `mapstructure:",squash"`
+	LicenseCode string         `mapstructure:"LicenseCode"`
+	Backend     *BackendConfig `mapstructure:"Backend"`
+	Nodes       []Connection   `mapstructure:"Nodes"`
 }
 
 func (f *FileConfig) RuntimeConfig(directory string) (*Config, error) {
