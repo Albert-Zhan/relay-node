@@ -39,7 +39,7 @@ func TestMySQLAndRedisLicenseCache(t *testing.T) {
 		t.Fatal("repeat migration:", err)
 	}
 	expiry := time.Now().Add(time.Minute).Truncate(time.Second)
-	id, code, err := writer.issue(t.Context(), expiry, testPanelIPs)
+	id, code, err := writer.issue(t.Context(), expiry, testPanelIPs, licenseCustomer{})
 	if err != nil {
 		t.Fatal(err)
 	}

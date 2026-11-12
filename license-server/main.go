@@ -29,7 +29,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: relay-license-server <keygen|migrate|serve|issue|renew|revoke|bind> [options]")
+		return errors.New("usage: relay-license-server <keygen|migrate|serve|bot|issue|renew|revoke|bind> [options]")
 	}
 	if args[0] == "keygen" {
 		flags := flag.NewFlagSet("keygen", flag.ContinueOnError)
@@ -55,11 +55,19 @@ func run(args []string) error {
 	if args[0] == "serve" {
 		return serve(args[1:])
 	}
+	if args[0] == "bot" {
+		return runBot(args[1:])
+	}
 	if args[0] != "issue" && args[0] != "renew" && args[0] != "revoke" && args[0] != "bind" {
-		return errors.New("expected keygen, migrate, serve, issue, renew, revoke or bind")
+		return errors.New("expected keygen, migrate, serve, bot, issue, renew, revoke or bind")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	var id, expires string
+	var customer licenseCustomer
+	if args[0] == "issue" {
+		flags.StringVar(&customer.Email, "email", "", "Customer email")
+		flags.StringVar(&customer.Remark, "remark", "", "Customer remark")
+	}
 	if args[0] != "issue" {
 		flags.StringVar(&id, "id", "", "License ID printed by issue")
 	}
@@ -93,9 +101,9 @@ func run(args []string) error {
 	var expiry time.Time
 	if args[0] == "issue" || args[0] == "renew" {
 		var err error
-		expiry, err = time.Parse(time.RFC3339, expires)
-		if err != nil || expiry.Unix() <= time.Now().Unix() {
-			return errors.New("provide a future expiration as RFC3339, including the time zone")
+		expiry, err = parseExpiry(expires)
+		if err != nil {
+			return err
 		}
 	}
 	store, err := configuredLicenses(args[0] != "issue")
@@ -106,7 +114,7 @@ func run(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if args[0] == "issue" {
-		id, code, err := store.issue(ctx, expiry, panelIPs)
+		id, code, err := store.issue(ctx, expiry, panelIPs, customer)
 		if err != nil {
 			return err
 		}
@@ -123,6 +131,14 @@ func run(args []string) error {
 	}
 	fmt.Printf("Updated license %s\n", id)
 	return nil
+}
+
+func parseExpiry(value string) (time.Time, error) {
+	expiry, err := time.Parse(time.RFC3339, value)
+	if err != nil || expiry.Unix() <= time.Now().Unix() {
+		return time.Time{}, errors.New("provide a future expiration as RFC3339, including the time zone")
+	}
+	return expiry, nil
 }
 
 func configuredLicenses(requireCache bool) (*licenses, error) {

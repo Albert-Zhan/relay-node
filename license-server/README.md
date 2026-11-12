@@ -1,6 +1,6 @@
 # RelayNode 授权服务
 
-独立 Go 模块，使用 Go 1.27.4 或同系列更新版本、Gin、MySQL（GORM）和 Redis。节点端访问授权接口，签发、绑定面板地址、续期和撤销通过服务端命令行完成。
+独立 Go 模块，使用 Go 1.27.4 或同系列更新版本、Gin、MySQL（GORM）和 Redis。节点端访问授权接口，管理员可用 Telegram 机器人或服务端命令行管理授权。
 
 ## 构建和运行
 
@@ -16,29 +16,54 @@ export RELAY_LICENSE_REDIS_URL='redis://127.0.0.1:6379/0'
 ./relay-license-server serve -key-file data/signing.key
 ```
 
-先在 MySQL 8.0.22 或更高版本创建 `relay_license` 数据库，再用有建表权限的账号执行 `migrate`。运行服务的账号需要读取 `licenses`，管理命令还需要插入和更新权限。服务和管理命令使用同一个 MySQL 数据库和 Redis 缓存。不同部署共用 Redis 时，可通过 `RELAY_LICENSE_REDIS_PREFIX` 分开命名空间，默认值为 `relay-license:v1`。
+先在 MySQL 8.0.22 或更高版本创建 `relay_license` 数据库，再用有建表权限的账号执行 `migrate`。HTTP 服务的账号需要读取 `licenses`，机器人和管理命令还需要插入和更新权限。它们使用同一个 MySQL 数据库和 Redis 缓存。不同部署共用 Redis 时，可通过 `RELAY_LICENSE_REDIS_PREFIX` 分开命名空间，默认值为 `relay-license:v1`。
 
 `keygen` 仅在首次部署时运行。它生成签名私钥并输出构建节点所需的公钥。备份私钥和 MySQL 数据，私钥随授权服务保存。更换签名密钥需要用新公钥重新构建和分发节点二进制文件。
 
 服务默认监听 `127.0.0.1:8090`。生产环境用 HTTPS 反向代理转发至该端口，或为 `serve` 提供 `-listen`、`-tls-cert` 和 `-tls-key`。代理只需转发 `POST /v1/authorize` 和可选的 `GET /healthz`，保留 `Authorization` 请求头。访问日志应省略授权头。
 
-## 管理授权
+## Telegram 管理
+
+用 [@BotFather](https://t.me/BotFather) 创建机器人。将 `config.example.json` 复制为 `config.json`，把 `telegram.admin_user_id` 改为自己的 Telegram 数字用户 ID。可先私聊机器人发送 `/start`，在启动机器人进程前通过 Telegram Bot API 的 `getUpdates` 查看该消息的 `message.from.id`。
+
+设置环境变量 `RELAY_LICENSE_TELEGRAM_TOKEN`，也可以把令牌填入配置文件的 `telegram.bot_token`。环境变量优先。配置文件含令牌时请限制文件读取权限。
+
+```bash
+./relay-license-server migrate
+./relay-license-server bot -config config.json
+```
+
+`bot` 是独立进程，与 `serve` 共用数据库和 Redis 配置。每个令牌运行一个长轮询进程，需能访问 `https://api.telegram.org`。用于管理授权的机器人应关闭已设置的 webhook。只有配置中的用户在私聊发送的命令会得到响应。
+
+| 操作 | 私聊命令 |
+| --- | --- |
+| 签发 | `/issue 203.0.113.20,2001:db8::20 2027-12-31T23:59:59+08:00 customer@example.com 年付` |
+| 按 ID 查询 | `/find 授权ID` |
+| 按邮箱查询 | `/find customer@example.com` |
+| 续期 | `/renew 授权ID 2028-12-31T23:59:59+08:00` |
+| 撤销 | `/revoke 授权ID` |
+
+发送 `/help` 可查看命令。签发时必填客户邮箱，备注可省略。多条授权使用同一个邮箱时，按回复中的下一页命令继续查询。到期时间输入带时区，回复以 UTC 显示。机器人续期只会延长授权。
+
+授权码仅在签发的私聊回复中显示，查询会显示 ID、状态、面板 IP、到期时间、邮箱和备注。邮箱和备注保存在 MySQL。若签发回复未送达，可用邮箱查询记录，撤销该记录后重新签发。
+
+## 命令行管理
 
 `-expires` 使用带时区的 RFC 3339 时间，例如 `2027-12-31T23:59:59+08:00`。
 
 ```bash
 ./relay-license-server issue -panel-ip 203.0.113.20 -panel-ip 2001:db8::20 \
-  -expires 2027-12-31T23:59:59+08:00
+  -expires 2027-12-31T23:59:59+08:00 -email customer@example.com -remark "年付"
 ./relay-license-server bind -id "$ID" -panel-ip 203.0.113.21 -panel-ip 2001:db8::21
 ./relay-license-server renew -id "$ID" -expires 2028-01-31T23:59:59+08:00
 ./relay-license-server revoke -id "$ID"
 ```
 
-`issue` 输出授权记录的 `ID`，以及交给客户的 `LicenseCode`。授权码只在签发时显示，库中保存其 SHA-256 摘要。请客户提供面板的直连 IP，可登记一个 IPv4、一个 IPv6 或多个地址，每个地址使用一次 `-panel-ip`，最多 16 个。多台 RelayNode 服务器可共用同一授权码，节点服务器的来源 IP 和节点数量不限。面板域名的 DNS 和连接要求见[配置参考](../docs/configuration.md#面板地址与授权)。
+`issue` 输出授权记录的 `ID`，以及交给客户的 `LicenseCode`。授权码只在签发时显示，库中保存其 SHA-256 摘要。命令行签发时，邮箱和备注可省略。请客户提供面板的直连 IP，可登记一个 IPv4、一个 IPv6 或多个地址，每个地址使用一次 `-panel-ip`，最多 16 个。多台 RelayNode 服务器可共用同一授权码，节点服务器的来源 IP 和节点数量不限。面板域名的 DNS 和连接要求见[配置参考](../docs/configuration.md#面板地址与授权)。
 
 `bind` 替换授权的全部面板地址，保留授权码和到期时间。`renew` 保留已绑定的地址和授权码。撤销后需要签发新码。
 
-从旧版更新时，先停止旧版授权服务，执行 `migrate` 并对每个继续使用的授权执行 `bind`，再启动新版服务。旧授权码可继续使用，节点需要换成新版二进制文件。如果从 SQLite 导入，先迁入 `licenses` 表的 `id`、`code_hash`、`expires_at` 和 `revoked` 四列，再绑定面板地址。
+新增机器人时执行一次 `migrate`，已有授权的邮箱和备注默认为空。从尚未支持面板 IP 绑定的版本升级时，执行 `migrate` 后为已有授权执行 `bind`，并更新节点二进制文件。
 
 ## 缓存与失效
 

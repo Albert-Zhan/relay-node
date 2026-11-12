@@ -21,7 +21,12 @@ import (
 
 const codePrefix = "rn_"
 
-var errCacheInvalidation = errors.New("could not invalidate the Redis license cache; the change was rolled back")
+var (
+	errCacheInvalidation = errors.New("could not invalidate the Redis license cache; the change was rolled back")
+	errLicenseNotFound   = errors.New("license ID is unknown")
+	errLicenseRevoked    = errors.New("license is already revoked")
+	errLicenseExists     = errors.New("license already issued")
+)
 
 type licenseRecord struct {
 	ID        string `gorm:"type:varchar(22) CHARACTER SET ascii COLLATE ascii_bin;primaryKey"`
@@ -29,6 +34,8 @@ type licenseRecord struct {
 	ExpiresAt int64  `gorm:"not null"`
 	Revoked   bool   `gorm:"not null;default:false"`
 	PanelIPs  string `gorm:"type:varchar(768) CHARACTER SET ascii COLLATE ascii_bin;not null;default:''"`
+	Email     string `gorm:"type:varchar(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;not null;default:'';index"`
+	Remark    string `gorm:"type:varchar(300) CHARACTER SET utf8mb4;not null;default:''"`
 }
 
 func (licenseRecord) TableName() string { return "licenses" }
@@ -90,19 +97,37 @@ func codeHash(code string) string {
 	return hex.EncodeToString(hash[:])
 }
 
-func (s *licenses) issue(ctx context.Context, expiry time.Time, panelIPs []netip.Addr) (id, code string, err error) {
-	bound, err := encodePanelIPs(panelIPs)
-	if err != nil {
-		return "", "", err
-	}
-	var secret [32]byte
-	rand.Read(secret[:])
-	code = codePrefix + base64.RawURLEncoding.EncodeToString(secret[:])
+func (s *licenses) issue(ctx context.Context, expiry time.Time, panelIPs []netip.Addr, customer licenseCustomer) (id, code string, err error) {
 	var publicID [16]byte
 	rand.Read(publicID[:])
 	id = base64.RawURLEncoding.EncodeToString(publicID[:])
-	row := licenseRecord{ID: id, CodeHash: codeHash(code), ExpiresAt: expiry.Unix(), PanelIPs: bound}
-	return id, code, s.db.WithContext(ctx).Create(&row).Error
+	code, err = s.issueWithID(ctx, id, expiry, panelIPs, customer)
+	return id, code, err
+}
+
+func (s *licenses) issueWithID(ctx context.Context, id string, expiry time.Time, panelIPs []netip.Addr, customer licenseCustomer) (string, error) {
+	bound, err := encodePanelIPs(panelIPs)
+	if err != nil {
+		return "", err
+	}
+	if err := customer.normalize(); err != nil {
+		return "", err
+	}
+	var secret [32]byte
+	rand.Read(secret[:])
+	code := codePrefix + base64.RawURLEncoding.EncodeToString(secret[:])
+	row := licenseRecord{
+		ID: id, CodeHash: codeHash(code), ExpiresAt: expiry.Unix(), PanelIPs: bound,
+		Email: customer.Email, Remark: customer.Remark,
+	}
+	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
+		var duplicate *mysqldriver.MySQLError
+		if errors.As(err, &duplicate) && duplicate.Number == 1062 {
+			return "", errLicenseExists
+		}
+		return "", err
+	}
+	return code, nil
 }
 
 func (s *licenses) update(ctx context.Context, id string, expiry time.Time, revoke bool) error {
@@ -127,11 +152,14 @@ func (s *licenses) change(ctx context.Context, id string, updates map[string]any
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var row licenseRecord
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Take(&row).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && row.Revoked && !allowRevoked) {
-			return errors.New("license ID is unknown or already revoked")
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errLicenseNotFound
 		}
 		if err != nil {
 			return err
+		}
+		if row.Revoked && !allowRevoked {
+			return errLicenseRevoked
 		}
 		if err := tx.Model(&row).Updates(updates).Error; err != nil {
 			return err

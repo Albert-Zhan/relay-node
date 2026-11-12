@@ -30,11 +30,15 @@ func encodePanelIPs(input []netip.Addr) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return joinPanelIPs(ips, ","), nil
+}
+
+func joinPanelIPs(ips []netip.Addr, separator string) string {
 	values := make([]string, 0, len(ips))
 	for _, ip := range ips {
 		values = append(values, ip.String())
 	}
-	return strings.Join(values, ","), nil
+	return strings.Join(values, separator)
 }
 
 func matchPanelIPs(bound string, requested []netip.Addr) bool {
