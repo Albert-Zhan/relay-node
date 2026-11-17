@@ -22,6 +22,8 @@
 
 ## 验证
 
+原生 Windows 构建见 [Windows 本地开发](docs/deployment.md#windows-本地开发)。
+
 ```bash
 bash scripts/test.sh
 python3 scripts/test_vulnerability_baseline.py

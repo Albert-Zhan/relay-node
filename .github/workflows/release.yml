@@ -23,8 +23,6 @@ jobs:
     strategy:
       matrix:
         include:
-          - { goos: windows, goarch: amd64 }
-          - { goos: windows, goarch: 386 }
           - { goos: freebsd, goarch: amd64 }
           - { goos: freebsd, goarch: 386 }
           - { goos: openbsd, goarch: amd64 }

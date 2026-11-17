@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -66,8 +67,11 @@ func TestRecoveryLockAndCapacity(t *testing.T) {
 	if err != nil || stats.StorageBytes > 256 || stats.Oldest == nil {
 		t.Fatal(stats, err)
 	}
-	if info, _ := os.Stat(filepath.Join(dir, "traffic.db")); info.Mode().Perm() != 0600 {
-		t.Fatal("database permissions")
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(filepath.Join(dir, "traffic.db"))
+		if err != nil || info.Mode().Perm() != 0600 {
+			t.Fatalf("database permissions: %v %v", info, err)
+		}
 	}
 }
 func TestCrashHelper(t *testing.T) {
@@ -91,7 +95,7 @@ func TestCrashHelper(t *testing.T) {
 	fmt.Println("committed")
 	select {}
 }
-func TestCommittedWALSurvivesSIGKILL(t *testing.T) {
+func TestCommittedWALSurvivesProcessKill(t *testing.T) {
 	dir := t.TempDir()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestCrashHelper$")
 	cmd.Env = append(os.Environ(), "RELAY_NODE_TEST_QUEUE_CRASH="+dir)
@@ -106,6 +110,10 @@ func TestCommittedWALSurvivesSIGKILL(t *testing.T) {
 	scanner := bufio.NewScanner(stdout)
 	if !scanner.Scan() || scanner.Text() != "committed" {
 		t.Fatal("child did not commit")
+	}
+	if other, err := Open(dir, 1<<20); err == nil {
+		other.Close()
+		t.Fatal("second process acquired a live queue")
 	}
 	if err = cmd.Process.Kill(); err != nil {
 		t.Fatal(err)

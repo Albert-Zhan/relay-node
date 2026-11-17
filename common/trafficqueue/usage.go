@@ -1,3 +1,5 @@
+//go:build unix || (windows && windowsdev)
+
 package trafficqueue
 
 import (
