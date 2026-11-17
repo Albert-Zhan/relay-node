@@ -37,6 +37,7 @@ SSPanel-UIM 适配以 [Anankke/SSPanel-UIM master](https://github.com/Anankke/SS
 | 1    | SS2022                          | AES-128 / AES-256 多用户 TCP / UDP             |
 | 11   | VMess                           | 自动识别 TCP、WS、gRPC、HTTPUpgrade 和普通 TLS |
 | 14   | Trojan                          | 自动识别 TCP、WS、gRPC，使用 TLS               |
+| 15   | Hysteria2                       | QUIC / UDP + TLS，用户 UUID 认证               |
 | 0    | 传统 SS                         | 不支持，拒绝启动                               |
 | 2    | TUIC                            | 不支持，拒绝启动                               |
 | 其他 | 包括模型中的 WireGuard 占位类型 | 不支持，明确报错                               |
@@ -100,6 +101,30 @@ TCP 节点将 `network` 改为 `tcp` 并移除 gRPC 选项。Trojan 始终按 TL
 ```
 
 用 `openssl rand -base64 16` 生成 AES-128 服务器密钥；AES-256 使用 `2022-blake3-aes-256-gcm` 和 32 字节密钥。面板已按方法生成用户 PSK，后端直接使用返回值，不再次派生。SS2022 不需要普通 TLS 证书，也不叠加 WS / gRPC。`udp: false` 关闭此入站的 UDP。
+
+## Hysteria2
+
+沿用 [SSPanel-UIM 的 Hysteria2 格式](https://docs.sspanel.io/docs/configuration/nodes/#hysteria2-节点配置)。节点类型为 `sort=15`，用户接口返回的 `uuid` 即连接密码。
+
+```json
+{
+  "offset_port_node": "8443",
+  "offset_port_user": "443",
+  "host": "node.example.com",
+  "allow_insecure": false,
+  "hysteria2": {
+    "version": 2,
+    "udpIdleTimeout": 60,
+    "masquerade": { "type": "404" },
+    "finalmask": { "udp": [], "quicParams": { "congestion": "bbr" } },
+    "portHopping": { "enabled": false }
+  }
+}
+```
+
+在防火墙、容器和端口映射上放行实际监听的 UDP 端口。证书可使用节点本地配置，RelayPanel 也可通过 `extensions.relay_node.certificate` 下发托管证书。证书应覆盖客户端使用的 SNI。
+
+托管入站支持单 UDP 端口、2–600 秒 UDP 空闲超时、BBR / Reno、404 响应和可选 Salamander。启用混淆时在 `finalmask.udp` 中写入 `{"type":"salamander","settings":{"password":"混淆密码"}}`，客户端使用同一密码。端口跳跃、其他混淆及 HTTP 文件/代理伪装属于当前托管范围之外。
 
 ## 传输与自定义扩展
 

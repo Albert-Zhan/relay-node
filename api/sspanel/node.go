@@ -26,12 +26,14 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 		nodeType = "Vmess"
 	case 14:
 		nodeType = "Trojan"
+	case 15:
+		nodeType = "Hysteria2"
 	case 0:
 		return nil, configurationError("traditional Shadowsocks (sort=0) multi-port nodes are deferred; use SS2022 (sort=1)")
 	case 2:
 		return nil, configurationError("TUIC (sort=2) is not supported in this version")
 	default:
-		return nil, configurationError(fmt.Sprintf("unsupported SSPanel node sort=%d; supported values are 1, 11 and 14", *response.Sort))
+		return nil, configurationError(fmt.Sprintf("unsupported SSPanel node sort=%d; supported values are 1, 11, 14 and 15", *response.Sort))
 	}
 	var config CustomConfig
 	if err := json.Unmarshal(response.CustomConfig, &config); err != nil {
@@ -77,6 +79,17 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	if nodeType == "Trojan" {
 		node.EnableTLS = true
 	}
+	if nodeType == "Hysteria2" {
+		if (security != "" && security != "tls") || config.EnableREALITY || node.DisableUDP ||
+			(config.Network != "" && !strings.EqualFold(config.Network, "hysteria")) {
+			return nil, configurationError("Hysteria2 requires QUIC/UDP with TLS")
+		}
+		opts, err := parseHysteria2(config.Hysteria2, config.PortHopping)
+		if err != nil {
+			return nil, err
+		}
+		node.EnableTLS, node.TransportProtocol, node.Hysteria2 = true, "hysteria", opts
+	}
 	if nodeType == "Shadowsocks" {
 		if node.EnableTLS || config.EnableREALITY || node.TransportProtocol != "tcp" {
 			return nil, configurationError("SS2022 requires native TCP/UDP without TLS, REALITY or an extra transport")
@@ -98,6 +111,10 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	}
 	switch node.TransportProtocol {
 	case "tcp", "raw", "ws", "websocket", "grpc", "httpupgrade", "xhttp", "splithttp":
+	case "hysteria":
+		if nodeType != "Hysteria2" {
+			return nil, configurationError("hysteria transport requires sort=15")
+		}
 	case "h2", "h3", "http":
 		return nil, configurationError("legacy h2/http transport was removed by Xray-core; migrate BOTH panel subscription and node to XHTTP (do not just rename the backend transport)")
 	default:

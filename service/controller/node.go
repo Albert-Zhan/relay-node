@@ -224,7 +224,11 @@ func (c *Controller) syncUsers(users *[]api.UserInfo) error {
 		return nil
 	}
 	if len(added) > 0 {
-		if err := c.validateUsers(&added, c.nodeInfo); err != nil {
+		candidates := &added
+		if c.nodeInfo.NodeType == "Hysteria2" {
+			candidates = users
+		}
+		if err := c.validateUsers(candidates, c.nodeInfo); err != nil {
 			return err
 		}
 	}
@@ -326,6 +330,8 @@ func (c *Controller) protocolUsers(users *[]api.UserInfo, node *api.NodeInfo) ([
 		return c.buildVmessUser(users), nil
 	case "Trojan":
 		return c.buildTrojanUser(users), nil
+	case "Hysteria2":
+		return c.buildHysteria2Users(*users)
 	case "Shadowsocks":
 		return c.buildSSUser(users), nil
 	default:

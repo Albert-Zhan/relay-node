@@ -13,6 +13,7 @@ RelayNode 负责代理转发、用户策略、流量与在线 IP 上报；搭配
 | VLESS | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；TLS / REALITY、Vision、VLESS Encryption |
 | VMess | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；可选 TLS |
 | Trojan | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；TLS |
+| Hysteria2 | QUIC / UDP + TLS，多用户认证，可选 Salamander |
 | SS2022 | AES-128 / AES-256，多用户 TCP / UDP |
 
 REALITY 支持 TCP/RAW、gRPC 和 XHTTP。传统 SS 多端口、TUIC、`h2/http` 传输和 `security: xtls` 不支持。具体组合与面板字段见[面板对接](docs/sspanel.md)。

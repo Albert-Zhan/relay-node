@@ -13,6 +13,7 @@ RelayNode handles proxy traffic, user policies, accounting and online IP reporti
 | VLESS | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP; TLS / REALITY, Vision, VLESS Encryption |
 | VMess | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP; optional TLS |
 | Trojan | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP; TLS |
+| Hysteria2 | QUIC over UDP with TLS, multi-user authentication, optional Salamander |
 | SS2022 | AES-128 / AES-256, multi-user TCP / UDP |
 
 REALITY supports TCP/RAW, gRPC and XHTTP. Traditional multi-port Shadowsocks, TUIC, `h2/http` transports and `security: xtls` are not supported. See [panel integration](docs/sspanel.md) for supported combinations and panel fields.

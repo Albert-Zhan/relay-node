@@ -33,24 +33,40 @@ func TestUpgradedCoreProtocolsAndMux(t *testing.T) {
 		{"vless_grpc", "Vless", "vless", "grpc", "", false, 0},
 		{"vless_httpupgrade", "Vless", "vless", "httpupgrade", "", false, 0},
 		{"trojan_tls", "Trojan", "trojan", "tcp", "", false, 0},
+		{"hysteria2_salamander", "Hysteria2", "hysteria", "hysteria", "", false, 0},
 		{"ss2022_aes128", "Shadowsocks", "shadowsocks", "tcp", "2022-blake3-aes-128-gcm", false, 16},
 		{"ss2022_aes256", "Shadowsocks", "shadowsocks", "tcp", "2022-blake3-aes-256-gcm", false, 32},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			echo := echoServer(t)
 			port := availablePort(t)
+			if tc.protocol == "hysteria" {
+				udp, err := net.ListenPacket("udp", "127.0.0.1:0")
+				if err != nil {
+					t.Fatal(err)
+				}
+				port = udp.LocalAddr().(*net.UDPAddr).Port
+				udp.Close()
+			}
 			server, state := panelAPI(t, port)
 			key := base64.StdEncoding.EncodeToString(make([]byte, tc.keyBytes))
 			sort := 11
 			if tc.nodeType == "Trojan" {
 				sort = 14
+			} else if tc.nodeType == "Hysteria2" {
+				sort = 15
 			} else if tc.nodeType == "Shadowsocks" {
 				sort = 1
 			}
-			state.overrides.Store(map[string]any{"sort": sort, "enable_vless": tc.nodeType == "Vless", "network": tc.network, "cipher": tc.cipher, "server_key": key})
+			options := map[string]any{"sort": sort, "enable_vless": tc.nodeType == "Vless", "network": tc.network, "cipher": tc.cipher, "server_key": key}
+			mask := map[string]any{"type": "salamander", "settings": map[string]string{"password": "loopback-test-mask"}}
+			if tc.protocol == "hysteria" {
+				options["hysteria2"] = map[string]any{"version": 2, "udpIdleTimeout": 60, "finalmask": map[string]any{"udp": []any{mask}}}
+			}
+			state.overrides.Store(options)
 			cfg := runtimeConfig(server.URL)
 			var pinnedCertificate string
-			if tc.protocol == "trojan" {
+			if tc.protocol == "trojan" || tc.protocol == "hysteria" {
 				https := httptest.NewTLSServer(nil)
 				defer https.Close()
 				cert := https.TLS.Certificates[0]
@@ -97,6 +113,13 @@ func TestUpgradedCoreProtocolsAndMux(t *testing.T) {
 				out["settings"] = map[string]any{"servers": []any{map[string]any{"address": "127.0.0.1", "port": port, "password": testUUID}}}
 				out["streamSettings"] = map[string]any{"network": "tcp", "security": "tls", "tlsSettings": map[string]any{"pinnedPeerCertSha256": pinnedCertificate}}
 			}
+			if tc.protocol == "hysteria" {
+				out["settings"] = map[string]any{"version": 2, "address": "127.0.0.1", "port": port}
+				out["streamSettings"] = map[string]any{"network": "hysteria", "security": "tls",
+					"tlsSettings":      map[string]any{"pinnedPeerCertSha256": pinnedCertificate},
+					"hysteriaSettings": map[string]any{"version": 2, "auth": testUUID},
+					"finalmask":        map[string]any{"udp": []any{mask}}}
+			}
 			if tc.mux {
 				out["mux"] = map[string]any{"enabled": true, "concurrency": 2}
 			}
@@ -142,7 +165,7 @@ func TestUpgradedCoreProtocolsAndMux(t *testing.T) {
 				t.Fatalf("policy not applied: %v %v", online, err)
 			}
 			conn.Close()
-			if tc.protocol == "shadowsocks" || tc.mux {
+			if tc.protocol == "shadowsocks" || tc.protocol == "hysteria" || tc.mux {
 				udp, err := net.ListenPacket("udp", "127.0.0.1:0")
 				if err != nil {
 					t.Fatal(err)
