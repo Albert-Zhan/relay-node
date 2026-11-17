@@ -29,6 +29,8 @@ type CustomConfig struct {
 	RealityOpts     *REALITYConfig    `json:"reality-opts"`
 	WSOpts          *WebSocketOptions `json:"ws-opts,omitempty"`
 	GRPCOpts        *GRPCOptions      `json:"grpc-opts,omitempty"`
+	Hysteria2       jsontext.Value    `json:"hysteria2"`
+	PortHopping     *portHopping      `json:"portHopping,omitempty"`
 }
 
 type WebSocketOptions struct {

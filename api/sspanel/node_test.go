@@ -65,6 +65,30 @@ func TestUnsupportedNodesAndTransportsGiveSafeStartupGuidance(t *testing.T) {
 	}
 }
 
+func TestSSPanelHysteria2Node(t *testing.T) {
+	client := New(&api.Config{NodeID: 7})
+	custom := `{"offset_port_node":"8443","offset_port_user":"443","host":"node.example.com","allow_insecure":false,
+		"hysteria2":{"version":2,"udpIdleTimeout":90,"masquerade":{"type":"404"},"finalmask":{"udp":[{"type":"salamander","settings":{"password":"test-mask"}}],"quicParams":{"congestion":"bbr"}},"portHopping":{"enabled":false,"autoConfigureFirewall":false,"ports":""}}}`
+	node, err := client.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(15), CustomConfig: jsontext.Value(custom)})
+	want := api.Hysteria2Config{UDPIdleTimeout: 90, Congestion: "bbr", Salamander: "test-mask"}
+	if err != nil || node.NodeType != "Hysteria2" || !node.EnableTLS || node.Port != 8443 ||
+		node.TransportProtocol != "hysteria" || node.Hysteria2 == nil || *node.Hysteria2 != want {
+		t.Fatalf("Hysteria2 settings were not discovered: %v", err)
+	}
+	for _, input := range []string{
+		`{"offset_port_node":443}`,
+		`{"offset_port_node":443,"security":"none","hysteria2":{"version":2}}`,
+		`{"offset_port_node":443,"hysteria2":{"version":1}}`,
+		`{"offset_port_node":443,"hysteria2":{"version":2,"portHopping":{"enabled":true,"ports":"443-445"}}}`,
+		`{"offset_port_node":443,"hysteria2":{"version":2,"masquerade":{"type":"file","dir":"sensitive-file-path"}}}`,
+	} {
+		_, err := client.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(15), CustomConfig: jsontext.Value(input)})
+		if err == nil || strings.Contains(err.Error(), "sensitive-file-path") {
+			t.Fatalf("expected a safe configuration error, got %v", err)
+		}
+	}
+}
+
 func TestSS2022RejectsWrongMethodAndKeyLengths(t *testing.T) {
 	for _, tc := range []struct {
 		method string

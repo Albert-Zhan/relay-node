@@ -50,6 +50,13 @@ type NodeInfo struct {
 	Headers            map[string]string
 	EnableREALITY      bool
 	REALITYConfig      *REALITYConfig
+	Hysteria2          *Hysteria2Config
+}
+
+type Hysteria2Config struct {
+	UDPIdleTimeout int64
+	Congestion     string
+	Salamander     string
 }
 
 type UserInfo struct {

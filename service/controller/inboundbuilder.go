@@ -110,6 +110,16 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 		} else {
 			proxySetting = &conf.TrojanServerConfig{}
 		}
+	case "Hysteria2":
+		if nodeInfo.Hysteria2 == nil || nodeInfo.TransportProtocol != "hysteria" || !nodeInfo.EnableTLS ||
+			nodeInfo.EnableREALITY || nodeInfo.DisableUDP || config.CertConfig == nil || config.CertConfig.CertMode == "none" {
+			return nil, fmt.Errorf("Hysteria2 requires a QUIC/UDP listener and a TLS certificate")
+		}
+		if config.EnableProxyProtocol {
+			return nil, fmt.Errorf("Hysteria2 expects UDP forwarding without a PROXY protocol header")
+		}
+		protocol = "hysteria"
+		proxySetting = &conf.HysteriaServerConfig{Version: 2}
 	case "Shadowsocks":
 		protocol = "shadowsocks"
 		cipher := strings.ToLower(nodeInfo.CypherMethod)
@@ -142,7 +152,7 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 		proxySetting = ssConfig
 
 	default:
-		return nil, fmt.Errorf("unsupported node type: %s; use Vmess, Vless, Trojan or Shadowsocks (SS2022)", nodeInfo.NodeType)
+		return nil, fmt.Errorf("unsupported node type: %s", nodeInfo.NodeType)
 	}
 
 	if err := marshalSettings(&inboundDetourConfig.Settings, proxySetting); err != nil {
@@ -198,6 +208,20 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 			AcceptProxyProtocol: config.EnableProxyProtocol,
 		}
 		streamSetting.HTTPUPGRADESettings = httpupgradeSettings
+	case "hysteria":
+		h := nodeInfo.Hysteria2
+		if h == nil {
+			return nil, fmt.Errorf("hysteria transport requires Hysteria2 settings")
+		}
+		streamSetting.HysteriaSettings = &conf.HysteriaConfig{Version: 2, UdpIdleTimeout: h.UDPIdleTimeout}
+		streamSetting.FinalMask = &conf.FinalMask{QuicParams: &conf.QuicParamsConfig{Congestion: h.Congestion}}
+		if h.Salamander != "" {
+			mask := conf.Mask{Type: "salamander"}
+			if err := marshalSettings(&mask.Settings, &conf.Salamander{Password: h.Salamander}); err != nil {
+				return nil, fmt.Errorf("invalid Hysteria2 Salamander settings")
+			}
+			streamSetting.FinalMask.Udp = []conf.Mask{mask}
+		}
 	case "splithttp", "xhttp":
 		splithttpSetting := &conf.SplitHTTPConfig{
 			Path: nodeInfo.Path,
