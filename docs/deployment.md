@@ -8,6 +8,25 @@ Linux amd64、arm64 是持续构建目标。节点需要访问面板，客户端
 
 按照[快速开始](../README.md#快速开始)构建并初始化配置，使用 `./dist/relay-node version` 查看构建信息。填写接入信息并准备[证书](certificates.md)后，先校验，再前台启动验证转发。
 
+## Windows 本地开发
+
+Windows 构建用于本地开发，以 `windowsdev` 标签启用。使用 Go 1.27，从源码根目录在 PowerShell 中运行。SQLite 随二进制编译，状态文件使用开发目录继承的 Windows 权限。
+
+```powershell
+$env:CGO_ENABLED = '0'
+go build -tags=windowsdev -o .\dist\relay-node.exe .
+.\dist\relay-node.exe init
+```
+
+在生成的 `config.yml` 填写面板接入信息，再校验与启动。
+
+```powershell
+.\dist\relay-node.exe -c .\config.yml --check
+.\dist\relay-node.exe -c .\config.yml
+```
+
+可用 `go test -tags=windowsdev ./common/trafficqueue` 验证本地队列锁和持久化恢复。
+
 ## systemd
 
 以下以 Debian / Ubuntu 为例，从源码根目录执行。创建运行账户，安装二进制与配置：

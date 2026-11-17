@@ -1,3 +1,5 @@
+//go:build unix || (windows && windowsdev)
+
 // Package trafficqueue stores immutable, bounded traffic batches on the node.
 package trafficqueue
 
@@ -13,7 +15,6 @@ import (
 	"uuid"
 
 	"github.com/Albert-Zhan/relay-node/api"
-	"golang.org/x/sys/unix"
 	_ "modernc.org/sqlite"
 )
 
@@ -47,22 +48,21 @@ func Open(directory string, limit int64, auditLimits ...int64) (*Queue, error) {
 		return nil, err
 	}
 	lockPath := filepath.Join(directory, "traffic.lock")
-	fd, err := unix.Open(lockPath, unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
+	lock, err := openStateFile(lockPath)
 	if err != nil {
 		return nil, err
 	}
-	lock := os.NewFile(uintptr(fd), lockPath)
-	if err = unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+	if err = lockStateFile(lock); err != nil {
 		lock.Close()
 		return nil, errors.New("traffic state directory already in use")
 	}
-	fail := func(err error) (*Queue, error) { lock.Close(); return nil, err }
+	fail := func(err error) (*Queue, error) { closeStateLock(lock); return nil, err }
 	path := filepath.Join(directory, "traffic.db")
-	dbfd, err := unix.Open(path, unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
+	dbFile, err := openStateFile(path)
 	if err != nil {
 		return fail(err)
 	}
-	unix.Close(dbfd)
+	dbFile.Close()
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return fail(errors.New("traffic database must be a regular file"))
@@ -123,7 +123,11 @@ func Open(directory string, limit int64, auditLimits ...int64) (*Queue, error) {
 	}
 	return q, nil
 }
-func (q *Queue) Close() error { err := q.db.Close(); q.lock.Close(); return err }
+func (q *Queue) Close() error {
+	err := q.db.Close()
+	closeStateLock(q.lock)
+	return err
+}
 func (q *Queue) Enqueue(identity, mode string, rows []api.UserTraffic) error {
 	if identity == "" || (mode != "legacy" && mode != "v1" && mode != "v1-timed") || len(rows) == 0 || len(rows) > 500 {
 		return errors.New("invalid traffic batch")
