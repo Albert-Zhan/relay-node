@@ -27,6 +27,14 @@ go build -tags=windowsdev -o .\dist\relay-node.exe .
 
 可用 `go test -tags=windowsdev ./common/trafficqueue` 验证本地队列锁和持久化恢复。
 
+### GoLand
+
+原生 Windows 开发时，打开 Settings → Go → Build Tags，将 Operating System 设为 `windows`，在 Custom tags 填写 `windowsdev`，应用后等待索引完成。
+
+在 Run → Edit Configurations 的 Go Build / Go Test 配置中勾选 Use all custom build tags，也可在 Go tool arguments 添加 `-tags=windowsdev`。
+
+命令行构建成功后，编辑器仍可能提示 `trafficqueue` 仅包含测试并标红 `trafficqueue.Queue`。这是编辑器索引缺少上述标签的表现，构建命令的标签需同步到 GoLand 设置。
+
 ## systemd
 
 以下以 Debian / Ubuntu 为例，从源码根目录执行。创建运行账户，安装二进制与配置：
