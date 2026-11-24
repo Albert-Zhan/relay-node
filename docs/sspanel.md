@@ -28,6 +28,8 @@ SSPanel-UIM 适配以 [Anankke/SSPanel-UIM master](https://github.com/Anankke/SS
 | `POST /mod_mu/users/aliveip?node_id=<id>`   | 上报在线用户 IP                  |
 | `POST /mod_mu/users/detectlog?node_id=<id>` | 上报违规规则结果                 |
 
+RelayPanel 的审计 v2 支持 `protocol: bittorrent` 组合规则（BT 协议或公共 Tracker），命中原因随事件上报。节点仅在面板声明 `extensions.relay_node.audit_rules_version=2` 后请求 v2；旧面板沿用 v1。版本兼容、嗅探要求和清单来源见 [BitTorrent 说明](bittorrent.md)。
+
 请求通过查询参数 `key` 认证。流量倍率由面板入账时计算，后端不重复乘倍率。节点心跳通过用户接口请求更新，不使用系统负载上报接口。
 
 ## 协议范围

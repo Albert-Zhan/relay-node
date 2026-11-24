@@ -13,9 +13,9 @@ import (
 )
 
 type resultKey struct {
-	uid, rule           int
-	destination, action string
-	legacy              bool
+	uid, rule                   int
+	destination, action, reason string
+	legacy                      bool
 }
 type Manager struct {
 	mu      sync.Mutex
@@ -74,6 +74,11 @@ func (m *Manager) GetDetectResultMode(tag string, includeLegacy bool) (*[]api.De
 }
 
 func (m *Manager) Detect(tag, destination, email string) bool {
+	return m.DetectConnection(tag, destination, destination, email, "")
+}
+
+// DetectConnection receives both routing and original targets after core sniffing.
+func (m *Manager) DetectConnection(tag, destination, original, email, protocol string) bool {
 	m.mu.Lock()
 	rules := m.rules[tag]
 	m.mu.Unlock()
@@ -81,7 +86,14 @@ func (m *Manager) Detect(tag, destination, email string) bool {
 	target := audit.NewTarget(destination)
 	for _, r := range rules {
 		matches := false
-		if r.Matcher != nil {
+		reason, matchedDestination := "", destination
+		if r.Matcher != nil && r.Matcher.Kind == "protocol" {
+			matches, reason = r.Matcher.MatchProtocol(destination, protocol)
+			if !matches && original != destination {
+				matches, reason = r.Matcher.MatchProtocol(original, protocol)
+				matchedDestination = original
+			}
+		} else if r.Matcher != nil {
 			matches = r.Matcher.MatchTarget(&target)
 		} else if r.Pattern != nil {
 			matches = r.Pattern.MatchString(destination)
@@ -108,19 +120,19 @@ func (m *Manager) Detect(tag, destination, email string) bool {
 		if err != nil || uid <= 0 {
 			continue
 		}
-		if len(destination) > 512 {
+		if len(matchedDestination) > 512 {
 			m.mu.Lock()
 			m.drop(tag, 1)
 			m.mu.Unlock()
 			continue
 		}
-		keyDestination := destination
+		keyDestination := matchedDestination
 		// Preserve legacy SSPanel's one record per user/rule per interval.
 		// Structured extensions retain destination-specific aggregation.
 		if r.Matcher == nil && r.Action == "" {
 			keyDestination = ""
 		}
-		key := resultKey{uid, r.ID, keyDestination, action, r.Matcher == nil && r.Action == ""}
+		key := resultKey{uid, r.ID, keyDestination, action, reason, r.Matcher == nil && r.Action == ""}
 		now := time.Now().Unix()
 		m.mu.Lock()
 		if m.results[tag] == nil {
@@ -129,7 +141,7 @@ func (m *Manager) Detect(tag, destination, email string) bool {
 		value, exists := m.results[tag][key]
 		if exists || len(m.results[tag]) < 4096 {
 			if !exists {
-				value = api.DetectResult{UID: uid, RuleID: r.ID, EventID: uuid.NewV4().String(), Destination: destination, Action: action, FirstSeen: now}
+				value = api.DetectResult{UID: uid, RuleID: r.ID, EventID: uuid.NewV4().String(), Destination: matchedDestination, Action: action, MatchReason: reason, FirstSeen: now}
 			}
 			if value.Count < 1_000_000_000 {
 				value.Count++

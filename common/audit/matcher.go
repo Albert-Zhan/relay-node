@@ -1,4 +1,4 @@
-// Package audit implements destination rules. It does not inspect payloads or HTTPS paths.
+// Package audit matches destinations and supplied sniffed protocols, not payloads or HTTPS paths.
 package audit
 
 import (
@@ -32,6 +32,11 @@ func Compile(kind, value, action string) (*Matcher, error) {
 	m := &Matcher{Kind: kind, Value: value, Action: action}
 	var err error
 	switch kind {
+	case "protocol":
+		m.Value = strings.ToLower(value)
+		if m.Value != "bittorrent" {
+			err = fmt.Errorf("unsupported application protocol")
+		}
 	case "domain", "domain_suffix":
 		m.Value, err = Domain(value)
 	case "ip":
@@ -115,6 +120,10 @@ func (m *Matcher) Match(destination string) bool {
 }
 
 func (m *Matcher) MatchTarget(target *Target) bool {
+	if m.Kind == "protocol" {
+		matched, _ := matchBitTorrent(target.raw, "")
+		return matched
+	}
 	if m.Kind == "regex" {
 		return m.pattern.MatchString(target.raw)
 	}

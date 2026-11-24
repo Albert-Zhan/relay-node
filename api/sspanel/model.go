@@ -87,6 +87,7 @@ type RuleItem struct {
 }
 
 type IllegalItem struct {
+	MatchReason string `json:"match_reason,omitempty"`
 	ID          int    `json:"list_id"`
 	UID         int    `json:"user_id"`
 	EventID     string `json:"event_id,omitempty"`
