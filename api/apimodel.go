@@ -25,6 +25,7 @@ type Config struct {
 }
 
 type NodeInfo struct {
+	AuditRulesVersion  int
 	UsersStatusVersion int
 	AuditStatusVersion int
 	TrafficVersion     int
@@ -95,6 +96,7 @@ type DetectRule struct {
 }
 
 type DetectResult struct {
+	MatchReason string `json:",omitempty"`
 	UID         int
 	RuleID      int
 	EventID     string
