@@ -28,6 +28,9 @@ func (q *Queue) EnqueueAudit(identity string, rows []api.DetectResult) error {
 	unique := make([]api.DetectResult, 0, len(rows))
 	ids := []any{identity}
 	for _, r := range rows {
+		if r.MatchReason != "" && r.MatchReason != "bittorrent_protocol" && r.MatchReason != "public_tracker" {
+			return errors.New("invalid audit match reason")
+		}
 		if r.UID <= 0 || r.RuleID <= 0 || len(r.EventID) != 36 || len(r.Destination) == 0 || len(r.Destination) > 512 || r.Count <= 0 || r.Count > 1_000_000_000 || r.FirstSeen <= 0 || r.LastSeen < r.FirstSeen || (r.Action != "block" && r.Action != "log") {
 			return errors.New("invalid audit event")
 		}

@@ -186,6 +186,7 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 				ConfigRevision     string                    `json:"config_revision"`
 				UsersStatusVersion int                       `json:"users_status_version"`
 				AuditStatusVersion int                       `json:"audit_status_version"`
+				AuditRulesVersion  int                       `json:"audit_rules_version"`
 			} `json:"relay_node"`
 		}
 		if json.Unmarshal(response.Extensions, &extensions) != nil {
@@ -207,6 +208,10 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 			}
 			node.UsersStatusVersion = ext.UsersStatusVersion
 			node.AuditStatusVersion = ext.AuditStatusVersion
+			if ext.AuditRulesVersion < 0 {
+				return nil, configurationError("invalid audit rules extension")
+			}
+			node.AuditRulesVersion = min(2, ext.AuditRulesVersion)
 			node.TrafficVersion, node.StatusVersion, node.ConfigRevision = ext.TrafficVersion, ext.StatusVersion, ext.ConfigRevision
 		}
 		if ext := extensions.RelayNode; ext != nil && ext.Certificate != nil {

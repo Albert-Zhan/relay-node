@@ -17,6 +17,7 @@ func TestAuditQuotaIsolationIdentityAndAcknowledgement(t *testing.T) {
 		t.Fatal(err)
 	}
 	event := auditEvent()
+	event.MatchReason = "public_tracker"
 	if err = q.EnqueueAudit("panel|1", []api.DetectResult{event}); err != ErrFull {
 		t.Fatal(err)
 	}

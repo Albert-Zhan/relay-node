@@ -215,11 +215,19 @@ func (h *policyHandler) Dispatch(ctx context.Context, link *transport.Link) {
 	outbounds := session.OutboundsFromContext(ctx)
 	if len(outbounds) > 0 {
 		ob := outbounds[len(outbounds)-1]
+		original := ob.Target
+		if ob.OriginalTarget.IsValid() {
+			original = ob.OriginalTarget
+		}
 		dest := ob.Target
 		if ob.RouteTarget.IsValid() {
 			dest = ob.RouteTarget
 		}
-		if h.owner.RuleManager.Detect(in.Tag, dest.String(), in.User.Email) {
+		protocol := ""
+		if content := session.ContentFromContext(ctx); content != nil {
+			protocol = content.Protocol
+		}
+		if h.owner.RuleManager.DetectConnection(in.Tag, dest.String(), original.String(), in.User.Email, protocol) {
 			reject(ctx, link, fmt.Errorf("destination rejected by node rule"))
 			return
 		}

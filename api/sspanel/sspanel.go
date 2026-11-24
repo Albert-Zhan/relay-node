@@ -31,8 +31,9 @@ type APIClient struct {
 }
 
 type clientState struct {
-	mu  sync.RWMutex
-	ctx context.Context
+	mu           sync.RWMutex
+	ctx          context.Context
+	auditVersion int
 }
 
 // New create api instance
@@ -138,6 +139,12 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 	if err != nil {
 		return nil, err
 	}
+	c.state.mu.Lock()
+	if c.state.auditVersion != nodeInfo.AuditRulesVersion {
+		delete(c.eTags, "rules")
+		c.state.auditVersion = nodeInfo.AuditRulesVersion
+	}
+	c.state.mu.Unlock()
 
 	return nodeInfo, nil
 }
@@ -246,12 +253,13 @@ func (c *APIClient) GetNodeRule() (result *[]api.DetectRule, err error) {
 		return nil, c.initErr
 	}
 	ruleList := append([]api.DetectRule{}, c.LocalRuleList...)
+	auditVersion := c.auditVersion()
 	path := "/mod_mu/func/detect_rules"
 	res, err := c.request().
 		SetResult(&Response{}).
 		SetHeader("If-None-Match", c.etag("rules")).
 		SetQueryParam("node_id", strconv.Itoa(c.NodeID)).
-		SetQueryParam("audit_version", "1").
+		SetQueryParam("audit_version", strconv.Itoa(auditVersion)).
 		ForceContentType("application/json").
 		Get(path)
 
@@ -265,7 +273,7 @@ func (c *APIClient) GetNodeRule() (result *[]api.DetectRule, err error) {
 
 	defer func() {
 		if err == nil {
-			c.setETag("rules", res.Header().Get("ETag"))
+			c.setRulesETag(auditVersion, res.Header().Get("ETag"))
 		}
 	}()
 
@@ -288,6 +296,9 @@ func (c *APIClient) GetNodeRule() (result *[]api.DetectRule, err error) {
 			return nil, fmt.Errorf("invalid panel rule ID")
 		}
 		if r.MatchType != "" {
+			if r.MatchType == "protocol" && auditVersion < 2 {
+				return nil, fmt.Errorf("protocol rules require audit version 2")
+			}
 			matcher, e := audit.Compile(r.MatchType, r.Value, r.Action)
 			if e != nil {
 				return nil, fmt.Errorf("invalid panel rule %d: %w", r.ID, e)
@@ -319,10 +330,13 @@ func (c *APIClient) ReportIllegal(detectResultList *[]api.DetectResult) (err err
 
 	data := make([]IllegalItem, len(*detectResultList))
 	for i, r := range *detectResultList {
+		if r.MatchReason != "" && c.auditVersion() < 2 {
+			return errors.New("panel must support audit rules version 2 before reporting BT match reasons")
+		}
 		data[i] = IllegalItem{
 			ID:      r.RuleID,
 			UID:     r.UID,
-			EventID: r.EventID, Destination: r.Destination, Action: r.Action, Count: r.Count, FirstSeen: r.FirstSeen, LastSeen: r.LastSeen,
+			EventID: r.EventID, Destination: r.Destination, Action: r.Action, MatchReason: r.MatchReason, Count: r.Count, FirstSeen: r.FirstSeen, LastSeen: r.LastSeen,
 		}
 	}
 	postData := &PostData{Data: data}
@@ -390,4 +404,26 @@ func (c *APIClient) setETag(key, value string) {
 	c.state.mu.Lock()
 	defer c.state.mu.Unlock()
 	c.eTags[key] = value
+}
+
+func (c *APIClient) auditVersion() int {
+	c.state.mu.RLock()
+	defer c.state.mu.RUnlock()
+	if c.state.auditVersion >= 2 {
+		return 2
+	}
+	return 1
+}
+
+// An older in-flight response must not repopulate a cache invalidated by negotiation.
+func (c *APIClient) setRulesETag(version int, value string) {
+	c.state.mu.Lock()
+	defer c.state.mu.Unlock()
+	current := 1
+	if c.state.auditVersion >= 2 {
+		current = 2
+	}
+	if version == current {
+		c.eTags["rules"] = value
+	}
 }
