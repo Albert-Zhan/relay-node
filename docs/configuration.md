@@ -20,6 +20,8 @@ NodeID: 1
 
 用户密码、UUID、SS2022 用户密钥及限制由用户接口提供。面板字段见[面板对接](sspanel.md)。
 
+RelayPanel 中转线路可通过 `extensions.relay_node.listen_ip_version=1` 与 `listen_ip` 下发该节点的私网 IPv4 监听地址。该地址优先于本地 `Backend.ListenIP`，只覆盖相应节点入站，不改变 WAN 出站来源。接口和回程由独立的 [RelayForward](https://github.com/Albert-Zhan/relay-forward) Agent 管理；隧道地址未就绪时节点会等待/重试。移除线路后恢复本地监听设置，普通 SSPanel 节点不受影响。
+
 ## 多节点
 
 用 `Nodes` 列表替代顶部三个字段，两种写法不能混用。同一面板和节点 ID 不允许重复：

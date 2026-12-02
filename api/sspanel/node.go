@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"github.com/Albert-Zhan/relay-node/api"
@@ -178,6 +179,8 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	if len(response.Extensions) > 0 && string(response.Extensions) != "null" {
 		var extensions struct {
 			RelayNode *struct {
+				ListenIPVersion    int                       `json:"listen_ip_version"`
+				ListenIP           string                    `json:"listen_ip"`
 				Version            int                       `json:"version"`
 				Certificate        *api.CertificateReference `json:"certificate"`
 				TrafficVersion     int                       `json:"traffic_version"`
@@ -193,6 +196,13 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 			return nil, configurationError("invalid node extensions")
 		}
 		if ext := extensions.RelayNode; ext != nil {
+			if ext.ListenIPVersion != 0 || ext.ListenIP != "" {
+				ip, err := netip.ParseAddr(ext.ListenIP)
+				if ext.ListenIPVersion != 1 || err != nil || !ip.Is4() || !ip.IsPrivate() {
+					return nil, configurationError("managed listen IP requires version 1 and a private IPv4 tunnel address")
+				}
+				node.ListenIP = ip.String()
+			}
 			if ext.TrafficTimeVersion < 0 || ext.TrafficTimeVersion > 1 || (ext.TrafficTimeVersion > 0 && ext.TrafficVersion != 1) {
 				return nil, configurationError("unsupported traffic time extension")
 			}

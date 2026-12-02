@@ -35,8 +35,12 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 	}
 	inboundDetourConfig := &conf.InboundDetourConfig{}
 	// Build Listen IP address
-	if config.ListenIP != "" {
-		ipAddress := net.ParseAddress(config.ListenIP)
+	listenIP := config.ListenIP
+	if nodeInfo.ListenIP != "" {
+		listenIP = nodeInfo.ListenIP
+	}
+	if listenIP != "" {
+		ipAddress := net.ParseAddress(listenIP)
 		inboundDetourConfig.ListenOn = &conf.Address{Address: ipAddress}
 	}
 
