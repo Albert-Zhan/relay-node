@@ -37,3 +37,21 @@ func TestUserRuntimeFieldsRequirePanelCapability(t *testing.T) {
 		}
 	}
 }
+
+func TestTunnelListenerAcknowledgementRequiresReadyInbound(t *testing.T) {
+	c, _, client := trafficController(t)
+	capture := &runtimeCapture{fakeAPI: client}
+	c.apiClient = capture
+	c.nodeInfo = &api.NodeInfo{StatusVersion: 1, ListenIP: "10.200.0.2"}
+	c.running, c.plans = true, []handlerPlan{{}}
+	for _, dirty := range []bool{true, false, true} {
+		c.nodeDirty = dirty
+		c.reportRuntimeContext(context.Background())
+		if dirty && (capture.status.ListenIPVersion != 0 || capture.status.ListenIP != "") {
+			t.Fatal("unready listener was acknowledged", capture.status)
+		}
+		if !dirty && (capture.status.ListenIPVersion != 1 || capture.status.ListenIP != "10.200.0.2") {
+			t.Fatal("ready listener was not acknowledged", capture.status)
+		}
+	}
+}

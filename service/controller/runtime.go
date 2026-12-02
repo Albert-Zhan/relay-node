@@ -39,6 +39,9 @@ func (c *Controller) reportRuntimeContext(ctx context.Context) {
 		state = "degraded"
 	}
 	status := api.RuntimeStatus{RulesDisabled: c.config.DisableGetRule, ObservedAt: time.Now().Unix(), State: state, ListenerReady: ready, AppliedConfigRevision: c.appliedConfigRevision, AppliedRulesRevision: c.appliedRulesRevision, RelayNodeVersion: api.RuntimeVersion, CoreVersion: core.Version(), ReportInterval: c.config.UpdatePeriodic, LastError: c.syncError, TrafficError: c.trafficError, StorageError: c.storageError}
+	if ready && c.nodeInfo.ListenIP != "" {
+		status.ListenIPVersion, status.ListenIP = 1, c.nodeInfo.ListenIP
+	}
 	if c.nodeInfo.UsersStatusVersion == 1 {
 		status.UsersStatusVersion = 1
 		status.AppliedUsersRevision = c.appliedUsersRevision
