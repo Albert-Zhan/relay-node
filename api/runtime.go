@@ -18,6 +18,8 @@ type RuntimeClient interface {
 	FetchedRulesRevision() string
 }
 type RuntimeStatus struct {
+	ListenIPVersion      int        `json:"listen_ip_version,omitempty"`
+	ListenIP             string     `json:"listen_ip,omitempty"`
 	UsersStatusVersion   int        `json:"users_status_version,omitempty"`
 	AppliedUsersRevision string     `json:"applied_users_revision,omitempty"`
 	UsersError           string     `json:"users_error,omitempty"`
