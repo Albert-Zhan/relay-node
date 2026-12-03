@@ -55,6 +55,7 @@ NodeID: 1
 | [面板对接](docs/sspanel.md) | RelayPanel、SSPanel-UIM、协议与传输 |
 | [使用说明](docs/usage.md) | 命令、配置同步、重载与停止 |
 | [证书管理](docs/certificates.md) | 面板托管、本地文件与 ACME |
+| [托管出站与分流](docs/egress.md) | 出站、网站分流、发布确认与 HTTPS 检测 |
 | [计量与运行状态](docs/reliability.md) | SQLite 队列、重试、状态确认与故障边界 |
 | [故障排查](docs/troubleshooting.md) | 连接、监听、证书与计量问题 |
 

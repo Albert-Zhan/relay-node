@@ -179,6 +179,7 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	if len(response.Extensions) > 0 && string(response.Extensions) != "null" {
 		var extensions struct {
 			RelayNode *struct {
+				RoutingVersion     int                       `json:"routing_version"`
 				ListenIPVersion    int                       `json:"listen_ip_version"`
 				ListenIP           string                    `json:"listen_ip"`
 				Version            int                       `json:"version"`
@@ -196,6 +197,10 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 			return nil, configurationError("invalid node extensions")
 		}
 		if ext := extensions.RelayNode; ext != nil {
+			if ext.RoutingVersion < 0 || ext.RoutingVersion > 1 {
+				return nil, configurationError("unsupported managed routing version")
+			}
+			node.RoutingVersion = ext.RoutingVersion
 			if ext.ListenIPVersion != 0 || ext.ListenIP != "" {
 				ip, err := netip.ParseAddr(ext.ListenIP)
 				if ext.ListenIPVersion != 1 || err != nil || !ip.Is4() || !ip.IsPrivate() {

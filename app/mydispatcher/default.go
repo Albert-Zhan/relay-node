@@ -11,10 +11,12 @@ import (
 	coreoutbound "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
+	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/transport"
 
+	"github.com/Albert-Zhan/relay-node/common/egress"
 	"github.com/Albert-Zhan/relay-node/common/limiter"
 	"github.com/Albert-Zhan/relay-node/common/rule"
 )
@@ -24,6 +26,7 @@ import (
 // require its concrete type. Every outbound, including custom routes, passes
 // through this manager.
 type DefaultDispatcher struct {
+	Egress *egress.Manager
 	outbound.Manager
 	Limiter     *limiter.Limiter
 	RuleManager *rule.Manager
@@ -137,7 +140,24 @@ func (d *DefaultDispatcher) GetHandler(tag string) outbound.Handler {
 }
 
 func (d *DefaultDispatcher) GetDefaultHandler() outbound.Handler {
-	return d.wrap(d.Manager.GetDefaultHandler(), true)
+	handler := d.Manager.GetDefaultHandler()
+	if handler == nil {
+		handler = unavailableDefaultHandler{}
+	}
+	return d.wrap(handler, true)
+}
+
+// Removing the core's first handler clears its default pointer. A live node
+// still has its own default outbound and must remain usable.
+type unavailableDefaultHandler struct{}
+
+func (unavailableDefaultHandler) Start() error                         { return nil }
+func (unavailableDefaultHandler) Close() error                         { return nil }
+func (unavailableDefaultHandler) Tag() string                          { return "" }
+func (unavailableDefaultHandler) SenderSettings() *serial.TypedMessage { return nil }
+func (unavailableDefaultHandler) ProxySettings() *serial.TypedMessage  { return nil }
+func (unavailableDefaultHandler) Dispatch(ctx context.Context, link *transport.Link) {
+	reject(ctx, link, fmt.Errorf("default outbound is unavailable"))
 }
 
 func (d *DefaultDispatcher) ListHandlers(ctx context.Context) []outbound.Handler {
@@ -231,6 +251,27 @@ func (h *policyHandler) Dispatch(ctx context.Context, link *transport.Link) {
 			reject(ctx, link, fmt.Errorf("destination rejected by node rule"))
 			return
 		}
+	}
+	if h.owner.Egress != nil && len(outbounds) > 0 {
+		ob := outbounds[len(outbounds)-1]
+		if !h.owner.Egress.Guard(in.Tag, ob.Target, ob.OriginalTarget) {
+			reject(ctx, link, fmt.Errorf("private destination rejected"))
+			return
+		}
+		selected, ok := h.owner.Egress.Resolve(handler.Tag(), ob.Target.Network.String() == "udp")
+		if !ok {
+			reject(ctx, link, fmt.Errorf("selected outbound is unavailable or does not support UDP"))
+			return
+		}
+		if selected != handler.Tag() {
+			handler = h.owner.Manager.GetHandler(selected)
+			if handler == nil {
+				reject(ctx, link, fmt.Errorf("fallback outbound missing"))
+				return
+			}
+		}
+		release := h.owner.Egress.Acquire(handler.Tag())
+		defer release()
 	}
 	ip := ""
 	if in.Source.Address != nil {

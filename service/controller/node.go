@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/common/egress"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/core"
 )
@@ -87,6 +88,12 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 			return rollback(err)
 		}
 		installed = append(installed, handlerPlan{out: plan.out})
+	}
+	if c.routingConfig != nil && c.dispatcher.Egress != nil {
+		if err := c.dispatcher.Egress.Apply(c.ctx, c.Identity(), tag, *c.routingConfig, c.config.AllowPrivateIP); err != nil {
+			return rollback(err)
+		}
+		c.appliedRoutingRevision = c.routingConfig.Revision()
 	}
 	for _, plan := range plans {
 		if err := c.addInbound(plan.in); err != nil {
@@ -342,28 +349,31 @@ func (c *Controller) protocolUsers(users *[]api.UserInfo, node *api.NodeInfo) ([
 // Snapshot holds already validated state for rollback without requiring a
 // working panel connection after a configuration switch fails.
 type Snapshot struct {
-	appliedRulesRevision string
-	appliedUsersRevision string
-	client               api.API
-	config               *Config
-	node                 *api.NodeInfo
-	users                []api.UserInfo
-	plans                []handlerPlan
-	rules                []api.DetectRule
-	suspended            bool
-	waitingCertificate   bool
+	routingConfig          *egress.Config
+	appliedRoutingRevision string
+	appliedRulesRevision   string
+	appliedUsersRevision   string
+	client                 api.API
+	config                 *Config
+	node                   *api.NodeInfo
+	users                  []api.UserInfo
+	plans                  []handlerPlan
+	rules                  []api.DetectRule
+	suspended              bool
+	waitingCertificate     bool
 }
 
 func (c *Controller) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return Snapshot{client: c.apiClient, config: c.config, appliedRulesRevision: c.appliedRulesRevision, appliedUsersRevision: c.appliedUsersRevision,
+	return Snapshot{routingConfig: c.routingConfig, appliedRoutingRevision: c.appliedRoutingRevision, client: c.apiClient, config: c.config, appliedRulesRevision: c.appliedRulesRevision, appliedUsersRevision: c.appliedUsersRevision,
 		node: c.nodeInfo, users: append([]api.UserInfo{}, (*c.userList)...),
 		plans: c.plans, rules: append([]api.DetectRule{}, c.rules...), suspended: c.suspended, waitingCertificate: c.waitingCertificate}
 }
 
 func Restore(server *core.Instance, s Snapshot) *Controller {
 	c := New(server, s.client, s.config)
+	c.routingConfig, c.appliedRoutingRevision = s.routingConfig, s.appliedRoutingRevision
 	c.nodeInfo, c.userList, c.plans, c.rules = s.node, &s.users, s.plans, s.rules
 	c.appliedRulesRevision = s.appliedRulesRevision
 	c.appliedUsersRevision = s.appliedUsersRevision
