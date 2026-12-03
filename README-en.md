@@ -61,6 +61,7 @@ Detailed guides are currently in Chinese.
 | [Panel integration](docs/sspanel.md) | RelayPanel, SSPanel-UIM, protocols and transports |
 | [Usage](docs/usage.md) | Commands, synchronization, reloads and shutdown |
 | [Certificates](docs/certificates.md) | Panel-managed certificates, local files and ACME |
+| [Managed egress](docs/egress.md) | Website routing, publication, DNS and HTTPS probes |
 | [Accounting and runtime](docs/reliability.md) | SQLite queues, retries, acknowledgements and failure behavior |
 | [Troubleshooting](docs/troubleshooting.md) | Panel access, listeners, certificates and accounting |
 

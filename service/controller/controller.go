@@ -10,6 +10,7 @@ import (
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
+	"github.com/Albert-Zhan/relay-node/common/egress"
 	"github.com/Albert-Zhan/relay-node/common/mylego"
 	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
 	log "github.com/sirupsen/logrus"
@@ -27,6 +28,9 @@ type LimitInfo struct {
 // Controller owns independent configuration, reporting and audit persistence
 // workers. mu protects state; panel requests release it while in flight.
 type Controller struct {
+	routingConfig            *egress.Config
+	appliedRoutingRevision   string
+	routingError             string
 	auditError               string
 	auditStorageError        string
 	auditDropPending         int64
@@ -142,6 +146,9 @@ func (c *Controller) PrepareContext(parent context.Context) error {
 	}
 	c.nodeInfo, c.userList = node, users
 	c.Tag = c.buildNodeTag()
+	if err := c.fetchRouting(); err != nil {
+		return err
+	}
 	c.plans, err = c.prepareNode(node, c.Tag)
 	if err != nil {
 		var pending *api.CertificatePendingError
@@ -215,10 +222,11 @@ func (c *Controller) StartContext(parent context.Context) error {
 		c.appliedRulesRevision = revision
 	}
 	c.trafficSample = time.Now()
-	c.wg.Add(3)
+	c.wg.Add(4)
 	go c.run()
 	go c.runReports()
 	go c.runAudit()
+	go c.runEgress()
 	return nil
 }
 
@@ -233,6 +241,7 @@ func (c *Controller) run() {
 			return
 		case <-ticker.C:
 			err := c.nodeInfoMonitor()
+			c.syncRouting()
 			c.mu.Lock()
 			c.syncError = ""
 			if err != nil {
