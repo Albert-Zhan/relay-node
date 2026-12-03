@@ -29,7 +29,10 @@ import (
 )
 
 type target struct {
+	healthMu   sync.Mutex
 	probeAfter time.Time
+	failures   int
+	successes  int
 	id         uint64
 	udp        bool
 	fallback   string
@@ -280,8 +283,11 @@ func (m *Manager) Apply(ctx context.Context, key, inbound string, config Config,
 			if t == nil || t.fallback != fallback {
 				nextTarget := &target{id: o.ID, udp: o.UDP, fallback: fallback, probeAfter: time.Now().Add(time.Duration(15+hash[0]%45) * time.Second)}
 				if t != nil {
+					t.healthMu.Lock()
 					nextTarget.health.Store(t.health.Load())
 					nextTarget.probeAfter = t.probeAfter
+					nextTarget.failures, nextTarget.successes = t.failures, t.successes
+					t.healthMu.Unlock()
 				}
 				t = nextTarget
 			}
@@ -452,42 +458,6 @@ func (m *Manager) Health(key string) []Health {
 		}
 	}
 	return rows
-}
-
-func (m *Manager) Check(ctx context.Context, key string) {
-	checked := 0
-	m.mu.Lock()
-	m.collectRetired()
-	b, ok := m.bindings[key]
-	m.mu.Unlock()
-	if !ok {
-		return
-	}
-	for _, o := range b.config.Outbounds {
-		if checked >= 2 {
-			return
-		}
-		tag := b.tags[o.ID]
-		t := m.current.Load().targets[tag]
-		if t == nil || time.Now().Before(t.probeAfter) {
-			continue
-		}
-		if old := t.health.Load(); old != nil && time.Since(time.Unix(old.CheckedAt, 0)) < 5*time.Minute {
-			continue
-		}
-		select {
-		case m.probeSlots <- struct{}{}:
-		default:
-			return
-		}
-		h := m.probeHTTP(ctx, tag, o.ID, ProbeURL)
-		<-m.probeSlots
-		checked++
-		if ctx.Err() != nil {
-			return
-		}
-		t.health.Store(&h)
-	}
 }
 
 func (m *Manager) Probe(ctx context.Context, job ProbeJob) Health {
