@@ -31,6 +31,7 @@ type Controller struct {
 	routingConfig            *egress.Config
 	appliedRoutingRevision   string
 	routingError             string
+	waitingRouting           bool // Cold-start route failures keep only this node closed.
 	auditError               string
 	auditStorageError        string
 	auditDropPending         int64
@@ -147,7 +148,8 @@ func (c *Controller) PrepareContext(parent context.Context) error {
 	c.nodeInfo, c.userList = node, users
 	c.Tag = c.buildNodeTag()
 	if err := c.fetchRouting(); err != nil {
-		return err
+		c.waitingRouting = true
+		c.logger.WithError(err).Warn("Managed routing is unavailable; this node will retry without a listener")
 	}
 	c.plans, err = c.prepareNode(node, c.Tag)
 	if err != nil {
@@ -193,7 +195,9 @@ func (c *Controller) StartContext(parent context.Context) error {
 		c.ctx, c.cancel = context.WithCancel(parent)
 		c.bindContext(c.ctx)
 	}
-	if c.suspended && c.waitingCertificate && len(c.plans) == 0 {
+	if c.waitingRouting {
+		// Keep the configuration and reporting workers alive, without a listener.
+	} else if c.suspended && c.waitingCertificate && len(c.plans) == 0 {
 		// Start the polling worker while issuance is pending, without opening TLS.
 	} else if c.suspended {
 		if err := c.suspendNode(); err != nil {
@@ -205,14 +209,21 @@ func (c *Controller) StartContext(parent context.Context) error {
 		}
 	} else {
 		if err := c.installNode(c.nodeInfo, c.userList, c.Tag, c.plans); err != nil {
-			return err
+			var routing *routingActivationError
+			if !errors.As(err, &routing) {
+				return err
+			}
+			c.waitingRouting = true
+			c.nodeDirty = len(c.cleanupPlans) > 0
+			c.routingError = "routing_apply_failed"
+			c.logger.WithError(err).Warn("Managed routing activation failed; this node will retry without a listener")
 		}
 	}
 	if err := c.UpdateRule(c.Tag, c.rules); err != nil {
 		return err
 	}
 	c.running = true
-	if !c.suspended {
+	if !c.suspended && !c.waitingRouting {
 		c.appliedConfigRevision = c.nodeInfo.ConfigRevision
 		if revision := c.fetchedUsersRevision(); revision != "" {
 			c.appliedUsersRevision = revision
@@ -241,7 +252,9 @@ func (c *Controller) run() {
 			return
 		case <-ticker.C:
 			err := c.nodeInfoMonitor()
-			c.syncRouting()
+			if err == nil || !c.RoutingPending() {
+				c.syncRouting()
+			}
 			c.mu.Lock()
 			c.syncError = ""
 			if err != nil {
@@ -340,7 +353,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 	}()
 	if c.nodeDirty {
 		repair := c.restoreNode
-		if c.suspended {
+		if c.suspended || c.waitingRouting {
 			repair = c.suspendNode
 		}
 		if err := repair(); err != nil {
@@ -381,7 +394,13 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 	} else if err := validateNode(node, users); err != nil {
 		return err
 	}
-	if c.suspended {
+	if c.waitingRouting {
+		// Fresh node/user responses authorize a later routing recovery. Do not
+		// install users or a listener until syncRouting validates the candidate.
+		c.nodeInfo, c.userList = node, users
+		c.Tag = c.buildNodeTag()
+		c.suspended = false
+	} else if c.suspended {
 		if err := c.resumeNode(node, users); err != nil {
 			return err
 		}
@@ -416,7 +435,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		return err
 	}
 	applyingUsers = false
-	if c.prepared && !c.suspended {
+	if c.prepared && !c.suspended && !c.waitingRouting {
 		c.appliedConfigRevision = c.nodeInfo.ConfigRevision
 		c.appliedUsersRevision = c.fetchedUsersRevision()
 		c.usersError = ""

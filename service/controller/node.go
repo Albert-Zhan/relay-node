@@ -91,9 +91,8 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 	}
 	if c.routingConfig != nil && c.dispatcher.Egress != nil {
 		if err := c.dispatcher.Egress.Apply(c.ctx, c.Identity(), tag, *c.routingConfig, c.config.AllowPrivateIP); err != nil {
-			return rollback(err)
+			return rollback(&routingActivationError{err})
 		}
-		c.appliedRoutingRevision = c.routingConfig.Revision()
 	}
 	for _, plan := range plans {
 		if err := c.addInbound(plan.in); err != nil {
@@ -113,6 +112,9 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 			c.pendingCertificateStatus = &status
 			break
 		}
+	}
+	if c.routingConfig != nil {
+		c.appliedRoutingRevision = c.routingConfig.Revision()
 	}
 	return nil
 }
@@ -349,6 +351,8 @@ func (c *Controller) protocolUsers(users *[]api.UserInfo, node *api.NodeInfo) ([
 // Snapshot holds already validated state for rollback without requiring a
 // working panel connection after a configuration switch fails.
 type Snapshot struct {
+	waitingRouting         bool
+	routingError           string
 	routingConfig          *egress.Config
 	appliedRoutingRevision string
 	appliedRulesRevision   string
@@ -366,13 +370,14 @@ type Snapshot struct {
 func (c *Controller) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return Snapshot{routingConfig: c.routingConfig, appliedRoutingRevision: c.appliedRoutingRevision, client: c.apiClient, config: c.config, appliedRulesRevision: c.appliedRulesRevision, appliedUsersRevision: c.appliedUsersRevision,
+	return Snapshot{waitingRouting: c.waitingRouting, routingError: c.routingError, routingConfig: c.routingConfig, appliedRoutingRevision: c.appliedRoutingRevision, client: c.apiClient, config: c.config, appliedRulesRevision: c.appliedRulesRevision, appliedUsersRevision: c.appliedUsersRevision,
 		node: c.nodeInfo, users: append([]api.UserInfo{}, (*c.userList)...),
 		plans: c.plans, rules: append([]api.DetectRule{}, c.rules...), suspended: c.suspended, waitingCertificate: c.waitingCertificate}
 }
 
 func Restore(server *core.Instance, s Snapshot) *Controller {
 	c := New(server, s.client, s.config)
+	c.waitingRouting, c.routingError = s.waitingRouting, s.routingError
 	c.routingConfig, c.appliedRoutingRevision = s.routingConfig, s.appliedRoutingRevision
 	c.nodeInfo, c.userList, c.plans, c.rules = s.node, &s.users, s.plans, s.rules
 	c.appliedRulesRevision = s.appliedRulesRevision

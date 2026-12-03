@@ -9,23 +9,38 @@ import (
 	"github.com/Albert-Zhan/relay-node/common/egress"
 )
 
+type routingActivationError struct{ error }
+
+func (e *routingActivationError) Unwrap() error { return e.error }
+
 func (c *Controller) fetchRouting() error {
 	if c.nodeInfo.RoutingVersion != 1 {
 		return nil
 	}
 	client, ok := c.apiClient.(api.RoutingClient)
 	if !ok || c.dispatcher.Egress == nil {
+		c.routingError = "routing_apply_failed"
 		return errors.New("managed routing requires updated node components")
 	}
 	bundle, err := client.GetRouting()
 	if err != nil {
+		c.routingError = "routing_fetch_failed"
 		return err
 	}
 	if err = c.dispatcher.Egress.Validate(c.ctx, c.Identity(), c.Tag, bundle.Config, c.config.AllowPrivateIP); err != nil {
+		c.routingError = "routing_apply_failed"
 		return err
 	}
 	c.routingConfig = &bundle.Config
+	c.routingError = ""
 	return nil
+}
+
+// RoutingPending identifies a prepared node that cannot safely open a listener.
+func (c *Controller) RoutingPending() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.waitingRouting
 }
 
 // The configuration worker calls this after node synchronization, so listener
@@ -46,21 +61,43 @@ func (c *Controller) syncRouting() {
 		return
 	}
 	c.mu.Lock()
-	tag, identity, allow := c.Tag, c.Identity(), c.config.AllowPrivateIP
+	tag, identity, allow, waiting := c.Tag, c.Identity(), c.config.AllowPrivateIP, c.waitingRouting
 	c.mu.Unlock()
 	if c.dispatcher.Egress == nil {
 		err = errors.New("routing manager missing")
+	} else if waiting {
+		err = c.dispatcher.Egress.Validate(c.ctx, identity, tag, bundle.Config, allow)
 	} else {
 		err = c.dispatcher.Egress.Apply(c.ctx, identity, tag, bundle.Config, allow)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.ctx.Err() != nil {
+		return
+	}
 	if err != nil {
 		c.routingError = "routing_apply_failed"
 		c.logger.WithError(err).Warn("Managed routing update rejected; retaining the previous snapshot")
 		return
 	}
 	c.routingConfig = &bundle.Config
+	if waiting {
+		previousRevision := c.appliedRoutingRevision
+		if err = c.resumeNode(c.nodeInfo, c.userList); err != nil {
+			c.appliedRoutingRevision = previousRevision
+			c.routingError = "routing_apply_failed"
+			var pending *api.CertificatePendingError
+			if errors.As(err, &pending) {
+				c.waitingCertificate = true
+			}
+			c.logger.WithError(err).Warn("Managed routing recovery did not open a listener; will retry")
+			return
+		}
+		c.waitingRouting = false
+		c.appliedConfigRevision = c.nodeInfo.ConfigRevision
+		c.appliedUsersRevision = c.fetchedUsersRevision()
+		c.usersError = ""
+	}
 	c.appliedRoutingRevision = bundle.Revision
 	c.routingError = ""
 }
