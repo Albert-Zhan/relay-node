@@ -14,6 +14,7 @@ import (
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/common/audit"
+	"github.com/Albert-Zhan/relay-node/common/egress"
 	"github.com/go-resty/resty/v2"
 )
 
@@ -33,6 +34,7 @@ type APIClient struct {
 type clientState struct {
 	mu           sync.RWMutex
 	ctx          context.Context
+	routing      *egress.Bundle
 	auditVersion int
 }
 

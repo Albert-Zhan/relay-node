@@ -175,6 +175,13 @@ func (p *Panel) Reload(config *Config) error {
 		p.activateDialer()
 		return fmt.Errorf("reload rejected: %w", err)
 	}
+	for _, c := range candidate.controllers {
+		if c.RoutingPending() {
+			candidate.Close()
+			p.activateDialer()
+			return fmt.Errorf("reload rejected: managed routing is unavailable for node %s", c.Identity())
+		}
+	}
 	p.activateDialer()
 	oldConfig := p.panelConfig
 	snapshots := make([]controller.Snapshot, 0, len(p.controllers))

@@ -14,6 +14,9 @@ import (
 )
 
 func (c *APIClient) certificateRequest(method, path string, body any, out any) error {
+	return c.certificateRequestHeaders(method, path, body, out, nil)
+}
+func (c *APIClient) certificateRequestHeaders(method, path string, body any, out any, headers http.Header) error {
 	if c.initErr != nil {
 		return c.initErr
 	}
@@ -42,6 +45,9 @@ func (c *APIClient) certificateRequest(method, path string, body any, out any) e
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Key)
 	req.Header.Set("Content-Type", "application/json")
+	for key, values := range headers {
+		req.Header[key] = values
+	}
 	hc := c.client.GetClient()
 	client := &http.Client{Timeout: hc.Timeout, Transport: hc.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
@@ -54,6 +60,9 @@ func (c *APIClient) certificateRequest(method, path string, body any, out any) e
 	defer res.Body.Close()
 	if res.StatusCode == 409 && method == http.MethodGet && path == "/api/node/v1/certificate" {
 		return &api.CertificatePendingError{}
+	}
+	if res.StatusCode == http.StatusNotModified && method == http.MethodGet && path == "/api/node/v1/routing" {
+		return errRoutingNotModified
 	}
 	if res.StatusCode != 200 {
 		return fmt.Errorf("managed node API returned HTTP %d", res.StatusCode)

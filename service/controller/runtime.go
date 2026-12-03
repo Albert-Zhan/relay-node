@@ -28,17 +28,25 @@ func (c *Controller) reportRuntimeContext(ctx context.Context) {
 		return
 	}
 	state := "running"
-	ready := c.running && !c.suspended && !c.nodeDirty && len(c.plans) > 0
+	ready := c.running && !c.suspended && !c.waitingRouting && !c.nodeDirty && len(c.plans) > 0
 	if !c.running {
 		state = "stopped"
 	} else if c.waitingCertificate {
 		state = "waiting_certificate"
 	} else if c.suspended {
 		state = "suspended"
-	} else if c.nodeDirty || c.syncError != "" {
+	} else if c.waitingRouting || c.nodeDirty || c.syncError != "" || c.routingError != "" {
 		state = "degraded"
 	}
 	status := api.RuntimeStatus{RulesDisabled: c.config.DisableGetRule, ObservedAt: time.Now().Unix(), State: state, ListenerReady: ready, AppliedConfigRevision: c.appliedConfigRevision, AppliedRulesRevision: c.appliedRulesRevision, RelayNodeVersion: api.RuntimeVersion, CoreVersion: core.Version(), ReportInterval: c.config.UpdatePeriodic, LastError: c.syncError, TrafficError: c.trafficError, StorageError: c.storageError}
+	if c.nodeInfo.RoutingVersion == 1 {
+		status.RoutingVersion = 1
+		status.AppliedRoutingRevision = c.appliedRoutingRevision
+		status.RoutingError = c.routingError
+		if c.dispatcher.Egress != nil {
+			status.RoutingHealth = c.dispatcher.Egress.Health(c.Identity())
+		}
+	}
 	if ready && c.nodeInfo.ListenIP != "" {
 		status.ListenIPVersion, status.ListenIP = 1, c.nodeInfo.ListenIP
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
 	_ "github.com/Albert-Zhan/relay-node/cmd/distro/all"
+	"github.com/Albert-Zhan/relay-node/common/egress"
 	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
 	"github.com/Albert-Zhan/relay-node/service/controller"
 	"github.com/xtls/xray-core/app/dispatcher"
@@ -153,6 +154,7 @@ func (p *Panel) loadCore(panelConfig *Config) (*core.Instance, error) {
 		return nil, fmt.Errorf("failed to create instance: %s", err)
 	}
 
+	server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher).Egress = egress.NewManager(server, coreRouterConfig, panelConfig.RouteConfigPath != "" || panelConfig.OutboundConfigPath != "" || panelConfig.InboundConfigPath != "")
 	return server, nil
 }
 
