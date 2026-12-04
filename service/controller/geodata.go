@@ -53,7 +53,9 @@ func (c *Controller) prepareGeo(p *geoReceipt) *geoReceipt {
 	} else if c.dispatcher.Egress.Validate(ctx, identity, tag, candidate.Config, allow) != nil {
 		code = "candidate_invalid"
 	}
-	if c.ctx.Err() != nil {
+	if ctx.Err() != nil {
+		// An expired preparation slot is retried on a later poll. It is not a
+		// failed resource version and must not roll back the whole deployment.
 		return nil
 	}
 	receipt := &geoReceipt{egress.GeoPreparation{DeploymentID: candidate.DeploymentID, Revision: candidate.Revision, Error: code}, candidate.ExpiresAt}
