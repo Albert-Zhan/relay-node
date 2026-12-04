@@ -30,12 +30,13 @@ func (c *APIClient) GetGeoCandidate() (*egress.GeoCandidate, error) {
 }
 func (c *APIClient) ReportGeoPreparation(in egress.GeoPreparation) error {
 	var out struct {
-		OK bool `json:"ok"`
+		OK           bool   `json:"ok"`
+		DeploymentID uint64 `json:"deployment_id"`
 	}
 	if err := c.certificateRequest(http.MethodPost, "/api/node/v1/geodata/prepared", in, &out); err != nil {
 		return err
 	}
-	if !out.OK {
+	if !out.OK || out.DeploymentID != in.DeploymentID {
 		return errors.New("Geo preparation was not acknowledged")
 	}
 	return nil

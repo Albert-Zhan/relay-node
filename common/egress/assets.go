@@ -43,6 +43,7 @@ func checkAsset(path, sha string) bool {
 // EnsureResources downloads only managed, SHA-pinned files through the node's
 // authenticated panel client. Validation and atomic rename precede activation.
 func EnsureResources(ctx context.Context, cfg Config, open func(context.Context, string) (io.ReadCloser, error)) error {
+	cfg = cfg.Clone()
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
