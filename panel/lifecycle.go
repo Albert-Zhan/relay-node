@@ -3,6 +3,8 @@ package panel
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/api/sspanel"
@@ -224,4 +226,47 @@ func (p *Panel) adopt(other *Panel) {
 	p.pendingAudits = other.pendingAudits
 	p.pendingAuditDrops = other.pendingAuditDrops
 	p.Running, p.prepared, p.pending = other.Running, other.prepared, other.pending
+}
+
+// Preflight fetches the real panel configuration and compiles routing and
+// certificates without opening listeners or reporting a successful deployment.
+func (p *Panel) Preflight() error {
+	if err := p.Prepare(); err != nil {
+		return err
+	}
+	defer p.Close()
+	for i, c := range p.controllers {
+		if err := c.PreflightError(); err != nil {
+			return fmt.Errorf("node %d: %w", i, err)
+		}
+	}
+	root := os.Getenv("XRAY_LOCATION_ASSET")
+	if root == "" {
+		root = "."
+	}
+	dir := filepath.Join(root, "egress-assets")
+	if err := os.MkdirAll(dir, 0750); err != nil {
+		return fmt.Errorf("Geo cache directory is not writable")
+	}
+	f, err := os.CreateTemp(dir, "preflight-*")
+	if err != nil {
+		return fmt.Errorf("Geo cache directory is not writable")
+	}
+	name := f.Name()
+	defer os.Remove(name)
+	syncErr := f.Sync()
+	closeErr := f.Close()
+	if syncErr != nil || closeErr != nil {
+		return fmt.Errorf("Geo cache persistence check failed")
+	}
+	if p.panelConfig.StateDir != "" {
+		q, err := trafficqueue.Open(p.panelConfig.StateDir, int64(p.panelConfig.TrafficQueueLimitMiB)<<20, int64(p.panelConfig.AuditQueueLimitMiB)<<20)
+		if err != nil {
+			return fmt.Errorf("traffic queue preflight: %w", err)
+		}
+		if err = q.Close(); err != nil {
+			return err
+		}
+	}
+	return nil
 }

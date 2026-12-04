@@ -179,6 +179,7 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	if len(response.Extensions) > 0 && string(response.Extensions) != "null" {
 		var extensions struct {
 			RelayNode *struct {
+				GeodataVersion     int                       `json:"geodata_version"`
 				RoutingVersion     int                       `json:"routing_version"`
 				ListenIPVersion    int                       `json:"listen_ip_version"`
 				ListenIP           string                    `json:"listen_ip"`
@@ -200,6 +201,10 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 			if ext.RoutingVersion < 0 || ext.RoutingVersion > 1 {
 				return nil, configurationError("unsupported managed routing version")
 			}
+			if ext.GeodataVersion < 0 || ext.GeodataVersion > 1 || ext.GeodataVersion == 1 && ext.RoutingVersion != 1 {
+				return nil, configurationError("unsupported managed Geo version")
+			}
+			node.GeodataVersion = ext.GeodataVersion
 			node.RoutingVersion = ext.RoutingVersion
 			if ext.ListenIPVersion != 0 || ext.ListenIP != "" {
 				ip, err := netip.ParseAddr(ext.ListenIP)
