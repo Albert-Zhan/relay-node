@@ -27,6 +27,11 @@ func (c *Controller) fetchRouting() error {
 		c.routingError = "routing_fetch_failed"
 		return err
 	}
+	c.attemptedRoutingRevision = bundle.Revision
+	if err = c.ensureGeo(c.ctx, bundle.Config, c.apiClient); err != nil {
+		c.routingError = "routing_apply_failed"
+		return err
+	}
 	if err = c.dispatcher.Egress.Validate(c.ctx, c.Identity(), c.Tag, bundle.Config, c.config.AllowPrivateIP); err != nil {
 		c.routingError = "routing_apply_failed"
 		return err
@@ -62,8 +67,10 @@ func (c *Controller) syncRouting() {
 	}
 	c.mu.Lock()
 	tag, identity, allow, waiting := c.Tag, c.Identity(), c.config.AllowPrivateIP, c.waitingRouting
+	c.attemptedRoutingRevision = bundle.Revision
 	c.mu.Unlock()
-	if c.dispatcher.Egress == nil {
+	if err = c.ensureGeo(c.ctx, bundle.Config, c.requestClient(c.ctx)); err != nil {
+	} else if c.dispatcher.Egress == nil {
 		err = errors.New("routing manager missing")
 	} else if waiting {
 		err = c.dispatcher.Egress.Validate(c.ctx, identity, tag, bundle.Config, allow)
@@ -112,6 +119,8 @@ func (c *Controller) runEgress() {
 		expires int64
 	}
 	pending := map[string]pendingResult{}
+	var pendingGeo *geoReceipt
+	lastCleanup := time.Time{}
 	for {
 		c.mu.Lock()
 		supported := c.nodeInfo != nil && c.nodeInfo.RoutingVersion == 1 && !c.suspended
@@ -147,7 +156,12 @@ func (c *Controller) runEgress() {
 						}
 					}
 				}
+				pendingGeo = c.prepareGeo(pendingGeo)
 				c.dispatcher.Egress.Check(c.ctx, identity)
+				if time.Since(lastCleanup) > time.Hour {
+					_ = c.dispatcher.Egress.CleanupAssets(time.Now())
+					lastCleanup = time.Now()
+				}
 			}
 		}
 		select {

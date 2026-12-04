@@ -48,8 +48,9 @@ type Rule struct {
 }
 
 type Asset struct {
-	SHA256 string `json:"sha256"`
-	URL    string `json:"url,omitempty"`
+	SHA256  string `json:"sha256"`
+	URL     string `json:"url,omitempty"`
+	Managed bool   `json:"managed,omitempty"`
 }
 
 type Config struct {
@@ -60,6 +61,7 @@ type Config struct {
 	Outbounds         []Outbound `json:"outbounds"`
 	Rules             []Rule     `json:"rules"`
 	Geosite           *Asset     `json:"geosite,omitempty"`
+	GeoIP             *Asset     `json:"geoip,omitempty"`
 }
 
 type Bundle struct {
@@ -98,6 +100,10 @@ func (c Config) Clone() Config {
 	if c.Geosite != nil {
 		asset := *c.Geosite
 		c.Geosite = &asset
+	}
+	if c.GeoIP != nil {
+		asset := *c.GeoIP
+		c.GeoIP = &asset
 	}
 	return c
 }
@@ -206,7 +212,7 @@ func (r *Rule) Validate() error {
 		if err == nil {
 			r.Value = prefix.Masked().String()
 		}
-	case "geosite":
+	case "geosite", "geoip":
 		if !regexp.MustCompile(`^[a-z0-9][a-z0-9@!_-]{0,127}$`).MatchString(r.Value) {
 			err = errors.New("invalid geosite category")
 		}
@@ -242,7 +248,7 @@ func (c *Config) Validate() error {
 	if c.Version != Version || (c.FailurePolicy != "block" && c.FailurePolicy != "direct") || len(c.Outbounds) > 16 || len(c.Rules) > 256 {
 		return errors.New("invalid routing version, failure policy or size")
 	}
-	if !c.Enabled && (len(c.Outbounds) > 0 || len(c.Rules) > 0 || c.DefaultOutboundID != 0 || c.Geosite != nil) {
+	if !c.Enabled && (len(c.Outbounds) > 0 || len(c.Rules) > 0 || c.DefaultOutboundID != 0 || c.Geosite != nil || c.GeoIP != nil) {
 		return errors.New("disabled routing must be empty")
 	}
 	seen := map[uint64]bool{0: true}
@@ -259,7 +265,7 @@ func (c *Config) Validate() error {
 	if !seen[c.DefaultOutboundID] {
 		return errors.New("default outbound not found")
 	}
-	geosite := false
+	geosite, geoip := false, false
 	for i := range c.Rules {
 		r := &c.Rules[i]
 		if err := r.Validate(); err != nil {
@@ -269,6 +275,7 @@ func (c *Config) Validate() error {
 			return errors.New("rule outbound not found")
 		}
 		geosite = geosite || r.MatchType == "geosite"
+		geoip = geoip || r.MatchType == "geoip"
 	}
 	slices.SortStableFunc(c.Rules, func(a, b Rule) int { return a.Priority - b.Priority })
 	slices.SortFunc(c.Outbounds, func(a, b Outbound) int {
@@ -283,18 +290,52 @@ func (c *Config) Validate() error {
 	if geosite && c.Geosite == nil {
 		return errors.New("geosite rules require a pinned asset")
 	}
-	if c.Geosite != nil {
-		sum, e := hex.DecodeString(c.Geosite.SHA256)
-		if e != nil || len(sum) != 32 || strings.ToLower(c.Geosite.SHA256) != c.Geosite.SHA256 {
-			return errors.New("invalid geosite SHA256")
+	if geoip && c.GeoIP == nil {
+		return errors.New("geoip rules require a pinned asset")
+	}
+	for _, asset := range []*Asset{c.Geosite, c.GeoIP} {
+		if asset == nil {
+			continue
 		}
-		if c.Geosite.URL != "" {
-			if err := ValidateProbeURL(c.Geosite.URL); err != nil {
+		sum, e := hex.DecodeString(asset.SHA256)
+		if e != nil || len(sum) != 32 || strings.ToLower(asset.SHA256) != asset.SHA256 {
+			return errors.New("invalid Geo asset SHA256")
+		}
+		if asset.Managed && asset.URL != "" {
+			return errors.New("managed assets cannot use an external URL")
+		}
+		if asset.URL != "" {
+			if err := ValidateProbeURL(asset.URL); err != nil {
 				return errors.New("asset URL must be public HTTPS")
 			}
 		}
 	}
 	return nil
+}
+
+// GeoCandidate is a node-scoped, non-active snapshot used to validate a rollout.
+type GeoCandidate struct {
+	DeploymentID uint64 `json:"deployment_id"`
+	Revision     string `json:"revision"`
+	ExpiresAt    int64  `json:"expires_at"`
+	Config       Config `json:"config"`
+}
+
+type GeoPreparation struct {
+	DeploymentID uint64 `json:"deployment_id"`
+	Revision     string `json:"revision"`
+	Error        string `json:"error"`
+}
+
+func (c Config) ManagedAssets() []*Asset {
+	assets := []*Asset{}
+	for _, a := range []*Asset{c.Geosite, c.GeoIP} {
+		if a != nil && a.Managed {
+			copy := *a
+			assets = append(assets, &copy)
+		}
+	}
+	return assets
 }
 
 func PrivateIP(ip netip.Addr) bool {

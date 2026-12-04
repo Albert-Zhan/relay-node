@@ -25,12 +25,15 @@ import (
 var (
 	cfgFile     string
 	checkConfig bool
+	preflight   bool
 	rootCmd     = &cobra.Command{Use: "relay-node", SilenceUsage: true, RunE: func(_ *cobra.Command, _ []string) error { return run() }}
 )
 
 func init() {
+	rootCmd.Flags().BoolVar(&preflight, "preflight", false, "Fetch and compile panel configuration without opening listeners (stop the running node first)")
 	rootCmd.PersistentFlags().StringVarP(&cfgFile, "config", "c", "config.yml", "Configuration file")
 	rootCmd.Flags().BoolVar(&checkConfig, "check", false, "Validate local configuration without contacting panels or opening listeners")
+	rootCmd.MarkFlagsMutuallyExclusive("check", "preflight")
 }
 
 func readConfig(filename string) (*panel.Config, error) {
@@ -121,6 +124,13 @@ func run() (err error) {
 	}
 	log.SetReportCaller(cfg.LogConfig.Level == "debug")
 	p := panel.New(cfg)
+	if preflight {
+		if err := p.Preflight(); err != nil {
+			return err
+		}
+		fmt.Println("Preflight passed: panel configuration, routing resources, certificates and local storage. Live forwarding, UDP, playback and failure recovery still require acceptance tests.")
+		return nil
+	}
 	if err := p.Start(); err != nil {
 		return err
 	}
