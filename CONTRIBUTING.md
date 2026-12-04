@@ -2,7 +2,7 @@
 
 [项目首页](README.md) · [使用文档](docs/README.md) · [本地调试](dev/README.md)
 
-使用 `go.mod` 指定的工具链，在 `dev` 开发和验证，通过 PR 合入 `main`。Go module 为 `github.com/Albert-Zhan/relay-node`，构建产物为 `relay-node`。
+使用 `go.mod` 指定的工具链，通过分支和 PR 开发验证；共享修改同步至 `main` 与 `licensed`，保留授权版独立校验。Go module 为 `github.com/Albert-Zhan/relay-node`，构建产物为 `relay-node`。
 
 ## 代码结构
 
@@ -29,7 +29,7 @@ python3 scripts/test_vulnerability_baseline.py
 bash scripts/security.sh
 ```
 
-`test.sh` 检查格式、模块、vet、普通测试和 race，构建后验证 CLI 初始化与配置校验。race 需要支持的本机目标与 C 编译器；必要时可用 `RELAY_NODE_RACE=0` 跳过，并在 PR 中注明。漏洞扫描说明见 [security/README.md](security/README.md)。
+`test.sh` 检查格式、模块、vet、普通测试和 race，构建后验证 CLI 初始化与配置校验。race 需要支持的本机目标与 C 编译器；必要时可用 `RELAY_NODE_RACE=0` 跳过，并在 PR 中注明。HY2 的已知上游 race 和升级要求见[部署说明](docs/deployment.md#hy2-已知限制)，遇到该竞态不可将测试标为全部通过。漏洞扫描说明见 [security/README.md](security/README.md)。
 
 默认测试使用本地 HTTP/TCP、内存 Redis 和临时证书。`integration` 标签中的证书演示可能访问真实 CA，只在专用测试环境运行。交互调试见[模拟面板](dev/README.md)；与实际节点、客户端的联调由 [RelayPanel 贡献指南](https://github.com/Albert-Zhan/relay-panel/blob/main/CONTRIBUTING.md)说明。
 

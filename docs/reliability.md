@@ -23,7 +23,7 @@ RelayPanel 通过 `extensions.relay_node.traffic_version=1` 声明幂等接口�
 
 面板在同一事务内核对批次回执、累计流量与计费，并保存回执。重复提交同一批次不会重复计费，同 ID 携带不同正文会被拒绝。应保留面板回执，避免重试失去去重依据。
 
-声明 `traffic_time_version=1` 时，批次携带封存时间 `collected_at`，面板据此选择历史倍率和当地时段，日统计归入 UTC 日期。每批使用一个倍率，上传与下载分别保留千分之一字节余数，使分批计费保持一致。详情见 [RelayPanel 时段倍率](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/user-activity.md)。
+声明 `traffic_time_version=1` 时，批次携带封存时间 `collected_at`，面板据此选择历史倍率和当地时段，日统计按面板站点日期归档。每批使用一个倍率，上传与下载分别保留千分之一字节余数，使分批计费保持一致。详情见 [RelayPanel 时段倍率](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/user-activity.md)。
 
 SSPanel-UIM 使用 `/mod_mu/users/traffic`，同样有本地持久队列，但接口没有批次去重能力，响应丢失后的重试可能重复计费。节点上报原始字节，倍率由面板处理。
 
@@ -51,3 +51,9 @@ RelayPanel 声明相应能力后，节点上报运行状态、实际应用的配
 
 用户撤权与节点暂停行为见[使用说明](usage.md#面板同步)。
 
+
+## 在线记录
+
+在线 IP 是短期状态，不写入持久上报队列。每次最多发送 1,000 条用户/IP 记录，逐批确认；预算耗尽或失败后保留最后确认位置，下轮在新快照中继续并循环覆盖，避免大列表尾部持续遗漏。响应丢失允许重复上报，同一记录只刷新最近时间。Node 重启后重新采集，不恢复历史在线快照。
+
+面板保留最近 180 秒的已接收记录，并在 Redis 端筛选和分页。在线列表与实际连接数、物理设备数不同；大规模上报还需验证完整刷新周期能覆盖 180 秒窗口。

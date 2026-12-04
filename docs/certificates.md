@@ -1,6 +1,6 @@
 # TLS 证书管理
 
-[配置参考](configuration.md#tls-证书) · [RelayPanel 证书设置](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/certificates.md)
+[文档目录](README.md) · [配置参考](configuration.md#tls-证书) · [RelayPanel 证书设置](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/certificates.md)
 
 普通 TLS 节点按面板声明选择证书来源。REALITY、SS2022 及未启用 TLS 的节点无需普通 TLS 证书。
 
