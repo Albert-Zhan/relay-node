@@ -64,7 +64,7 @@ func TestManagedGeoCandidateDoesNotSwitchLiveRouting(t *testing.T) {
 				w.WriteHeader(503)
 				return
 			}
-			json.MarshalWrite(w, map[string]any{"ok": true})
+			json.MarshalWrite(w, map[string]any{"ok": true, "deployment_id": receipt.DeploymentID})
 		case "/api/node/v1/status":
 			mu.Lock()
 			json.UnmarshalRead(r.Body, &last)
@@ -117,7 +117,7 @@ func TestManagedGeoCandidateDoesNotSwitchLiveRouting(t *testing.T) {
 		t.Fatal("preparation interrupted forwarding", err)
 	}
 }
-func TestOnlinePreflightDownloadsResourcesWithoutListener(t *testing.T) {
+func TestOnlinePreflightChecksStorageWithoutListener(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XRAY_LOCATION_ASSET", root)
 	port := availablePort(t)
