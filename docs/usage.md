@@ -20,7 +20,7 @@ relay-node x25519
 
 `init` 生成 `ApiHost`、`ApiKey`、`NodeID`，`--full` 添加可选后端参数。输出默认采用 `--config`，也可用 `--output` 指定。父目录必须存在，文件权限为 `0600`，已有文件不会被覆盖。
 
-`--check` 检查 YAML、连接字段和基础核心设置；实际启动后才从面板读取协议、用户及证书，并建立监听。
+`--check` 检查 YAML、连接字段和基础核心设置；在线 `--preflight` 可在停服后检查面板下发内容，具体步骤见[部署前检查](deployment.md#部署前检查与验收)；正常启动后才建立监听。
 
 ## 面板同步
 
@@ -50,4 +50,4 @@ docker compose logs --tail 100 -f relay-node
 
 SIGINT / SIGTERM 停止轮询与受控连接，采集计量并尝试最终上报。多节点及 ACME 操作可能延长停止时间。持久队列、重试与数据边界见[计量与运行状态](reliability.md)。
 
-来源 IP 数不等于物理设备数；在线列表保留最近两分钟记录。访问审计匹配连接目标，规则和日志在 [RelayPanel](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/detection.md) 管理。普通日志不记录面板正文、API 密钥和用户凭据，`Log.Level: debug` 也不启用 HTTP 抓包。
+来源 IP 数不等于物理设备数；Node 采样保留近期来源 IP，面板展示最近 180 秒收到的记录，详见[在线记录](reliability.md#在线记录)。访问审计匹配连接目标，规则和日志在 [RelayPanel](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/detection.md) 管理。普通日志不记录面板正文、API 密钥和用户凭据，`Log.Level: debug` 也不启用 HTTP 抓包。
