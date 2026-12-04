@@ -112,8 +112,8 @@ func (c *Controller) syncRouting() {
 func (c *Controller) runEgress() {
 	defer c.wg.Done()
 	interval := time.Duration(max(15, c.config.UpdatePeriodic)) * time.Second
-	timer := time.NewTicker(interval)
-	defer timer.Stop()
+	schedule := newPollSchedule(interval, c.Identity()+"|egress")
+	defer schedule.Stop()
 	type pendingResult struct {
 		result  egress.ProbeResult
 		expires int64
@@ -164,10 +164,8 @@ func (c *Controller) runEgress() {
 				}
 			}
 		}
-		select {
-		case <-c.ctx.Done():
+		if !schedule.Wait(c.ctx) {
 			return
-		case <-timer.C:
 		}
 	}
 }

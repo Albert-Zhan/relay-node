@@ -234,46 +234,39 @@ func (c *Controller) Start() error {
 
 func (c *Controller) run() {
 	defer c.wg.Done()
-	ticker := time.NewTicker(time.Duration(c.config.UpdatePeriodic) * time.Second)
-	defer ticker.Stop()
+	schedule := newPollSchedule(time.Duration(c.config.UpdatePeriodic)*time.Second, c.Identity()+"|configuration")
+	defer schedule.Stop()
 	lastCert := time.Now()
-	for {
-		select {
-		case <-c.ctx.Done():
-			return
-		case <-ticker.C:
-			err := c.nodeInfoMonitor()
-			if err == nil || !c.RoutingPending() {
-				c.syncRouting()
+	for schedule.Wait(c.ctx) {
+		err := c.nodeInfoMonitor()
+		if err == nil || !c.RoutingPending() {
+			c.syncRouting()
+		}
+		c.mu.Lock()
+		c.syncError = ""
+		if err != nil {
+			c.syncError = "configuration_sync_failed"
+		}
+		c.mu.Unlock()
+		if err != nil {
+			c.logger.WithError(err).Warn("Configuration sync failed; will retry")
+		}
+		if c.ctx.Err() == nil && time.Since(lastCert) >= time.Duration(c.config.UpdatePeriodic)*time.Minute {
+			if err := c.certMonitor(); err != nil {
+				c.logger.WithError(err).Warn("Certificate renewal failed")
 			}
-			c.mu.Lock()
-			c.syncError = ""
-			if err != nil {
-				c.syncError = "configuration_sync_failed"
-			}
-			c.mu.Unlock()
-			if err != nil {
-				c.logger.WithError(err).Warn("Configuration sync failed; will retry")
-			}
-			if c.ctx.Err() == nil && time.Since(lastCert) >= time.Duration(c.config.UpdatePeriodic)*time.Minute {
-				if err := c.certMonitor(); err != nil {
-					c.logger.WithError(err).Warn("Certificate renewal failed")
-				}
-				lastCert = time.Now()
-			}
+			lastCert = time.Now()
 		}
 	}
 }
 func (c *Controller) runReports() {
 	defer c.wg.Done()
-	ticker := time.NewTicker(time.Duration(c.config.UpdatePeriodic) * time.Second)
-	defer ticker.Stop()
+	schedule := newPollSchedule(time.Duration(c.config.UpdatePeriodic)*time.Second, c.Identity()+"|reports")
+	defer schedule.Stop()
 	for {
 		c.reportCycle()
-		select {
-		case <-c.ctx.Done():
+		if !schedule.Wait(c.ctx) {
 			return
-		case <-ticker.C:
 		}
 	}
 }
