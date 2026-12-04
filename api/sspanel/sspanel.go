@@ -32,6 +32,8 @@ type APIClient struct {
 }
 
 type clientState struct {
+	onlineMu     sync.Mutex
+	onlineAfter  *api.OnlineUser
 	mu           sync.RWMutex
 	ctx          context.Context
 	routing      *egress.Bundle
@@ -204,27 +206,7 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 // ReportNodeOnlineUsers reports online user ip
 func (c *APIClient) ReportNodeOnlineUsers(onlineUserList *[]api.OnlineUser) (err error) {
 	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_online") }()
-
-	data := make([]OnlineUser, len(*onlineUserList))
-	for i, user := range *onlineUserList {
-		data[i] = OnlineUser{UID: user.UID, IP: user.IP}
-	}
-
-	postData := &PostData{Data: data}
-	path := "/mod_mu/users/aliveip"
-	res, err := c.request().
-		SetQueryParam("node_id", strconv.Itoa(c.NodeID)).
-		SetBody(postData).
-		SetResult(&Response{}).
-		ForceContentType("application/json").
-		Post(path)
-
-	_, err = c.parseResponse(res, path, err)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return c.reportOnline(onlineUserList)
 }
 
 // ReportUserTraffic reports the user traffic

@@ -2,10 +2,15 @@
 
 [项目首页](../README.md) · [English](../README-en.md)
 
-首次使用按“[构建并运行](../README.md#快速开始) → [配置](configuration.md) → [部署](deployment.md)”进行。使用 SSPanel-UIM 或设置自定义协议时，先核对[面板对接](sspanel.md)。
+| 场景 | 文档 |
+| --- | --- |
+| 安装与上线 | [部署、预检和验收](deployment.md) |
+| 本地参数 | [配置参考](configuration.md)、[最小配置](../release/config/config.yml.example)、[完整示例](../release/config/config.full.yml.example) |
+| 面板与协议 | [RelayPanel / SSPanel 对接](sspanel.md) |
+| 运行维护 | [命令、同步与重载](usage.md)、[故障排查](troubleshooting.md) |
+| 证书 | [托管、本地与 ACME](certificates.md) |
+| 出站与资源 | [托管分流](egress.md)、[Geo 来源与缓存](geodata.md) |
+| 计量与审计 | [队列与运行状态](reliability.md)、[BitTorrent 与 Tracker](bittorrent.md) |
+| 开发 | [贡献指南](https://github.com/Albert-Zhan/relay-node/blob/licensed/CONTRIBUTING.md)、[模拟面板](https://github.com/Albert-Zhan/relay-node/blob/licensed/dev/README.md)、[漏洞检查](../security/README.md) |
 
-- 授权：[服务部署、签发与续期](https://github.com/Albert-Zhan/license-server)。
-- 日常操作：[命令与同步](usage.md)、[证书管理](certificates.md)。
-- 运行诊断：[计量与运行状态](reliability.md)、[故障排查](troubleshooting.md)。
-- 配置模板：[最小配置](../release/config/config.yml.example)、[后端参数示例](../release/config/config.full.yml.example)。
-- 参与开发：[贡献指南（在线）](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md)、[模拟面板（在线）](https://github.com/Albert-Zhan/relay-node/blob/main/dev/README.md)、[漏洞检查](../security/README.md)。
+每项功能的参数和运行边界集中在对应页面；发行历史以 Git 提交与 Release 为准。

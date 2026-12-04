@@ -1,6 +1,6 @@
 # 托管出站与分流
 
-RelayPanel 的所有者可在“出站与分流”中管理最终访问网站的出口，为每个节点发布一份策略。支持 SOCKS5、VLESS TCP + TLS / REALITY（可选 Vision 流控），以及域名、IP、CIDR 和固定版本 GeoSite 条件。完整操作见 [RelayPanel 出站与分流](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/egress.md)。
+[文档目录](README.md) · RelayPanel 的所有者可在“出站与分流”中管理最终访问网站的出口，为每个节点发布一份策略。支持 SOCKS5、VLESS TCP + TLS / REALITY（可选 Vision 流控），以及域名、IP、CIDR 和固定版本 GeoSite / GeoIP 条件。完整操作见 [RelayPanel 出站与分流](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/egress.md)。
 
 ## 接入与同步
 
@@ -18,7 +18,7 @@ RelayPanel 的所有者可在“出站与分流”中管理最终访问网站的
 
 路由按优先级从小到大匹配，同优先级保留顺序，首条命中生效。默认出口可为本节点的原默认出站，也可为指定代理。规则不额外解析域名来匹配 IP 条件；域名尽量交给最终出口解析。仅有 IP 且无法嗅探到域名时，不能保证域名规则命中。
 
-GeoSite / GeoIP 资源必须固定 SHA256。托管资源经节点自身凭证从面板下载，手动 GeoSite 仍可复用同摘要本地文件或使用固定 HTTPS 直链。大小限制、候选预检、缓存清理和上线检查见 [托管 Geo 与上线预检](geodata.md)。
+GeoSite / GeoIP 资源必须固定 SHA256。托管资源经节点自身凭证从面板下载，手动 GeoSite 仍可复用同摘要本地文件或使用固定 HTTPS 直链。大小限制、候选预检、缓存清理和上线检查见 [托管 Geo 资源](geodata.md)。
 
 资源下载、校验或分类构建失败不会切换当前路由。只使用域名、IP、CIDR 条件时不需要 `.dat` 文件。
 

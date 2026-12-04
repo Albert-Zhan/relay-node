@@ -4,7 +4,7 @@
 
 基于 Xray-core 的节点后端，与 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 配套，也支持 SSPanel-UIM WebAPI。节点填写面板地址、API 密钥和节点 ID，协议、端口、用户及限制由面板下发。
 
-RelayNode 负责代理转发、用户策略、流量与在线 IP 上报；搭配 RelayPanel 可使用托管证书、访问审计、幂等计量和运行状态确认。项目处于开发阶段，尚未经过正式环境验证。
+RelayNode 负责代理转发、用户策略、流量与在线 IP 上报；搭配 RelayPanel 可使用托管证书、访问审计、幂等计量和运行状态确认。
 
 ## 协议支持
 
@@ -16,7 +16,7 @@ RelayNode 负责代理转发、用户策略、流量与在线 IP 上报；搭配
 | Hysteria2 | QUIC / UDP + TLS，多用户认证，可选 Salamander |
 | SS2022 | AES-128 / AES-256，多用户 TCP / UDP |
 
-REALITY 支持 TCP/RAW、gRPC 和 XHTTP。传统 SS 多端口、TUIC、`h2/http` 传输和 `security: xtls` 不支持。具体组合与面板字段见[面板对接](docs/sspanel.md)。
+REALITY 支持 TCP/RAW、gRPC 和 XHTTP。传统 SS 多端口、TUIC、`h2/http` 传输和 `security: xtls` 不支持。具体组合与面板字段见[面板对接](docs/sspanel.md)，HY2 的已知上游竞态见[部署前验收](docs/deployment.md#hy2-已知限制)。
 
 ## 快速开始
 
@@ -48,7 +48,7 @@ NodeID: 1
 ./dist/relay-node -c config.yml
 ```
 
-`--check` 仅校验本地配置；正常启动需要授权服务和面板均可访问。多节点与可选后端参数见[配置参考](docs/configuration.md)。
+`--check` 仅校验本地配置。在线预检与真实转发验证见[部署前验收](docs/deployment.md#部署前检查与验收)；正常启动需要授权服务和面板均可访问。多节点与可选后端参数见[配置参考](docs/configuration.md)。
 
 ## 文档
 
@@ -60,6 +60,8 @@ NodeID: 1
 | [使用说明](docs/usage.md) | 命令、配置同步、重载与停止 |
 | [证书管理](docs/certificates.md) | 面板托管、本地文件与 ACME |
 | [托管出站与分流](docs/egress.md) | 出站、网站分流、发布确认与 HTTPS 检测 |
+| [Geo 资源](docs/geodata.md) | 数据来源、固定版本下载与缓存清理 |
+| [部署前验收](docs/deployment.md#部署前检查与验收) | 配套能力、在线预检与已知限制 |
 | [计量与运行状态](docs/reliability.md) | SQLite 队列、重试、状态确认与故障边界 |
 | [故障排查](docs/troubleshooting.md) | 连接、监听、证书与计量问题 |
 
@@ -73,5 +75,3 @@ bash scripts/security.sh
 代码结构、验证和发布见[贡献指南](CONTRIBUTING.md)，本地调试见[模拟面板](dev/README.md)。
 
 本项目采用 [MPL-2.0](LICENSE)。感谢 XrayR、Xray-core、SSPanel-UIM 及相关依赖的维护者。
-
-面板统一 Geo 版本、灰度更新与上线预检查：[托管 Geo 与上线预检](docs/geodata.md)。
