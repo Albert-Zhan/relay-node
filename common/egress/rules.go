@@ -39,6 +39,8 @@ func (m *Manager) buildRules(all map[string]binding) (*router.Config, error) {
 				rule["domain"] = []string{"domain:" + r.Value}
 			case "geosite":
 				rule["domain"] = []string{"ext:" + b.asset + ":" + r.Value}
+			case "geoip":
+				rule["ip"] = []string{"ext:" + b.geoIP + ":" + r.Value}
 			case "ip", "cidr":
 				rule["ip"] = []string{r.Value}
 			}

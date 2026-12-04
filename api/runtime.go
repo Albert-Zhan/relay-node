@@ -21,26 +21,28 @@ type RuntimeClient interface {
 	FetchedRulesRevision() string
 }
 type RuntimeStatus struct {
-	RoutingVersion         int             `json:"routing_version,omitempty"`
-	AppliedRoutingRevision string          `json:"applied_routing_revision,omitempty"`
-	RoutingError           string          `json:"routing_error,omitempty"`
-	RoutingHealth          []egress.Health `json:"routing_health,omitempty"`
-	ListenIPVersion        int             `json:"listen_ip_version,omitempty"`
-	ListenIP               string          `json:"listen_ip,omitempty"`
-	UsersStatusVersion     int             `json:"users_status_version,omitempty"`
-	AppliedUsersRevision   string          `json:"applied_users_revision,omitempty"`
-	UsersError             string          `json:"users_error,omitempty"`
-	AuditStatusVersion     int             `json:"audit_status_version,omitempty"`
-	AuditPendingEvents     int64           `json:"audit_pending_events,omitempty"`
-	AuditPendingHits       int64           `json:"audit_pending_hits,omitempty"`
-	AuditStorageBytes      int64           `json:"audit_storage_bytes,omitempty"`
-	AuditBufferedEvents    int64           `json:"audit_buffered_events,omitempty"`
-	AuditBufferedHits      int64           `json:"audit_buffered_hits,omitempty"`
-	AuditDroppedTotal      int64           `json:"audit_dropped_total,omitempty"`
-	AuditOldestPendingAt   *time.Time      `json:"audit_oldest_pending_at,omitempty"`
-	AuditLastSuccessAt     *time.Time      `json:"audit_last_success_at,omitempty"`
-	AuditLastError         string          `json:"audit_last_error,omitempty"`
-	AuditStorageError      string          `json:"audit_storage_error,omitempty"`
+	GeodataVersion           int             `json:"geodata_version,omitempty"`
+	AttemptedRoutingRevision string          `json:"attempted_routing_revision,omitempty"`
+	RoutingVersion           int             `json:"routing_version,omitempty"`
+	AppliedRoutingRevision   string          `json:"applied_routing_revision,omitempty"`
+	RoutingError             string          `json:"routing_error,omitempty"`
+	RoutingHealth            []egress.Health `json:"routing_health,omitempty"`
+	ListenIPVersion          int             `json:"listen_ip_version,omitempty"`
+	ListenIP                 string          `json:"listen_ip,omitempty"`
+	UsersStatusVersion       int             `json:"users_status_version,omitempty"`
+	AppliedUsersRevision     string          `json:"applied_users_revision,omitempty"`
+	UsersError               string          `json:"users_error,omitempty"`
+	AuditStatusVersion       int             `json:"audit_status_version,omitempty"`
+	AuditPendingEvents       int64           `json:"audit_pending_events,omitempty"`
+	AuditPendingHits         int64           `json:"audit_pending_hits,omitempty"`
+	AuditStorageBytes        int64           `json:"audit_storage_bytes,omitempty"`
+	AuditBufferedEvents      int64           `json:"audit_buffered_events,omitempty"`
+	AuditBufferedHits        int64           `json:"audit_buffered_hits,omitempty"`
+	AuditDroppedTotal        int64           `json:"audit_dropped_total,omitempty"`
+	AuditOldestPendingAt     *time.Time      `json:"audit_oldest_pending_at,omitempty"`
+	AuditLastSuccessAt       *time.Time      `json:"audit_last_success_at,omitempty"`
+	AuditLastError           string          `json:"audit_last_error,omitempty"`
+	AuditStorageError        string          `json:"audit_storage_error,omitempty"`
 
 	ObservedAt            int64      `json:"observed_at"`
 	State                 string     `json:"state"`

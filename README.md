@@ -69,3 +69,5 @@ bash scripts/security.sh
 代码结构、验证和发布见[贡献指南](CONTRIBUTING.md)，本地调试见[模拟面板](dev/README.md)。
 
 本项目采用 [MPL-2.0](LICENSE)。感谢 XrayR、Xray-core、SSPanel-UIM 及相关依赖的维护者。
+
+面板统一 Geo 版本、灰度更新与上线预检查：[托管 Geo 与上线预检](docs/geodata.md)。

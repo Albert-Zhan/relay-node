@@ -154,3 +154,5 @@ Redis 的 `Timeout` 为秒且必须 >0，`Expiry` 至少 3 秒。还可设置 `R
 ## 面板托管出站与分流
 
 RelayPanel 可以独立下发出站和网站分流策略，无需新增本地连接参数。启用时不能同时配置本地 `RouteConfigPath`、`OutboundConfigPath` 或 `InboundConfigPath`。规则资源保存在配置目录的 `egress-assets/`，需允许节点写入。配置失败保留进程内有效版本，操作与检测范围见[托管出站与分流](egress.md)。
+
+托管 Geo 版本、下载路径、缓存清理及 `--preflight` 在线预检查见 [托管 Geo 与上线预检](geodata.md)。

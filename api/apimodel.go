@@ -23,6 +23,7 @@ type Config struct {
 }
 
 type NodeInfo struct {
+	GeodataVersion     int
 	RoutingVersion     int
 	ListenIP           string
 	AuditRulesVersion  int

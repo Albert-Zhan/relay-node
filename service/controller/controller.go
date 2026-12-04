@@ -29,6 +29,7 @@ type LimitInfo struct {
 // workers. mu protects state; panel requests release it while in flight.
 type Controller struct {
 	routingConfig            *egress.Config
+	attemptedRoutingRevision string
 	appliedRoutingRevision   string
 	routingError             string
 	waitingRouting           bool // Cold-start route failures keep only this node closed.

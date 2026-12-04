@@ -41,6 +41,10 @@ func (c *Controller) reportRuntimeContext(ctx context.Context) {
 	status := api.RuntimeStatus{RulesDisabled: c.config.DisableGetRule, ObservedAt: time.Now().Unix(), State: state, ListenerReady: ready, AppliedConfigRevision: c.appliedConfigRevision, AppliedRulesRevision: c.appliedRulesRevision, RelayNodeVersion: api.RuntimeVersion, CoreVersion: core.Version(), ReportInterval: c.config.UpdatePeriodic, LastError: c.syncError, TrafficError: c.trafficError, StorageError: c.storageError}
 	if c.nodeInfo.RoutingVersion == 1 {
 		status.RoutingVersion = 1
+		if c.nodeInfo.GeodataVersion == 1 {
+			status.GeodataVersion = 1
+			status.AttemptedRoutingRevision = c.attemptedRoutingRevision
+		}
 		status.AppliedRoutingRevision = c.appliedRoutingRevision
 		status.RoutingError = c.routingError
 		if c.dispatcher.Egress != nil {
