@@ -43,6 +43,7 @@ type binding struct {
 	inbound      string
 	tags         map[uint64]string
 	asset        string
+	geoIP        string
 	allowPrivate bool
 	block        string
 }
@@ -169,9 +170,13 @@ func (m *Manager) Validate(ctx context.Context, key, inbound string, config Conf
 	if err != nil {
 		return err
 	}
+	geoIP, err := prepareAssetKind(ctx, config.GeoIP, "geoip")
+	if err != nil {
+		return err
+	}
 	hash := sha256.Sum256([]byte(key))
 	prefix := "managed-" + hex.EncodeToString(hash[:8]) + "-" + config.Revision()[:16] + "-"
-	b := binding{config: config, inbound: inbound, tags: map[uint64]string{0: inbound}, block: prefix + "block", asset: asset, allowPrivate: allowPrivate}
+	b := binding{config: config, inbound: inbound, tags: map[uint64]string{0: inbound}, block: prefix + "block", asset: asset, geoIP: geoIP, allowPrivate: allowPrivate}
 	for _, o := range config.Outbounds {
 		tag := prefix + strconv.FormatUint(o.ID, 10)
 		b.tags[o.ID] = tag
@@ -202,6 +207,10 @@ func (m *Manager) Apply(ctx context.Context, key, inbound string, config Config,
 	if err != nil {
 		return err
 	}
+	geoIP, err := prepareAssetKind(ctx, config.GeoIP, "geoip")
+	if err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if old, ok := m.bindings[key]; ok && old.config.Revision() == config.Revision() && old.inbound == inbound && old.allowPrivate == allowPrivate {
@@ -213,7 +222,7 @@ func (m *Manager) Apply(ctx context.Context, key, inbound string, config Config,
 	}
 	hash := sha256.Sum256([]byte(key))
 	prefix := "managed-" + hex.EncodeToString(hash[:8]) + "-" + config.Revision()[:16] + "-"
-	next := binding{config: config, inbound: inbound, tags: map[uint64]string{0: inbound}, asset: asset, allowPrivate: allowPrivate}
+	next := binding{config: config, inbound: inbound, tags: map[uint64]string{0: inbound}, asset: asset, geoIP: geoIP, allowPrivate: allowPrivate}
 	installed := []string{}
 	cleanup := func() {
 		for _, tag := range installed {
@@ -573,6 +582,11 @@ func PublicDial(ctx context.Context, network, address string) (net.Conn, error) 
 }
 
 func prepareAsset(ctx context.Context, asset *Asset) (string, error) {
+	return prepareAssetKind(ctx, asset, "geosite")
+}
+func prepareAssetKind(ctx context.Context, asset *Asset, kind string) (string, error) {
+	assetMu.Lock()
+	defer assetMu.Unlock()
 	if asset == nil {
 		return "", nil
 	}
@@ -582,17 +596,10 @@ func prepareAsset(ctx context.Context, asset *Asset) (string, error) {
 	}
 	rel := filepath.Join("egress-assets", asset.SHA256+".dat")
 	path := filepath.Join(root, rel)
-	check := func(path string) bool {
-		f, e := os.Open(path)
-		if e != nil {
-			return false
-		}
-		defer f.Close()
-		sum := sha256.New()
-		n, e := io.Copy(sum, io.LimitReader(f, (16<<20)+1))
-		return e == nil && n <= 16<<20 && hex.EncodeToString(sum.Sum(nil)) == asset.SHA256
-	}
+	check := func(path string) bool { return checkAsset(path, asset.SHA256) }
 	if check(path) {
+		now := time.Now()
+		_ = os.Chtimes(path, now, now)
 		return filepath.ToSlash(rel), nil
 	}
 	if e := os.MkdirAll(filepath.Dir(path), 0750); e != nil {
@@ -605,10 +612,10 @@ func prepareAsset(ctx context.Context, asset *Asset) (string, error) {
 	name := tmp.Name()
 	defer os.Remove(name)
 	var input io.ReadCloser
-	if check(filepath.Join(root, "geosite.dat")) {
-		input, e = os.Open(filepath.Join(root, "geosite.dat"))
+	if check(filepath.Join(root, kind+".dat")) {
+		input, e = os.Open(filepath.Join(root, kind+".dat"))
 	} else {
-		if asset.URL == "" {
+		if asset.Managed || asset.URL == "" {
 			tmp.Close()
 			return "", errors.New("pinned geosite asset is missing")
 		}
