@@ -6,7 +6,31 @@ Linux amd64、arm64 是持续构建目标。节点需要访问[授权服务](htt
 
 ## 源码构建
 
-按照[快速开始](../README.md#快速开始)构建并初始化配置，使用 `./dist/relay-node version` 查看构建信息。填写接入信息并准备[证书](certificates.md)后，先校验，再前台启动验证转发。
+按照[快速开始](../README.md#快速开始)构建并初始化配置，使用 `./dist/relay-node version` 查看构建信息。填写接入信息并准备[证书](certificates.md)后，先完成下述检查，再前台启动验证转发。
+
+## 部署前检查与验收
+
+面板与 Node 分别发布，版本号无需相同；记录双方版本与提交，并核对当前功能需要的能力上报：出站 `routing_version=1`、托管 Geo `geodata_version=1`、协议审计 `audit_rules_version=2`。授权版还需核对授权服务、公钥和面板 IP 绑定。
+
+| 检查 | 执行方式与通过标准 |
+| --- | --- |
+| 离线配置 | `relay-node -c /etc/relay-node/config.yml --check` 成功；不访问面板 |
+| 在线预检 | 停止使用同一 `StateDir` 的实例，以实际服务账户运行 `--preflight`；面板鉴权、当前配置、证书、规则、Geo 资源及持久目录检查成功 |
+| 应用确认 | 正常启动后，面板显示实际配置、规则、权限与路由摘要符合期望，监听就绪且上报新鲜 |
+| 实际业务 | 真实客户端验证转发、目标媒体播放、IPv4/IPv6、UDP、限速、撤权和计量 |
+| 故障恢复 | 验证面板中断、出口故障、节点重启、Geo 回退、磁盘与告警；完成备份恢复 |
+
+在线预检会下载资源、准备证书并初始化/检查队列，不打开业务监听，也不代表播放或端到端验收通过。必须使用真实持久目录，不能用临时目录替代权限与队列检查。手动执行后应重新启动服务。
+
+[relay-infrastructure](https://github.com/Albert-Zhan/relay-infrastructure) 使用二进制和 systemd，每台主机一个配置及 NodeID。它在切换版本前先离线校验，再停止旧实例、以 `relay-node` 账户在线预检；失败恢复原二进制与配置，成功后要求同一 PID 持续活跃。相同版本且无需重启时保持服务运行。停服预检会造成维护窗口，应先灰度一台。主机资源告警与面板指标接入见该项目的[集中监控](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/monitoring.md)。
+
+完整的可执行步骤和验收记录要求统一在 [RelayPanel 部署验收清单](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/deployment-checklist.md)。
+
+### HY2 已知限制
+
+当前固定的 Xray-core 提交 `a4a3dff5b20c` 在 Hysteria2 UDP 转发与连接关闭路径存在共享状态竞态，`-race` 可复现。[上游修复提案](https://github.com/XTLS/Xray-core/pull/6738)尚未进入当前依赖；本项目暂不维护私有核心补丁。HY2 的并发转发、关闭连接与节点停止验收仍待通过。
+
+上游发布修复后，需要显式更新普通版和授权版的 `go.mod` / `go.sum`，重复运行对应 race 用例、构建并重新部署 Node。上游合并不会自动更新已部署二进制。
 
 ## Windows 本地开发
 
@@ -48,10 +72,13 @@ go build -tags=windowsdev -ldflags $flags -o .\dist\relay-node.exe .
 ```bash
 sudo useradd --system --user-group --home-dir /etc/relay-node --shell /usr/sbin/nologin relay-node
 sudo install -d -m 0750 -o relay-node -g relay-node /etc/relay-node
+sudo install -d -m 0700 -o relay-node -g relay-node /var/lib/relay-node
 sudo install -m 0755 ./dist/relay-node /usr/local/bin/relay-node
 sudo install -m 0640 -o relay-node -g relay-node ./config.yml /etc/relay-node/config.yml
 sudo install -m 0644 release/relay-node.service /etc/systemd/system/relay-node.service
 sudo -u relay-node /usr/local/bin/relay-node -c /etc/relay-node/config.yml --check
+# 首次部署尚未运行；升级时先停止旧服务
+sudo -u relay-node env RELAY_NODE_STATE_DIR=/var/lib/relay-node /usr/local/bin/relay-node -c /etc/relay-node/config.yml --preflight
 sudo systemctl daemon-reload
 sudo systemctl enable --now relay-node
 sudo systemctl status relay-node
@@ -69,6 +96,8 @@ docker compose build
 docker compose run --rm relay-node init
 sudoedit node/config.yml
 docker compose run --rm relay-node --check
+docker compose stop --timeout 90 relay-node
+docker compose run --rm relay-node --preflight
 docker compose up -d --no-build
 docker compose logs --tail 100 -f relay-node
 ```
@@ -99,6 +128,8 @@ docker compose -f compose.yml pull
 docker compose -f compose.yml run --rm relay-node init
 # 编辑 /etc/relay-node/config.yml
 docker compose -f compose.yml run --rm relay-node --check
+docker compose -f compose.yml stop --timeout 90 relay-node
+docker compose -f compose.yml run --rm relay-node --preflight
 docker compose -f compose.yml up -d
 ```
 
@@ -110,6 +141,7 @@ docker compose -f compose.yml up -d
 | --- | --- |
 | 配置、路由、DNS、文件证书 | `/etc/relay-node/`；源码 Compose 对应宿主机 `node/` |
 | ACME 账户、证书产物与托管缓存 | 配置目录的 `cert/` |
+| 托管 Geo 缓存 | 配置目录的 `egress-assets/`，独立目录需可写；缓存可按固定摘要重下 |
 | 流量与审计队列 | 配置目录的 `data/`；systemd 使用 `/var/lib/relay-node/` |
 
 正常停止服务后备份整个配置目录与状态目录。SQLite 使用 WAL，运行中不能只复制 `traffic.db`；面板侧备份另行保管。队列与故障行为见[计量与运行状态](reliability.md)。

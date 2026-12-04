@@ -4,7 +4,7 @@
 
 A node backend powered by Xray-core, built for [RelayPanel](https://github.com/Albert-Zhan/relay-panel) and the SSPanel-UIM WebAPI. Configure the panel URL, API key and node ID; the panel supplies the protocol, ports, users and limits.
 
-RelayNode handles proxy traffic, user policies, accounting and online IP reporting. RelayPanel adds managed certificates, destination auditing, idempotent accounting and runtime acknowledgements. The project is in development and has not been validated in a production environment.
+RelayNode handles proxy traffic, user policies, accounting and online IP reporting. RelayPanel adds managed certificates, destination auditing, idempotent accounting and runtime acknowledgements.
 
 ## Supported protocols
 
@@ -16,7 +16,7 @@ RelayNode handles proxy traffic, user policies, accounting and online IP reporti
 | Hysteria2 | QUIC over UDP with TLS, multi-user authentication, optional Salamander |
 | SS2022 | AES-128 / AES-256, multi-user TCP / UDP |
 
-REALITY supports TCP/RAW, gRPC and XHTTP. Traditional multi-port Shadowsocks, TUIC, `h2/http` transports and `security: xtls` are not supported. See [panel integration](docs/sspanel.md) for supported combinations and panel fields.
+REALITY supports TCP/RAW, gRPC and XHTTP. Traditional multi-port Shadowsocks, TUIC, `h2/http` transports and `security: xtls` are not supported. See [panel integration](docs/sspanel.md) for supported combinations and panel fields, and [deployment checks](docs/deployment.md#hy2-已知限制) for the known upstream HY2 race.
 
 ## Quick start
 
@@ -48,7 +48,7 @@ Use the node's access key from RelayPanel, or the SSPanel WebAPI `muKey`. Ordina
 ./dist/relay-node -c config.yml
 ```
 
-Fill `LicenseCode` with the code issued by the license server. `--check` validates local configuration. Normal startup requires both the license server and the panel. See [configuration](docs/configuration.md) for multiple nodes and optional backend settings.
+Fill `LicenseCode` with the code issued by the license server. `--check` validates local configuration. Complete [online preflight and acceptance](docs/deployment.md#部署前检查与验收) before deployment. Normal startup requires both the license server and the panel. See [configuration](docs/configuration.md) for multiple nodes and optional backend settings.
 
 ## Documentation
 
@@ -62,6 +62,8 @@ Detailed guides are currently in Chinese.
 | [Usage](docs/usage.md) | Commands, synchronization, reloads and shutdown |
 | [Certificates](docs/certificates.md) | Panel-managed certificates, local files and ACME |
 | [Managed egress](docs/egress.md) | Website routing, publication, DNS and HTTPS probes |
+| [Geo resources](docs/geodata.md) | Sources, pinned downloads and cache retention |
+| [Deployment checks](docs/deployment.md#部署前检查与验收) | Capabilities, online preflight and known limitations |
 | [Accounting and runtime](docs/reliability.md) | SQLite queues, retries, acknowledgements and failure behavior |
 | [Troubleshooting](docs/troubleshooting.md) | Panel access, listeners, certificates and accounting |
 
