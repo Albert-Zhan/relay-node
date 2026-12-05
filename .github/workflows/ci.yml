@@ -16,7 +16,83 @@ concurrency:
   group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 jobs:
+  changes:
+    name: Classify changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/'))
+        continue-on-error: true
+        with:
+          fetch-depth: 2
+      - name: Detect documentation-only changes
+        id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+
+          def command(*args):
+              return subprocess.check_output(args, timeout=60)
+
+          def docs_only():
+              event = os.environ['GITHUB_EVENT_NAME']
+              ref = os.environ['GITHUB_REF']
+              payload = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+              if event == 'pull_request':
+                  base = payload['pull_request']['base']['sha']
+              elif event == 'push' and ref.startswith('refs/heads/') and not payload.get('forced'):
+                  base = payload['before']
+              else:
+                  return False
+              if not re.fullmatch(r'[0-9a-f]{40}', base) or base == '0' * 40:
+                  return False
+              if command('git', 'rev-parse', 'HEAD').decode().strip() != os.environ['GITHUB_SHA']:
+                  return False
+              if subprocess.run(['git', 'cat-file', '-e', base + '^{commit}'], capture_output=True).returncode:
+                  command('git', 'fetch', '--no-tags', '--depth=1', 'origin', base)
+              fields = command('git', 'diff', '--no-renames', '--name-status', '-z', base, 'HEAD').split(b'\0')
+              if fields[-1] != b'' or len(fields) < 3 or (len(fields) - 1) % 2:
+                  return False
+              allowed = re.compile("README(?:-en)?\\.md|CONTRIBUTING\\.md|docs/[^/]+\\.md")
+              for status, raw in zip(fields[0:-1:2], fields[1:-1:2]):
+                  name = raw.decode('utf-8')
+                  if status not in (b'A', b'M') or not allowed.fullmatch(name):
+                      return False
+                  if not command('git', 'ls-tree', 'HEAD', '--', name).startswith(b'100644 blob '):
+                      return False
+              # Do not skip a push if the previous commit was never successfully checked.
+              if event == 'push':
+                  result = command('gh', 'api', '--method', 'GET',
+                      'repos/' + os.environ['GITHUB_REPOSITORY'] + '/actions/workflows/ci.yml/runs',
+                      '-f', 'head_sha=' + base, '-f', 'event=push',
+                      '-f', 'branch=' + ref.removeprefix('refs/heads/'), '-f', 'per_page=100')
+                  if not any(run.get('conclusion') == 'success' and run.get('head_sha') == base
+                             for run in json.loads(result)['workflow_runs']):
+                      return False
+              return True
+
+          try:
+              skip = docs_only()
+          except Exception as exc:
+              print('Unable to classify safely; running full CI:', type(exc).__name__)
+              skip = False
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print('docs_only=' + str(skip).lower(), file=output)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              print('Documentation-only: heavy checks skipped.' if skip else 'Normal validation required.', file=summary)
+          PY
   verify:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,6 +135,7 @@ jobs:
             GOOS=linux GOARCH="$arch" bash scripts/build.sh "dist/relay-node-$arch"
           done
   docker:
+    needs: changes
     name: Docker (${{ matrix.arch }})
     runs-on: ubuntu-24.04
     strategy:
@@ -66,13 +143,21 @@ jobs:
       matrix:
         arch: ${{ fromJSON(github.event_name == 'pull_request' && '["amd64"]' || (github.event_name == 'workflow_dispatch' && !inputs.full_validation) && '["amd64"]' || '["amd64","arm64"]') }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - name: Documentation-only validation
+        if: needs.changes.outputs.docs_only == 'true'
+        run: echo 'Heavy checks skipped; documentation-only change.'
+      - if: needs.changes.outputs.docs_only != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: needs.changes.outputs.docs_only != 'true'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - run: bash scripts/ci-license.sh
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - if: needs.changes.outputs.docs_only != 'true'
+        run: bash scripts/ci-license.sh
+      - if: needs.changes.outputs.docs_only != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: needs.changes.outputs.docs_only != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
@@ -86,10 +171,11 @@ jobs:
             BUILD_TIME=2000-01-01T00:00:00Z
             LICENSE_URL=${{ env.RELAY_NODE_LICENSE_URL }}
             LICENSE_PUBLIC_KEY=${{ env.RELAY_NODE_LICENSE_PUBLIC_KEY }}
-      - name: Verify target architecture
+      - if: needs.changes.outputs.docs_only != 'true'
+        name: Verify target architecture
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
         run: test "$(docker image inspect relay-node:ci --format '{{.Architecture}}')" = "$EXPECTED_ARCH"
       - name: Exercise node container and Compose
-        if: matrix.arch == 'amd64'
+        if: ${{ needs.changes.outputs.docs_only != 'true' && (matrix.arch == 'amd64') }}
         run: bash scripts/test-docker.sh relay-node:ci
