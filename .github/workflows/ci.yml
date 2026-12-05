@@ -5,11 +5,16 @@ on:
   pull_request:
     branches: [main, dev, licensed]
   workflow_dispatch:
+    inputs:
+      full_validation:
+        description: Verify Docker images for both architectures
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -38,30 +43,28 @@ jobs:
         with:
           name: vulnerability-report
           path: dist/security/govulncheck.json
+          retention-days: 7
           if-no-files-found: ignore
   build:
     needs: [verify]
     runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
       - run: bash scripts/ci-license.sh
-      - run: bash scripts/build.sh dist/relay-node
-        env:
-          GOOS: linux
-          GOARCH: ${{ matrix.arch }}
+      - run: |
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH="$arch" bash scripts/build.sh "dist/relay-node-$arch"
+          done
   docker:
     name: Docker (${{ matrix.arch }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        arch: [amd64, arm64]
+        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["amd64"]' || (github.event_name == 'workflow_dispatch' && !inputs.full_validation) && '["amd64"]' || '["amd64","arm64"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -75,8 +78,8 @@ jobs:
           load: true
           tags: relay-node:ci
           platforms: linux/${{ matrix.arch }}
-          cache-from: type=gha,scope=relay-node-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=relay-node-${{ matrix.arch }}
+          cache-from: type=gha,scope=relay-node-licensed-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=relay-node-licensed-${{ matrix.arch }}
           build-args: |
             VERSION=ci
             COMMIT=${{ github.sha }}
