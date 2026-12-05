@@ -583,6 +583,9 @@ func validateNodeInfo(node *api.NodeInfo) error {
 	if node == nil || node.Port == 0 || node.Port > 65535 {
 		return errors.New("node port must be between 1 and 65535")
 	}
+	if node.NodeType == "AnyTLS" {
+		return anyTLSAvailable()
+	}
 	return nil
 }
 

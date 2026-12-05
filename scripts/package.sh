@@ -14,6 +14,7 @@ if [[ "$GOOS" == windows ]]; then binary=relay-node.exe; fi
 bash scripts/build.sh "$stage/$binary"
 cp README.md README-en.md LICENSE "$stage/"
 cp -R docs security "$stage/"
+cp -R licenses "$stage/"
 mkdir -p "$stage/release/config"
 cp release/relay-node.service release/compose.yml "$stage/release/"
 cp release/config/*.yml.example "$stage/release/config/"

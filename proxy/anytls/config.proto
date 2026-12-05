@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+package relaynode.proxy.anytls;
+option go_package = "github.com/Albert-Zhan/relay-node/proxy/anytls";
+
+message Account {
+  string password = 1;
+}
+
+message ServerConfig {
+  repeated string padding_scheme = 1;
+  bool disable_udp = 2;
+}

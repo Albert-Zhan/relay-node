@@ -14,6 +14,7 @@ RelayNode 负责代理转发、用户策略、流量与在线 IP 上报；搭配
 | VMess | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；可选 TLS |
 | Trojan | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；TLS |
 | Hysteria2 | QUIC / UDP + TLS，多用户认证，可选 Salamander |
+| AnyTLS（可选构建） | TCP/RAW + TLS，多用户认证、连接复用、UDP-over-TCP；需 `with_anytls` |
 | SS2022 | AES-128 / AES-256，多用户 TCP / UDP |
 
 REALITY 支持 TCP/RAW、gRPC 和 XHTTP。传统 SS 多端口、TUIC、`h2/http` 传输和 `security: xtls` 不支持。具体组合与面板字段见[面板对接](docs/sspanel.md)，HY2 的已知上游竞态见[部署前验收](docs/deployment.md#hy2-已知限制)。
@@ -71,3 +72,5 @@ bash scripts/security.sh
 代码结构、验证和发布见[贡献指南](CONTRIBUTING.md)，本地调试见[模拟面板](dev/README.md)。
 
 本项目采用 [MPL-2.0](LICENSE)。感谢 XrayR、Xray-core、SSPanel-UIM 及相关依赖的维护者。
+
+AnyTLS 使用 GPL-3.0-or-later 的 sing-anytls / sing，仅在显式启用时链接。构建、面板字段和该构建的分发说明见 [AnyTLS](docs/anytls.md)。

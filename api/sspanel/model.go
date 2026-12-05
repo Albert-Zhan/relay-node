@@ -1,6 +1,10 @@
 package sspanel
 
-import "encoding/json/jsontext"
+import (
+	"encoding/json/jsontext"
+
+	"github.com/Albert-Zhan/relay-node/api"
+)
 
 // NodeInfoResponse is the response of node
 type NodeInfoResponse struct {
@@ -30,6 +34,7 @@ type CustomConfig struct {
 	WSOpts          *WebSocketOptions `json:"ws-opts,omitempty"`
 	GRPCOpts        *GRPCOptions      `json:"grpc-opts,omitempty"`
 	Hysteria2       jsontext.Value    `json:"hysteria2"`
+	AnyTLS          *api.AnyTLSConfig `json:"anytls,omitempty"`
 	PortHopping     *portHopping      `json:"portHopping,omitempty"`
 }
 
