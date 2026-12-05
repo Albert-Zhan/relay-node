@@ -69,6 +69,16 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 	var proxySetting any
 	// Build Protocol and Protocol setting
 	switch nodeInfo.NodeType {
+	case "AnyTLS":
+		if err := anyTLSAvailable(); err != nil {
+			return nil, err
+		}
+		if !nodeInfo.EnableTLS || nodeInfo.EnableREALITY ||
+			(nodeInfo.TransportProtocol != "tcp" && nodeInfo.TransportProtocol != "raw") ||
+			config.CertConfig == nil || config.CertConfig.CertMode == "none" || config.EnableFallback ||
+			len(nodeInfo.Header) > 0 {
+			return nil, fmt.Errorf("AnyTLS requires TCP/RAW with a TLS certificate; fallback and transport headers are not supported")
+		}
 	case "Vmess", "Vless":
 		if nodeInfo.NodeType == "Vless" {
 			protocol = "vless"
@@ -159,10 +169,12 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 		return nil, fmt.Errorf("unsupported node type: %s", nodeInfo.NodeType)
 	}
 
-	if err := marshalSettings(&inboundDetourConfig.Settings, proxySetting); err != nil {
-		return nil, fmt.Errorf("marshal proxy %s config failed: %s", nodeInfo.NodeType, err)
+	if nodeInfo.NodeType != "AnyTLS" {
+		if err := marshalSettings(&inboundDetourConfig.Settings, proxySetting); err != nil {
+			return nil, fmt.Errorf("marshal proxy %s config failed: %s", nodeInfo.NodeType, err)
+		}
+		inboundDetourConfig.Protocol = protocol
 	}
-	inboundDetourConfig.Protocol = protocol
 
 	// Build streamSettings
 	streamSetting = new(conf.StreamConfig)
@@ -290,6 +302,9 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 	}
 	inboundDetourConfig.StreamSetting = streamSetting
 
+	if nodeInfo.NodeType == "AnyTLS" {
+		return buildAnyTLSInbound(nodeInfo, inboundDetourConfig)
+	}
 	return inboundDetourConfig.Build()
 }
 

@@ -234,7 +234,7 @@ func (c *Controller) syncUsers(users *[]api.UserInfo) error {
 	}
 	if len(added) > 0 {
 		candidates := &added
-		if c.nodeInfo.NodeType == "Hysteria2" {
+		if c.nodeInfo.NodeType == "Hysteria2" || c.nodeInfo.NodeType == "AnyTLS" {
 			candidates = users
 		}
 		if err := c.validateUsers(candidates, c.nodeInfo); err != nil {
@@ -333,6 +333,8 @@ func (c *Controller) validateUsers(users *[]api.UserInfo, node *api.NodeInfo) er
 
 func (c *Controller) protocolUsers(users *[]api.UserInfo, node *api.NodeInfo) ([]*protocol.User, error) {
 	switch node.NodeType {
+	case "AnyTLS":
+		return c.buildAnyTLSUsers(*users)
 	case "Vless":
 		return c.buildVlessUser(users), nil
 	case "Vmess":

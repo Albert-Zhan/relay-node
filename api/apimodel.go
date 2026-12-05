@@ -57,6 +57,11 @@ type NodeInfo struct {
 	EnableREALITY      bool
 	REALITYConfig      *REALITYConfig
 	Hysteria2          *Hysteria2Config
+	AnyTLS             *AnyTLSConfig
+}
+
+type AnyTLSConfig struct {
+	PaddingScheme []string `json:"padding_scheme,omitempty"`
 }
 
 type Hysteria2Config struct {

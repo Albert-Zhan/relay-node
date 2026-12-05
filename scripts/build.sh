@@ -16,5 +16,6 @@ if [[ ! "$RELAY_NODE_LICENSE_URL" =~ $license_origin_pattern || ! "$RELAY_NODE_L
 fi
 mkdir -p "$(dirname "$output")"
 CGO_ENABLED="${CGO_ENABLED:-0}" go build -trimpath -buildvcs=false \
+  -tags "${BUILD_TAGS:-}" \
   -ldflags "-s -w -buildid= -X github.com/Albert-Zhan/relay-node/cmd.version=$version -X github.com/Albert-Zhan/relay-node/cmd.commit=$commit -X github.com/Albert-Zhan/relay-node/cmd.buildTime=$built -X github.com/Albert-Zhan/relay-node/internal/license.BuildURL=$RELAY_NODE_LICENSE_URL -X github.com/Albert-Zhan/relay-node/internal/license.BuildPublicKey=$RELAY_NODE_LICENSE_PUBLIC_KEY" \
   -o "$output" .
