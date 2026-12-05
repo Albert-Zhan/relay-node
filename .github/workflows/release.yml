@@ -62,6 +62,7 @@ jobs:
         with:
           name: binary-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.goarm }}
           path: dist/*
+          retention-days: 7
           if-no-files-found: error
   publish:
     if: github.event_name == 'release'
