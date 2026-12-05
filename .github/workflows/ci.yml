@@ -101,6 +101,8 @@ jobs:
           go-version-file: go.mod
       - run: bash scripts/ci-license.sh
       - run: bash scripts/test.sh
+      - name: Verify optional AnyTLS build and lifecycle
+        run: BUILD_TAGS=with_anytls bash scripts/test.sh
       - name: Verify release archive
         run: |
           VERSION=ci bash scripts/package.sh

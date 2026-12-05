@@ -1,0 +1,79 @@
+# AnyTLS
+
+[文档目录](README.md) · [面板对接](sspanel.md) · [证书](certificates.md)
+
+AnyTLS 是独立代理协议。节点通过本地 Xray 入站适配复用 `github.com/anytls/sing-anytls v0.0.13` 的会话、协议协商和 padding 实现，逻辑流继续进入现有的路由、用户限速、设备限制、规则审计和流量计量。无需修改 Xray-core，也不需要 CGO。
+
+依赖固定在 [third_party/sing-anytls](../third_party/sing-anytls/)，通过 `replace` 使用保留上游许可证的本地副本；其中包含连接关闭状态、连接池回调及版本协商的同步修复，避免上游 v0.0.13 在并发读写和关闭时的数据竞态。升级时保留回归测试并重新执行 race 检查。
+
+## 可选构建
+
+AnyTLS 默认不编译到发行二进制。使用构建脚本、直接构建或打包时显式启用：
+
+```bash
+BUILD_TAGS=with_anytls bash scripts/build.sh
+go build -tags with_anytls -o dist/relay-node .
+BUILD_TAGS=with_anytls bash scripts/package.sh
+BUILD_TAGS=with_anytls bash scripts/test.sh
+```
+
+其他标签可一起传入，例如 `BUILD_TAGS='windowsdev with_anytls'`。普通构建收到 AnyTLS 节点时会明确提示重新构建，不会回退成其他协议。标签隔离的是编译依赖；`go mod download` 和 `go mod tidy` 仍可能下载可选依赖。
+
+Docker 构建：
+
+```bash
+docker build --build-arg BUILD_TAGS=with_anytls \
+  --build-arg IMAGE_LICENSES='MPL-2.0 AND GPL-3.0-or-later' \
+  -t relay-node:anytls .
+```
+
+## 面板与认证
+
+WebAPI 的节点信息使用 `sort=18`。它是本项目支持的额外协议扩展，不表示 SSPanel-UIM master 已实现该类型。RelayPanel 的 AnyTLS 表单、托管证书、WebAPI 与 Mihomo / sing-box 订阅已在[配套改动 #15](https://github.com/Albert-Zhan/relay-panel/pull/15)中实现；部署时需同时升级到包含该改动的面板版本。面板无需额外 build tag。
+
+节点 `custom_config` 示例：
+
+```json
+{
+  "offset_port_node": 8443,
+  "network": "tcp",
+  "security": "tls",
+  "host": "node.example.com",
+  "udp": true
+}
+```
+
+`network` 支持 `tcp` / `raw`，`security` 省略时仍强制 TLS。必须准备有效的面板托管、本地文件或 ACME 证书；不支持 `CertMode: none`、REALITY、WS、gRPC、XHTTP、额外传输头或 fallback。PROXY protocol 沿用 TCP 接收器设置。
+
+用户接口中的 `uuid` 原文作为 AnyTLS `password`，与 Trojan 的凭据来源一致；不使用 `passwd`，也不转换 UUID 字节。空密码或不同用户使用相同密码会被拒绝。删除或轮换用户凭据会关闭该用户已认证的 TLS 会话，旧会话不能继续创建逻辑流。不同用户不共享认证会话。
+
+可选的服务端 padding 通过 `custom_config.anytls.padding_scheme` 传入字符串数组，例如 `{"padding_scheme":["stop=8","0=30-30"]}`。省略时采用上游默认方案。客户端空闲会话池参数由客户端配置，节点不下发这些客户端参数。
+
+## 客户端与 UDP
+
+客户端可使用支持 AnyTLS 的 sing-box / Mihomo。sing-box 出站示例：
+
+```json
+{
+  "type": "anytls",
+  "tag": "node",
+  "server": "node.example.com",
+  "server_port": 8443,
+  "password": "面板返回的用户 uuid",
+  "tls": { "enabled": true, "server_name": "node.example.com" }
+}
+```
+
+UDP 使用 sing 的 UoT v2（兼容 v1）封装在 TLS/TCP 会话内，节点只需开放 TCP 监听端口。`udp: false` 拒绝 UoT；每个 UDP 目标独立进入路由和策略，不能通过同一 UoT 流的后续数据包绕过目标规则。
+
+当前固定 Xray-core 的 UDP 接收缓冲为 8192 字节，因此本适配支持不超过 8192 字节的 UDP 报文，超出的请求在转发前拒绝。每条 UoT 流最多保留 64 个目标路由，空闲时按照用户的连接空闲策略结束。TCP 不受此报文大小限制。
+
+## 依赖与分发
+
+项目自有文件保持 MPL-2.0。启用 `with_anytls` 会链接 GPL-3.0-or-later 的 sing-anytls 和 sing；分发该组合二进制时需按其 GPL 条款提供许可证及对应源码，不能仅按 MPL-2.0 标注。授权版也不能因为使用 build tag 就免除已链接依赖的条款。
+
+依赖声明及 GPL 全文位于 [licenses/](../licenses/)，发行归档和容器会附带这些文件。对外提供二进制时，应一并提供匹配构建提交的完整源码和依赖获取方式。默认构建不会链接这两个协议依赖，项目未自动修改现有发行版的许可证。
+
+## 验证
+
+CI 同时覆盖普通构建和 `with_anytls` 构建。AnyTLS 用例使用本地可信 TLS 证书及上游客户端，验证大块 TCP 数据、会话复用、UoT 多目标、规则、计量、即时撤权、重载和暂停恢复。上线前仍需使用面板实际输出与目标客户端完成联调。

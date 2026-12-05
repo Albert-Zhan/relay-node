@@ -8,6 +8,8 @@ Linux amd64、arm64 是持续构建目标。节点需要访问[授权服务](htt
 
 按照[快速开始](../README.md#快速开始)构建并初始化配置，使用 `./dist/relay-node version` 查看构建信息。填写接入信息并准备[证书](certificates.md)后，先完成下述检查，再前台启动验证转发。
 
+AnyTLS 需显式使用 `BUILD_TAGS=with_anytls`，默认发行构建不包含。容器参数、GPL 依赖与面板要求见 [AnyTLS](anytls.md)。
+
 ## 部署前检查与验收
 
 面板与 Node 分别发布，版本号无需相同；记录双方版本与提交，并核对当前功能需要的能力上报：出站 `routing_version=1`、托管 Geo `geodata_version=1`、协议审计 `audit_rules_version=2`。授权版还需核对授权服务、公钥和面板 IP 绑定。
