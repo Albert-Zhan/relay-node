@@ -6,11 +6,13 @@ toolchain go1.27.4
 
 require (
 	github.com/alicebob/miniredis/v2 v2.40.0
+	github.com/anytls/sing-anytls v0.0.13
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-acme/lego/v4 v4.35.2
 	github.com/go-resty/resty/v2 v2.17.2
 	github.com/go-viper/mapstructure/v2 v2.5.0
 	github.com/redis/go-redis/v9 v9.23.0
+	github.com/sagernet/sing v0.6.1
 	github.com/sirupsen/logrus v1.10.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.21.0
@@ -102,3 +104,5 @@ require (
 )
 
 godebug multipathtcp=0
+
+replace github.com/anytls/sing-anytls => ./third_party/sing-anytls

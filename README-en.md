@@ -14,11 +14,14 @@ RelayNode handles proxy traffic, user policies, accounting and online IP reporti
 | VMess | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP; optional TLS |
 | Trojan | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP; TLS |
 | Hysteria2 | QUIC over UDP with TLS, multi-user authentication, optional Salamander |
+| AnyTLS (optional build) | TCP/RAW with TLS, multi-user authentication, session reuse and UDP-over-TCP; requires `with_anytls` |
 | SS2022 | AES-128 / AES-256, multi-user TCP / UDP |
 
 REALITY supports TCP/RAW, gRPC and XHTTP. Traditional multi-port Shadowsocks, TUIC, `h2/http` transports and `security: xtls` are not supported. See [panel integration](docs/sspanel.md) for supported combinations and panel fields, and [deployment checks](docs/deployment.md#hy2-已知限制) for the known upstream HY2 race.
 
 ## Quick start
+
+For AnyTLS, build with `BUILD_TAGS=with_anytls bash scripts/build.sh`. This opt-in links GPL-3.0-or-later dependencies; see [AnyTLS integration and distribution](docs/anytls.md).
 
 Build with Go 1.27 and the toolchain declared in [go.mod](go.mod). The node runtime does not require Go.
 

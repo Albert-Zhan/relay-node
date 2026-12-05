@@ -40,11 +40,14 @@ RelayPanel 的审计 v2 支持 `protocol: bittorrent` 组合规则（BT 协议�
 | 11   | VMess                           | 自动识别 TCP、WS、gRPC、HTTPUpgrade 和普通 TLS |
 | 14   | Trojan                          | 自动识别 TCP、WS、gRPC，使用 TLS               |
 | 15   | Hysteria2                       | QUIC / UDP + TLS，用户 UUID 认证               |
+| 18   | AnyTLS（扩展）                  | 可选 `with_anytls` 构建，TCP/RAW + TLS、UoT    |
 | 0    | 传统 SS                         | 不支持，拒绝启动                               |
 | 2    | TUIC                            | 不支持，拒绝启动                               |
 | 其他 | 包括模型中的 WireGuard 占位类型 | 不支持，明确报错                               |
 
 协议只由 `sort` 识别，`type` 是面板应用名称。下面的 JSON 均填写在面板节点的 `custom_config` 中。`offset_port_node` 必须填写实际监听端口；`offset_port_user` 用于订阅，可与其不同，中转需要自行配置。
+
+AnyTLS 的 `sort=18` 是额外适配，不属于上述 SSPanel master 基线。面板必须下发匹配字段并生成 AnyTLS 订阅；RelayPanel 的表单、证书绑定及订阅见[配套改动 #15](https://github.com/Albert-Zhan/relay-panel/pull/15)，需同时升级对应面板版本。构建和字段见 [AnyTLS](anytls.md)。
 
 ## VMess
 

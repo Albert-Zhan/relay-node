@@ -29,12 +29,14 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 		nodeType = "Trojan"
 	case 15:
 		nodeType = "Hysteria2"
+	case 18:
+		nodeType = "AnyTLS"
 	case 0:
 		return nil, configurationError("traditional Shadowsocks (sort=0) multi-port nodes are deferred; use SS2022 (sort=1)")
 	case 2:
 		return nil, configurationError("TUIC (sort=2) is not supported in this version")
 	default:
-		return nil, configurationError(fmt.Sprintf("unsupported SSPanel node sort=%d; supported values are 1, 11, 14 and 15", *response.Sort))
+		return nil, configurationError(fmt.Sprintf("unsupported SSPanel node sort=%d; supported values are 1, 11, 14, 15 and 18", *response.Sort))
 	}
 	var config CustomConfig
 	if err := json.Unmarshal(response.CustomConfig, &config); err != nil {
@@ -79,6 +81,16 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	}
 	if nodeType == "Trojan" {
 		node.EnableTLS = true
+	}
+	if nodeType == "AnyTLS" {
+		if (security != "" && security != "tls") || config.EnableREALITY ||
+			(node.TransportProtocol != "tcp" && node.TransportProtocol != "raw") ||
+			config.WSOpts != nil || config.GRPCOpts != nil || config.XHTTPOpts != nil || len(config.Header) > 0 {
+			return nil, configurationError("AnyTLS requires native TCP/RAW with TLS and no extra transport or header")
+		}
+		node.EnableTLS, node.AnyTLS = true, config.AnyTLS
+	} else if config.AnyTLS != nil {
+		return nil, configurationError("anytls options require sort=18")
 	}
 	if nodeType == "Hysteria2" {
 		if (security != "" && security != "tls") || config.EnableREALITY || node.DisableUDP ||

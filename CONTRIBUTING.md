@@ -13,6 +13,7 @@
 | `api/` | SSPanel WebAPI、数据转换和诊断 |
 | `service/controller/` | 用户同步、计量、证书及节点生命周期 |
 | `app/mydispatcher/` | 出站管理器上的用户策略 |
+| `proxy/anytls/` | 可选 AnyTLS 入站、会话和 UoT 到 Xray 的适配 |
 | `common/limiter/` / `common/rule/` | 限速、来源 IP 租约和目标规则 |
 | `common/trafficqueue/` | 流量与审计事件持久化 |
 | `common/mylego/` | ACME 与 DNS 服务商 |
@@ -25,6 +26,7 @@
 
 ```bash
 bash scripts/test.sh
+BUILD_TAGS=with_anytls bash scripts/test.sh
 python3 scripts/test_vulnerability_baseline.py
 bash scripts/security.sh
 ```
