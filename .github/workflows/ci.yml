@@ -115,7 +115,7 @@ jobs:
       - run: python3 scripts/test_vulnerability_baseline.py
       - run: bash scripts/security.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: failure() || github.event_name == 'workflow_dispatch' || (success() && github.event_name == 'push')
         with:
           name: vulnerability-report
           path: dist/security/govulncheck.json
