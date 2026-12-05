@@ -29,7 +29,7 @@ docker build --build-arg BUILD_TAGS=with_anytls \
 
 ## 面板与认证
 
-WebAPI 的节点信息使用 `sort=18`。它是本项目支持的额外协议扩展，不表示 SSPanel-UIM master 已实现该类型。当前 RelayPanel 还需配套增加 AnyTLS 表单、WebAPI 输出与订阅；仅更新 Node 不会自动增加面板选项。
+WebAPI 的节点信息使用 `sort=18`。它是本项目支持的额外协议扩展，不表示 SSPanel-UIM master 已实现该类型。RelayPanel 的 AnyTLS 表单、托管证书、WebAPI 与 Mihomo / sing-box 订阅已在[配套改动 #15](https://github.com/Albert-Zhan/relay-panel/pull/15)中实现；部署时需同时升级到包含该改动的面板版本。面板无需额外 build tag。
 
 节点 `custom_config` 示例：
 
