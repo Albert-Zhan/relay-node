@@ -49,6 +49,8 @@ NodeID: 1
 
 ## 文档
 
+与 RelayPanel、RelayForward 一起部署时，参见[节点部署](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/deployment.md#4-部署-relaynode)和[中转网络](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/forward.md)。
+
 | 文档 | 内容 |
 | --- | --- |
 | [部署说明](docs/deployment.md) | systemd、Docker、目录与备份 |
