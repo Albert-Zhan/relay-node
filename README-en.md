@@ -51,6 +51,8 @@ Use the node's access key from RelayPanel, or the SSPanel WebAPI `muKey`. Ordina
 
 ## Documentation
 
+For a Relay installation, see the [fleet deployment guide](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/deployment.md) and [RelayForward deployment](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/forward.md).
+
 Detailed guides are currently in Chinese.
 
 | Guide | Contents |

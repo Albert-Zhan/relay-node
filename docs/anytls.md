@@ -29,7 +29,7 @@ docker build --build-arg BUILD_TAGS=with_anytls \
 
 ## 面板与认证
 
-WebAPI 的节点信息使用 `sort=18`。它是本项目支持的额外协议扩展，不表示 SSPanel-UIM master 已实现该类型。RelayPanel 的 AnyTLS 表单、托管证书、WebAPI 与 Mihomo / sing-box 订阅已在[配套改动 #15](https://github.com/Albert-Zhan/relay-panel/pull/15)中实现；部署时需同时升级到包含该改动的面板版本。面板无需额外 build tag。
+WebAPI 的节点信息使用 `sort=18`。它是本项目支持的额外协议扩展，不表示 SSPanel-UIM master 已实现该类型。部署要求是面板支持 AnyTLS 表单、托管证书、WebAPI 与 Mihomo / sing-box 订阅。面板无需额外构建标签。官方客户端的平台与运行时限制见 [RelayPanel 能力协商](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/client-auth.md#anytls-能力协商)。
 
 节点 `custom_config` 示例：
 
