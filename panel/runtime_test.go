@@ -34,6 +34,7 @@ type mockState struct {
 	requests          atomic.Int32
 	vision            atomic.Bool
 	overrides         atomic.Value
+	rulePattern       atomic.Pointer[string]
 	mu                sync.Mutex
 	reports           []api.UserTraffic
 }
@@ -103,7 +104,11 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 				state.reports = append(state.reports, api.UserTraffic{UID: int(row["user_id"]), Upload: row["u"], Download: row["d"]})
 			}
 			state.mu.Unlock()
-		case "/mod_mu/func/detect_rules", "/mod_mu/users/aliveip", "/mod_mu/users/detectlog":
+		case "/mod_mu/func/detect_rules":
+			if pattern := state.rulePattern.Load(); pattern != nil {
+				data = []any{map[string]any{"id": 7, "regex": *pattern}}
+			}
+		case "/mod_mu/users/aliveip", "/mod_mu/users/detectlog":
 		default:
 			w.WriteHeader(404)
 			return
@@ -201,6 +206,8 @@ func TestRealVLESSCustomRoutePoliciesAndStats(t *testing.T) {
 	server, state := panelAPI(t, port)
 	cfg := runtimeConfig(server.URL)
 	dir := t.TempDir()
+	// This test installs rules directly and reads the local audit buffer.
+	cfg.NodesConfig[0].ControllerConfig.DisableGetRule = true
 	cfg.OutboundConfigPath = filepath.Join(dir, "outbound.json")
 	cfg.RouteConfigPath = filepath.Join(dir, "route.json")
 	if err := os.WriteFile(cfg.OutboundConfigPath, []byte(`[{"tag":"custom","protocol":"freedom","settings":{"finalRules":[{"action":"allow","ip":["127.0.0.1/32"]}]}}]`), 0600); err != nil {
