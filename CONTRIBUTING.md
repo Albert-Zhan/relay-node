@@ -33,7 +33,7 @@ bash scripts/security.sh
 
 `test.sh` 检查格式、模块、vet、普通测试和 race，构建后验证 CLI 初始化与配置校验。race 需要支持的本机目标与 C 编译器；必要时可用 `RELAY_NODE_RACE=0` 跳过，并在 PR 中注明。HY2 的已知上游 race 和升级要求见[部署说明](docs/deployment.md#hy2-已知限制)，遇到该竞态不可将测试标为全部通过。漏洞扫描说明见 [security/README.md](security/README.md)。
 
-默认测试使用本地 HTTP/TCP、内存 Redis 和临时证书。`integration` 标签中的证书演示可能访问真实 CA，只在专用测试环境运行。交互调试见[模拟面板](dev/README.md)；与实际节点、客户端的联调由 [RelayPanel 贡献指南](https://github.com/Albert-Zhan/relay-panel/blob/main/CONTRIBUTING.md)说明。
+默认测试使用本地 HTTP/TCP、内存 Redis 和临时证书。证书缓存测试使用临时目录，不申请真实证书。交互调试见[模拟面板](dev/README.md)；与实际节点、客户端的联调由 [RelayPanel 贡献指南](https://github.com/Albert-Zhan/relay-panel/blob/main/CONTRIBUTING.md)说明。
 
 在 Linux Docker 主机验证容器：
 
@@ -57,7 +57,7 @@ GOOS=linux GOARCH=arm64 bash scripts/build.sh dist/relay-node-arm64
 VERSION=dev bash scripts/package.sh
 ```
 
-构建注入版本、提交和时间。打包还需 `jq`、`zip`、`sha256sum`，归档包含配置资源和使用文档；`scripts/release-targets.json` 定义文件名。`SOURCE_DATE_EPOCH` 可指定归档时间。
+构建注入版本、提交和时间。打包还需 `jq`、`zip`、`sha256sum`，正式 ZIP 仅发布 Linux amd64、arm64，其他可用平台可按需手动打包。当前 SQLite 依赖不支持 MIPS。归档包含 YAML 模板和使用文档，不附带开发示例或默认离线 Geo 文件；`scripts/release-targets.json` 定义文件名。`SOURCE_DATE_EPOCH` 可指定归档时间。
 
 | 工作流 | 内容 |
 | --- | --- |

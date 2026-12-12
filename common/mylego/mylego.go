@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -34,133 +33,96 @@ func New(certConf *CertConfig) (*LegoCMD, error) {
 	return lego, nil
 }
 
-// DNSCert cert a domain using DNS API
-func (l *LegoCMD) DNSCert() (CertPath string, KeyPath string, err error) {
-	defer func() (string, string, error) {
-		// Handle any error
-		if r := recover(); r != nil {
-			switch x := r.(type) {
-			case string:
-				err = errors.New(x)
-			case error:
-				err = x
-			default:
-				err = errors.New("unknown panic")
-			}
-			return "", "", err
+// Contain unexpected provider panics at the integration boundary. Local
+// account, challenge and certificate operations return ordinary errors.
+func recoverLego(err *error) {
+	if r := recover(); r != nil {
+		switch x := r.(type) {
+		case string:
+			*err = errors.New(x)
+		case error:
+			*err = x
+		default:
+			*err = errors.New("unknown certificate error")
 		}
-		return CertPath, KeyPath, nil
-	}()
+	}
+}
 
+func (l *LegoCMD) DNSCert() (certPath, keyPath string, err error) {
+	defer recoverLego(&err)
 	cleanup, err := l.setDNSEnv()
 	if err != nil {
 		return "", "", err
 	}
 	defer cleanup()
-
-	// First check if the certificate exists
-	CertPath, KeyPath, err = checkCertFile(l.path, l.C.CertDomain)
-	if err == nil {
-		return CertPath, KeyPath, err
-	}
-
-	err = l.Run()
-	if err != nil {
-		return "", "", err
-	}
-	CertPath, KeyPath, err = checkCertFile(l.path, l.C.CertDomain)
-	if err != nil {
-		return "", "", err
-	}
-	return CertPath, KeyPath, nil
+	return l.obtainIfMissing()
 }
 
-// HTTPCert cert a domain using http methods
-func (l *LegoCMD) HTTPCert() (CertPath string, KeyPath string, err error) {
-	defer func() (string, string, error) {
-		// Handle any error
-		if r := recover(); r != nil {
-			switch x := r.(type) {
-			case string:
-				err = errors.New(x)
-			case error:
-				err = x
-			default:
-				err = errors.New("unknown panic")
-			}
-			return "", "", err
-		}
-		return CertPath, KeyPath, nil
-	}()
-
-	// First check if the certificate exists
-	CertPath, KeyPath, err = checkCertFile(l.path, l.C.CertDomain)
-	if err == nil {
-		return CertPath, KeyPath, err
-	}
-
-	err = l.Run()
-	if err != nil {
-		return "", "", err
-	}
-
-	CertPath, KeyPath, err = checkCertFile(l.path, l.C.CertDomain)
-	if err != nil {
-		return "", "", err
-	}
-
-	return CertPath, KeyPath, nil
+func (l *LegoCMD) HTTPCert() (certPath, keyPath string, err error) {
+	defer recoverLego(&err)
+	dnsEnvMu.Lock()
+	defer dnsEnvMu.Unlock()
+	return l.obtainIfMissing()
 }
 
-// RenewCert renew a domain cert
-func (l *LegoCMD) RenewCert() (CertPath string, KeyPath string, ok bool, err error) {
-	defer func() (string, string, bool, error) {
-		// Handle any error
-		if r := recover(); r != nil {
-			switch x := r.(type) {
-			case string:
-				err = errors.New(x)
-			case error:
-				err = x
-			default:
-				err = errors.New("unknown panic")
-			}
-			return "", "", false, err
-		}
-		return CertPath, KeyPath, ok, nil
-	}()
+func (l *LegoCMD) obtainIfMissing() (string, string, error) {
+	cert, key, err := checkCertFile(l.path, l.C.CertDomain)
+	if err == nil || !errors.Is(err, os.ErrNotExist) {
+		return cert, key, err
+	}
+	if err := l.obtain([]string{l.C.CertDomain}, false); err != nil {
+		return "", "", err
+	}
+	return checkCertFile(l.path, l.C.CertDomain)
+}
 
-	cleanup, envErr := l.setDNSEnv()
-	if envErr != nil {
-		return "", "", false, envErr
+func (l *LegoCMD) RenewCert() (certPath, keyPath string, renewed bool, err error) {
+	defer recoverLego(&err)
+	cleanup, err := l.setDNSEnv()
+	if err != nil {
+		return "", "", false, err
 	}
 	defer cleanup()
-
-	ok, err = l.Renew()
+	renewed, err = l.renew()
 	if err != nil {
-		return
+		return "", "", false, err
 	}
-
-	CertPath, KeyPath, err = checkCertFile(l.path, l.C.CertDomain)
-	if err != nil {
-		return
-	}
-
+	certPath, keyPath, err = checkCertFile(l.path, l.C.CertDomain)
 	return
 }
 
 func checkCertFile(defaultPath, domain string) (string, string, error) {
-	keyPath := path.Join(defaultPath, "certificates", fmt.Sprintf("%s.key", sanitizedDomain(domain)))
-	certPath := path.Join(defaultPath, "certificates", fmt.Sprintf("%s.crt", sanitizedDomain(domain)))
-	if _, err := os.Stat(keyPath); os.IsNotExist(err) {
-		return "", "", fmt.Errorf("cert key failed: %s", domain)
+	root, err := filepath.Abs(defaultPath)
+	if err != nil {
+		return "", "", err
 	}
-	if _, err := os.Stat(certPath); os.IsNotExist(err) {
-		return "", "", fmt.Errorf("cert cert failed: %s", domain)
+	storage := NewCertificatesStorage(root)
+	cert, err := storage.filename(domain, ".crt")
+	if err != nil {
+		return "", "", err
 	}
-	absKeyPath, _ := filepath.Abs(keyPath)
-	absCertPath, _ := filepath.Abs(certPath)
-	return absCertPath, absKeyPath, nil
+	key, err := storage.filename(domain, ".key")
+	if err != nil {
+		return "", "", err
+	}
+	var missing error
+	for _, file := range []string{cert, key} {
+		info, err := os.Stat(file)
+		if errors.Is(err, os.ErrNotExist) {
+			missing = err
+			continue
+		}
+		if err != nil {
+			return "", "", err
+		}
+		if !info.Mode().IsRegular() || info.Size() == 0 {
+			return "", "", fmt.Errorf("invalid certificate file %q", file)
+		}
+	}
+	if missing != nil {
+		return "", "", missing
+	}
+	return cert, key, nil
 }
 
 var dnsEnvMu sync.Mutex
@@ -186,6 +148,10 @@ func (l *LegoCMD) setDNSEnv() (func(), error) {
 	}
 	for name, value := range l.C.DNSEnv {
 		key := strings.ToUpper(name)
+		if _, duplicate := old[key]; duplicate {
+			cleanup()
+			return nil, errors.New("duplicate DNS environment key after case normalization")
+		}
 		prev, exists := os.LookupEnv(key)
 		old[key] = previous{prev, exists}
 		if err := os.Setenv(key, value); err != nil {

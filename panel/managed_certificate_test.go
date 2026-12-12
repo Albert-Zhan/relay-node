@@ -10,11 +10,13 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"encoding/pem"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -112,4 +114,45 @@ func TestManagedCertificateWaitsWithoutBlockingOtherNodes(t *testing.T) {
 		t.Fatal("waiting node did not install certificate", err)
 	}
 	secure.Close()
+}
+
+func TestReloadWithPendingCertificateKeepsActiveSession(t *testing.T) {
+	t.Setenv("XRAY_LOCATION_CONFIG", t.TempDir())
+	port := availablePort(t)
+	old, _ := panelAPI(t, port)
+	p := New(runtimeConfig(old.URL))
+	if err := p.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	conn, err := dialVLESS(t, port, echoServer(t).Addr().(*net.TCPAddr).Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	next := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/mod_mu/nodes/1/info":
+			json.MarshalWrite(w, map[string]any{"ret": 1, "data": map[string]any{
+				"sort": 11, "custom_config": map[string]any{"enable_vless": true, "offset_port_node": port, "security": "tls", "host": "node.example.test"},
+				"extensions": map[string]any{"relay_node": map[string]any{"version": 1, "certificate": api.CertificateReference{Source: "panel", ID: 1, ServerName: "node.example.test"}}},
+			}})
+		case "/api/node/v1/certificate":
+			w.WriteHeader(http.StatusConflict)
+		default:
+			json.MarshalWrite(w, map[string]any{"ret": 1, "data": []any{}})
+		}
+	}))
+	defer next.Close()
+	if err := p.Reload(runtimeConfig(next.URL)); err == nil || !strings.Contains(err.Error(), "certificate") {
+		t.Fatalf("reload must reject a missing certificate: %v", err)
+	}
+	conn.SetDeadline(time.Now().Add(time.Second))
+	if _, err := io.WriteString(conn, "live"); err != nil {
+		t.Fatal(err)
+	}
+	var buf [4]byte
+	if _, err := io.ReadFull(conn, buf[:]); err != nil || string(buf[:]) != "live" {
+		t.Fatal("existing session was interrupted", err)
+	}
 }

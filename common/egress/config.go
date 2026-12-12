@@ -90,10 +90,6 @@ type ProbeResult struct {
 	Health Health `json:"health"`
 }
 
-func Empty() Config {
-	return Config{Version: Version, FailurePolicy: "block", Outbounds: []Outbound{}, Rules: []Rule{}}
-}
-
 func (c Config) Clone() Config {
 	c.Outbounds = slices.Clone(c.Outbounds)
 	c.Rules = slices.Clone(c.Rules)

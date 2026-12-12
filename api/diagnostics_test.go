@@ -16,8 +16,8 @@ import (
 	"github.com/Albert-Zhan/relay-node/api/sspanel"
 )
 
-func diagnosticClients(cfg *api.Config) map[string]api.API {
-	return map[string]api.API{
+func diagnosticClients(cfg *api.Config) map[string]*sspanel.APIClient {
+	return map[string]*sspanel.APIClient{
 		"sspanel": sspanel.New(cfg),
 	}
 }

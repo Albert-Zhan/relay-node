@@ -17,16 +17,8 @@ type Config struct {
 	EnableProxyProtocol     bool                             `mapstructure:"EnableProxyProtocol"`
 	EnableFallback          bool                             `mapstructure:"EnableFallback"`
 	DisableSniffing         bool                             `mapstructure:"DisableSniffing"`
-	AutoSpeedLimitConfig    *AutoSpeedLimitConfig            `mapstructure:"AutoSpeedLimitConfig"`
 	GlobalDeviceLimitConfig *limiter.GlobalDeviceLimitConfig `mapstructure:"GlobalDeviceLimitConfig"`
 	FallBackConfigs         []*FallBackConfig                `mapstructure:"FallBackConfigs"`
-}
-
-type AutoSpeedLimitConfig struct {
-	Limit         int `mapstructure:"Limit"` // mbps
-	WarnTimes     int `mapstructure:"WarnTimes"`
-	LimitSpeed    int `mapstructure:"LimitSpeed"`    // mbps
-	LimitDuration int `mapstructure:"LimitDuration"` // minute
 }
 
 type FallBackConfig struct {

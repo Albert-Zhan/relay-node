@@ -13,7 +13,7 @@ import (
 )
 
 func TestRoutingCacheDigestAndCredentialTransport(t *testing.T) {
-	cfg := egress.Empty()
+	cfg := egress.Config{Version: egress.Version, FailurePolicy: "block", Outbounds: []egress.Outbound{}, Rules: []egress.Rule{}}
 	var calls atomic.Int32
 	var tamper atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -13,6 +13,19 @@ import (
 
 func configurationError(message string) error { return &api.NodeConfigError{Reason: message} }
 
+// Mbps is decimal. Zero means unlimited, so never round a positive
+// sub-byte rate down to zero or convert an out-of-range float.
+func bytesPerSecond(mbps float64) (uint64, error) {
+	if mbps == 0 {
+		return 0, nil
+	}
+	rate := mbps * 125000
+	if !(rate >= 1 && rate < 1<<64) {
+		return 0, configurationError("SSPanel node_speedlimit is outside the supported range")
+	}
+	return uint64(rate), nil
+}
+
 // ParseSSPanelNodeInfo follows the master WebAPI contract: sort identifies the
 // protocol; type is the panel's appName and must never select a protocol.
 func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeInfo, error) {
@@ -46,11 +59,12 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	if err != nil {
 		return nil, configurationError("SSPanel custom_config.offset_port_node must be an integer between 1 and 65535")
 	}
-	if response.SpeedLimit < 0 {
-		return nil, configurationError("SSPanel node_speedlimit cannot be negative")
+	limit, err := bytesPerSecond(response.SpeedLimit)
+	if err != nil {
+		return nil, err
 	}
-	node := &api.NodeInfo{NodeID: c.NodeID, NodeType: nodeType, Port: port,
-		SpeedLimit: uint64(response.SpeedLimit * 1000000 / 8), Host: config.Host,
+	node := &api.NodeInfo{NodeType: nodeType, Port: port,
+		SpeedLimit: limit, Host: config.Host,
 		TransportProtocol: strings.ToLower(config.Network), Path: config.Path,
 		ServiceName: config.Servicename, Header: config.Header,
 		DisableUDP: config.UDP != nil && !*config.UDP}

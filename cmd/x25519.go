@@ -15,10 +15,14 @@ var (
 	x25519Cmd = &cobra.Command{
 		Use:   "x25519",
 		Short: "Generate key pair for x25519 key exchange",
-		Run: func(cmd *cobra.Command, args []string) {
-			if err := x25519(); err != nil {
-				fmt.Println(err)
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			private, public, err := x25519KeyPair(priKey)
+			if err != nil {
+				return err
 			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Private key: %s\nPublic key: %s\n", private, public)
+			return err
 		},
 	}
 )
@@ -26,15 +30,6 @@ var (
 func init() {
 	x25519Cmd.PersistentFlags().StringVarP(&priKey, "input", "i", "", "Input private key (base64.RawURLEncoding)")
 	rootCmd.AddCommand(x25519Cmd)
-}
-
-func x25519() error {
-	private, public, err := x25519KeyPair(priKey)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("Private key: %s\nPublic key: %s\n", private, public)
-	return nil
 }
 
 func x25519KeyPair(input string) (private, public string, err error) {

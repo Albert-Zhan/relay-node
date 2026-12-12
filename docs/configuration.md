@@ -38,7 +38,9 @@ Backend:
   UpdatePeriodic: 60
 ```
 
-`Backend` 是进程级设置，对所有节点生效。端口必须避免冲突；默认文件证书按各自 NodeID 分目录。
+`Backend` 是进程级设置，对所有节点生效。同一地址、端口和网络（TCP 或 UDP）不能重复占用，通配监听会覆盖对应端口的具体地址。不同隧道 IP 可以复用端口。SS2022 默认同时占用 TCP 和 UDP，HY2 只占用 UDP。默认文件证书按各自 NodeID 分目录。
+
+内部入站和默认出站标签按面板地址与 NodeID 生成，协议、监听地址、端口和密钥变更不会改变标签。升级前若本地路由使用了旧的“协议_IP_端口”标签，请先调整。新标签为 `relay-node-` 加上 `ApiHost|NodeID` 的 SHA-256 前 16 字节的小写十六进制，ApiHost 不含末尾斜杠。面板托管分流自动使用新标签，无需调整。
 
 ## 后端参数
 
@@ -59,7 +61,6 @@ Backend:
 | `DisableUploadTraffic`               | `false`；开启后丢弃待报流量，不是暂停后补报                                                   |
 | `CertConfig`                         | 证书策略，见下文                                                                              |
 | `GlobalDeviceLimitConfig`            | 可选 Redis 跨节点来源 IP 限制                                                                 |
-| `AutoSpeedLimitConfig`               | 可选流量阈值自动限速                                                                          |
 | `EnableFallback` / `FallBackConfigs` | 可选 VLESS / Trojan 回落，需要匹配传输与核心限制                                              |
 
 `Log`、`ConnectionConfig` 和核心 JSON 文件路径放在顶层：
@@ -70,8 +71,10 @@ ApiKey: CHANGE_ME
 NodeID: 1
 Log:
   Level: warning
-DnsConfigPath: dns.json
-RouteConfigPath: route.json
+# 使用面板托管分流时无需填写以下路径。
+# DnsConfigPath: dns.json
+# RouteConfigPath: route.json
+# OutboundConfigPath: custom_outbound.json
 ```
 
 核心日志默认 `warning`；`AccessPath` / `ErrorPath` 默认空。`ConnectionConfig` 默认 `Handshake: 4`、`ConnIdle: 30`、`UplinkOnly: 2`、`DownlinkOnly: 4`（秒），`BufferSize: 64`（KiB）。未填写的字段使用默认值，明确填写的 `0` 原样传给核心。`InboundConfigPath` / `OutboundConfigPath` 可读取 Xray 入站 / 出站数组，它们由运维者管理，不是面板节点的覆盖配置。
@@ -114,7 +117,13 @@ Backend:
 
 DNS 验证仅支持阿里云 `alidns`、Cloudflare `cloudflare`、DNSPod `dnspod`，凭据按 Lego 服务商要求填写。自动签发要求域名和验证条件可用；HTTP-01 使用 TCP 80，TLS-ALPN-01 使用 TCP 443，已有监听可能冲突。ACME 账户和产物保留在配置目录下的 `cert/`。`RejectUnknownSni` 默认 false。仅当 TLS 确实由前置代理终止、后端接收明文时，才显式配置 `CertMode: none`。
 
-## Redis 与自动限速
+## 面板限速与来源 IP 限制
+
+节点总带宽和用户带宽上限由面板分别下发，单位为 Mbps。节点总带宽由该节点的用户共享，同一用户在该节点的连接共享用户上限。某一项为 0 表示该项不限速。流量采集和上报不会改变这些上限。
+
+升级前请删除旧配置中的 `Backend.AutoSpeedLimitConfig` 整段，再运行 `relay-node -c config.yml --check`。保留旧字段会导致配置校验失败。仅使用面板限速的节点无需改动。
+
+跨节点限制来源 IP 数时，各节点需使用同一 Redis 和命名空间。
 
 ```yaml
 Backend:
@@ -127,16 +136,11 @@ Backend:
     FailClosed: false
     LeaseLossPolicy: allow
     LeaseLossGrace: 0
-  AutoSpeedLimitConfig:
-    Limit: 100
-    WarnTimes: 2
-    LimitSpeed: 10
-    LimitDuration: 15
 ```
 
-Redis 的 `Timeout` 为秒且必须 >0，`Expiry` 至少 3 秒。还可设置 `RedisNetwork`（默认 tcp）、`RedisUsername`、`RedisPassword`、`RedisDB`。命名空间为空时使用面板根地址；跨节点应一致。`FailClosed` 控制 Redis 出错时的新连接；`LeaseLossPolicy: disconnect` 只在明确拒绝续租后中断相应 IP 的连接，`LeaseLossGrace` 为宽限秒数。
+Redis 的 `Timeout` 为秒且必须 >0，`Expiry` 至少 3 秒。还可设置 `RedisNetwork`（默认 tcp）、`RedisUsername`、`RedisPassword`、`RedisDB`。命名空间为空时使用面板根地址。`FailClosed` 控制 Redis 出错时的新连接；`LeaseLossPolicy: disconnect` 只在明确拒绝续租后中断相应 IP 的连接，`LeaseLossGrace` 为宽限秒数。
 
-限制依赖接口实际返回的用户 IP 上限；SSPanel-UIM 会在面板侧筛选用户，后端不能凭空恢复被省略的字段。自动限速 `Limit` / `LimitSpeed` 为 Mbps，`LimitDuration` 为分钟；连续 `WarnTimes + 1` 次超过阈值后生效，`Limit <= 0` 关闭。
+限制依赖接口实际返回的用户 IP 上限；SSPanel-UIM 会在面板侧筛选用户，后端不能凭空恢复被省略的字段。
 
 ## 文件路径
 

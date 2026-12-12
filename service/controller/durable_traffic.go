@@ -11,7 +11,7 @@ import (
 
 func (c *Controller) SetTrafficQueue(q *trafficqueue.Queue) { c.trafficQueue = q }
 func trafficChunk(rows []api.UserTraffic) ([]api.UserTraffic, error) {
-	result := make([]api.UserTraffic, 0, 500)
+	result := make([]api.UserTraffic, 0, min(len(rows), 500))
 	var up, down int64
 	for _, row := range rows {
 		if row.Upload < 0 || row.Download < 0 {
@@ -45,19 +45,24 @@ func (c *Controller) stagePendingTraffic() error {
 		if err = c.trafficQueue.Enqueue(c.Identity(), mode, rows); err != nil {
 			return err
 		}
-		for _, row := range rows {
-			rest := c.pending[row.UID]
-			rest.Upload -= row.Upload
-			rest.Download -= row.Download
-			if rest.Upload == 0 && rest.Download == 0 {
-				delete(c.pending, row.UID)
-			} else {
-				c.pending[row.UID] = rest
-			}
-		}
-		snapshot = remainingTraffic(snapshot, rows)
+		snapshot = c.consumeTraffic(snapshot, rows)
 	}
 	return nil
+}
+
+// Deduct exactly the committed bytes. More may have arrived during a report.
+func (c *Controller) consumeTraffic(snapshot, batch []api.UserTraffic) []api.UserTraffic {
+	for _, row := range batch {
+		rest := c.pending[row.UID]
+		rest.Upload -= row.Upload
+		rest.Download -= row.Download
+		if rest.Upload == 0 && rest.Download == 0 {
+			delete(c.pending, row.UID)
+		} else {
+			c.pending[row.UID] = rest
+		}
+	}
+	return remainingTraffic(snapshot, batch)
 }
 
 // Only a batch's last row can be partially consumed by its byte cap.

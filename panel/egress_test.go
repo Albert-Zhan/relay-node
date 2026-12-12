@@ -104,7 +104,7 @@ func TestManagedEgressRealProxyPoliciesAndLiveUpdate(t *testing.T) {
 	manager.RuleManager.UpdateRule(tag, nil)
 
 	// A route-only change must leave the established VLESS stream usable.
-	empty := egress.Empty()
+	empty := egress.Config{Version: egress.Version, FailurePolicy: "block", Outbounds: []egress.Outbound{}, Rules: []egress.Rule{}}
 	wanted.Store(&empty)
 	router := p.Server.GetFeature(routing.RouterType()).(routing.Router)
 	deadline := time.Now().Add(5 * time.Second)

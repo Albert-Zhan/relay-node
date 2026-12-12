@@ -60,7 +60,7 @@ func TestCertificateSnapshotsValidateAndDetectRotation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := old[0].in.ReceiverSettings.GetInstance()
+	raw, err := old.in.ReceiverSettings.GetInstance()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,5 +89,14 @@ func TestCertificateSnapshotsValidateAndDetectRotation(t *testing.T) {
 	}
 	if len(certificate.Certificate) == 0 || len(certificate.Key) == 0 {
 		t.Fatal("cached certificate was lost")
+	}
+}
+
+func TestCertificateCheckCannotActivateNodeWaitingForRouting(t *testing.T) {
+	c := &Controller{waitingRouting: true,
+		config:   &Config{CertConfig: &mylego.CertConfig{CertMode: "file", CertFile: filepath.Join(t.TempDir(), "not-installed.pem")}},
+		nodeInfo: &api.NodeInfo{NodeType: "Trojan", Port: 12345, EnableTLS: true, TransportProtocol: "tcp"}}
+	if err := c.certMonitor(); err != nil {
+		t.Fatal("routing recovery must precede certificate work:", err)
 	}
 }

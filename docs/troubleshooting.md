@@ -45,8 +45,8 @@ ss -lntup
 
 ## 限速、来源 IP 与计量
 
-核对面板实际返回的节点和用户限制。自动限速以实际采样时长计算，`WarnTimes: 0` 在首次超限时触发。来源 IP 数受 NAT、IPv4/IPv6 和移动网络影响；在线记录与 Redis 租约会保留到过期。
+核对面板下发的用户带宽和节点总带宽，检查同一用户的并发连接以及其他用户占用的节点带宽。来源 IP 数受 NAT、IPv4/IPv6 和移动网络影响；在线记录与 Redis 租约会保留到过期。
 
-Redis 故障时，`FailClosed` 控制新连接准入，`LeaseLossPolicy: disconnect` 在续租被明确拒绝且宽限期结束后取消相应连接。字段说明见[配置参考](configuration.md#redis-与自动限速)。
+Redis 故障时，`FailClosed` 控制新连接准入，`LeaseLossPolicy: disconnect` 在续租被明确拒绝且宽限期结束后取消相应连接。字段说明见[配置参考](configuration.md#面板限速与来源-ip-限制)。
 
 流量异常时检查 `Backend.DisableUploadTraffic`、磁盘空间、目录权限和队列积压，至少等待一个同步周期。倍率由面板计算；重试和数据保留行为见[计量说明](reliability.md)。

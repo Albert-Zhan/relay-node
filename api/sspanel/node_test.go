@@ -128,3 +128,23 @@ func TestCustomVLESSModesAndSafeValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeAndUserRateConversion(t *testing.T) {
+	c := New(&api.Config{NodeID: 1})
+	for _, tc := range []struct {
+		mbps    float64
+		want    uint64
+		invalid bool
+	}{
+		{0, 0, false}, {500, 62500000, false}, {0.5, 62500, false}, {-1, 0, true}, {1e-9, 0, true}, {1e26, 0, true},
+	} {
+		n, nodeErr := c.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(`{"offset_port_node":443}`), SpeedLimit: tc.mbps})
+		users, userErr := c.ParseUserListResponse(&[]UserResponse{{ID: 1, SpeedLimit: tc.mbps}})
+		if (nodeErr != nil) != tc.invalid || (userErr != nil) != tc.invalid {
+			t.Fatalf("rate %v: node %v, user %v", tc.mbps, nodeErr, userErr)
+		}
+		if !tc.invalid && (n.SpeedLimit != tc.want || (*users)[0].SpeedLimit != tc.want) {
+			t.Fatalf("rate %v converted incorrectly", tc.mbps)
+		}
+	}
+}

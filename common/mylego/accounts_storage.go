@@ -7,229 +7,114 @@ import (
 	"encoding/json/v2"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
-	log "github.com/sirupsen/logrus"
-
 	"github.com/go-acme/lego/v4/certcrypto"
-	"github.com/go-acme/lego/v4/lego"
-	"github.com/go-acme/lego/v4/registration"
 	"golang.org/x/crypto/acme"
 )
 
-const (
-	baseAccountsRootFolderName = "accounts"
-	baseKeysFolderName         = "keys"
-	accountFileName            = "account.json"
-)
-
-// AccountsStorage A storage for account data.
-//
-// rootPath:
-//
-//	./.lego/accounts/
-//	     │      └── root accounts directory
-//	     └── "path" option
-//
-// rootUserPath:
-//
-//	./.lego/accounts/localhost_14000/hubert@hubert.com/
-//	     │      │             │             └── userID ("email" option)
-//	     │      │             └── CA server ("server" option)
-//	     │      └── root accounts directory
-//	     └── "path" option
-//
-// keysPath:
-//
-//	./.lego/accounts/localhost_14000/hubert@hubert.com/keys/
-//	     │      │             │             │           └── root keys directory
-//	     │      │             │             └── userID ("email" option)
-//	     │      │             └── CA server ("server" option)
-//	     │      └── root accounts directory
-//	     └── "path" option
-//
-// accountFilePath:
-//
-//	./.lego/accounts/localhost_14000/hubert@hubert.com/account.json
-//	     │      │             │             │             └── account file
-//	     │      │             │             └── userID ("email" option)
-//	     │      │             └── CA server ("server" option)
-//	     │      └── root accounts directory
-//	     └── "path" option
+// Preserve the existing accounts/<CA>/<email>/keys layout on upgrade.
 type AccountsStorage struct {
-	userID          string
-	rootPath        string
-	rootUserPath    string
-	keysPath        string
 	accountFilePath string
+	keyPath         string
 }
 
-// NewAccountsStorage Creates a new AccountsStorage.
-func NewAccountsStorage(l *LegoCMD) *AccountsStorage {
+func NewAccountsStorage(l *LegoCMD) (*AccountsStorage, error) {
 	email := l.C.Email
-
-	serverURL, err := url.Parse(acme.LetsEncryptURL)
+	if strings.ContainsAny(email, "/\\") || email == "." || email == ".." || strings.Contains(email, ":") {
+		return nil, errors.New("invalid ACME account name")
+	}
+	u, err := url.Parse(acme.LetsEncryptURL)
 	if err != nil {
-		log.Panic(err)
+		return nil, err
 	}
-
-	rootPath := filepath.Join(l.path, baseAccountsRootFolderName)
-	serverPath := strings.NewReplacer(":", "_", "/", string(os.PathSeparator)).Replace(serverURL.Host)
-	accountsPath := filepath.Join(rootPath, serverPath)
-	rootUserPath := filepath.Join(accountsPath, email)
-
-	return &AccountsStorage{
-		userID:          email,
-		rootPath:        rootPath,
-		rootUserPath:    rootUserPath,
-		keysPath:        filepath.Join(rootUserPath, baseKeysFolderName),
-		accountFilePath: filepath.Join(rootUserPath, accountFileName),
-	}
-}
-
-func (s *AccountsStorage) ExistsAccountFilePath() bool {
-	accountFile := filepath.Join(s.rootUserPath, accountFileName)
-	if _, err := os.Stat(accountFile); os.IsNotExist(err) {
-		return false
-	} else if err != nil {
-		log.Panic(err)
-	}
-	return true
-}
-
-func (s *AccountsStorage) GetRootPath() string {
-	return s.rootPath
-}
-
-func (s *AccountsStorage) GetUserID() string {
-	return s.userID
+	dir := filepath.Join(l.path, "accounts", strings.ReplaceAll(u.Host, ":", "_"), email)
+	return &AccountsStorage{accountFilePath: filepath.Join(dir, "account.json"), keyPath: filepath.Join(dir, "keys", email+".key")}, nil
 }
 
 func (s *AccountsStorage) Save(account *Account) error {
-	jsonBytes, err := json.Marshal(account, jsontext.WithIndent("\t"), json.Deterministic(true))
+	data, err := json.Marshal(account, jsontext.WithIndent("\t"), json.Deterministic(true))
 	if err != nil {
 		return err
 	}
-
-	return os.WriteFile(s.accountFilePath, jsonBytes, filePerm)
+	return writePrivateFile(s.accountFilePath, data)
 }
 
-func (s *AccountsStorage) LoadAccount(privateKey crypto.PrivateKey) *Account {
-	fileBytes, err := os.ReadFile(s.accountFilePath)
+func (s *AccountsStorage) LoadAccount(privateKey crypto.PrivateKey) (*Account, error) {
+	data, err := os.ReadFile(s.accountFilePath)
 	if err != nil {
-		log.Panicf("Could not load file for account %s: %v", s.userID, err)
+		return nil, err
 	}
-
 	var account Account
-	err = json.Unmarshal(fileBytes, &account)
-	if err != nil {
-		log.Panicf("Could not parse file for account %s: %v", s.userID, err)
+	if err := json.Unmarshal(data, &account); err != nil {
+		return nil, errors.New("invalid ACME account metadata")
 	}
-
 	account.key = privateKey
-
 	if account.Registration == nil || account.Registration.Body.Status == "" {
-		reg, err := tryRecoverRegistration(privateKey)
+		client, err := newClient(&account)
 		if err != nil {
-			log.Panicf("Could not load account for %s. Registration is nil: %#v", s.userID, err)
+			return nil, err
 		}
-
-		account.Registration = reg
-		err = s.Save(&account)
+		account.Registration, err = client.Registration.ResolveAccountByKey()
 		if err != nil {
-			log.Panicf("Could not save account for %s. Registration is nil: %#v", s.userID, err)
+			return nil, fmt.Errorf("recover ACME account: %w", err)
+		}
+		if err = s.Save(&account); err != nil {
+			return nil, err
 		}
 	}
-
-	return &account
+	return &account, nil
 }
 
-func (s *AccountsStorage) GetPrivateKey(keyType certcrypto.KeyType) crypto.PrivateKey {
-	accKeyPath := filepath.Join(s.keysPath, s.userID+".key")
-
-	if _, err := os.Stat(accKeyPath); os.IsNotExist(err) {
-		log.Printf("No key found for account %s. Generating a %s key.", s.userID, keyType)
-		s.createKeysFolder()
-
-		privateKey, err := generatePrivateKey(accKeyPath, keyType)
-		if err != nil {
-			log.Panicf("Could not generate RSA private account key for account %s: %v", s.userID, err)
+func (s *AccountsStorage) account(email string) (*Account, error) {
+	key, err := loadPrivateKey(s.keyPath)
+	if errors.Is(err, os.ErrNotExist) {
+		// Do not pair an existing registration with a newly generated key.
+		if _, statErr := os.Stat(s.accountFilePath); statErr == nil {
+			return nil, errors.New("ACME account key missing; restore the saved key")
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return nil, statErr
 		}
-
-		log.Printf("Saved key to %s", accKeyPath)
-		return privateKey
+		if err = os.MkdirAll(filepath.Dir(s.keyPath), 0700); err != nil {
+			return nil, err
+		}
+		key, err = certcrypto.GeneratePrivateKey(certcrypto.EC256)
+		if err != nil {
+			return nil, err
+		}
+		if err = writePrivateFile(s.keyPath, pem.EncodeToMemory(certcrypto.PEMBlock(key))); err != nil {
+			return nil, err
+		}
 	}
-
-	privateKey, err := loadPrivateKey(accKeyPath)
 	if err != nil {
-		log.Panicf("Could not load RSA private key from file %s: %v", accKeyPath, err)
+		return nil, fmt.Errorf("load ACME account key: %w", err)
 	}
-
-	return privateKey
-}
-
-func (s *AccountsStorage) createKeysFolder() {
-	if err := createNonExistingFolder(s.keysPath); err != nil {
-		log.Panicf("Could not check/create directory for account %s: %v", s.userID, err)
+	account, err := s.LoadAccount(key)
+	if errors.Is(err, os.ErrNotExist) {
+		return &Account{Email: email, key: key}, nil
 	}
-}
-
-func generatePrivateKey(file string, keyType certcrypto.KeyType) (crypto.PrivateKey, error) {
-	privateKey, err := certcrypto.GeneratePrivateKey(keyType)
-	if err != nil {
-		return nil, err
-	}
-
-	certOut, err := os.Create(file)
-	if err != nil {
-		return nil, err
-	}
-	defer certOut.Close()
-
-	pemKey := certcrypto.PEMBlock(privateKey)
-	err = pem.Encode(certOut, pemKey)
-	if err != nil {
-		return nil, err
-	}
-
-	return privateKey, nil
+	return account, err
 }
 
 func loadPrivateKey(file string) (crypto.PrivateKey, error) {
-	keyBytes, err := os.ReadFile(file)
+	data, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
-
-	keyBlock, _ := pem.Decode(keyBytes)
-
-	switch keyBlock.Type {
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return nil, errors.New("invalid ACME private key PEM")
+	}
+	switch block.Type {
 	case "RSA PRIVATE KEY":
-		return x509.ParsePKCS1PrivateKey(keyBlock.Bytes)
+		return x509.ParsePKCS1PrivateKey(block.Bytes)
 	case "EC PRIVATE KEY":
-		return x509.ParseECPrivateKey(keyBlock.Bytes)
+		return x509.ParseECPrivateKey(block.Bytes)
+	default:
+		return nil, errors.New("unknown ACME private key type")
 	}
-
-	return nil, errors.New("unknown private key type")
-}
-
-func tryRecoverRegistration(privateKey crypto.PrivateKey) (*registration.Resource, error) {
-	// couldn't load account but got a key. Try to look the account up.
-	config := lego.NewConfig(&Account{key: privateKey})
-	config.CADirURL = acme.LetsEncryptURL
-	config.UserAgent = "lego-cli/dev"
-
-	client, err := lego.NewClient(config)
-	if err != nil {
-		return nil, err
-	}
-
-	reg, err := client.Registration.ResolveAccountByKey()
-	if err != nil {
-		return nil, err
-	}
-	return reg, nil
 }

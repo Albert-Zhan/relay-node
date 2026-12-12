@@ -44,3 +44,7 @@ curl 'http://127.0.0.1:9897/mod_mu/users?node_id=1&key=dev-token'
 `/healthz` 检查模拟面板；日志只记录请求路径和上报行数。GoLand 调试根包时传入 `-c ./dev/config.yml`，Delve 使用 `dlv debug . -- -c ./dev/config.yml`。
 
 自动回归见[贡献指南](../CONTRIBUTING.md#验证)，测试会自行创建隔离服务，无需手动启动模拟器。
+
+## 本地规则示例
+
+`examples/` 仅用于开发，不进入发行包。示例入站数组为空，不开放额外端口。示例路由与出站文件需要配套使用，只阻断保留域名 `blocked.example`。本地规则文件中的示例默认已注释。使用面板托管分流时，请留空本地入站、出站和路由路径。

@@ -72,7 +72,7 @@ func TestManagedRoutingColdStartIsolationRecoveryAndReload(t *testing.T) {
 					}
 					json.MarshalWrite(w, map[string]any{"ret": 1, "data": users})
 				case "/api/node/v1/routing":
-					cfg := egress.Empty()
+					cfg := egress.Config{Version: egress.Version, FailurePolicy: "block", Outbounds: []egress.Outbound{}, Rules: []egress.Rule{}}
 					if key == "Bearer test" {
 						if reloadBroken.Load() {
 							cfg = good.Clone()

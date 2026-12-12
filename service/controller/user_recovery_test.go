@@ -3,15 +3,22 @@ package controller
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
+	_ "github.com/Albert-Zhan/relay-node/cmd/distro/all"
 	"github.com/Albert-Zhan/relay-node/common/limiter"
 	"github.com/Albert-Zhan/relay-node/common/rule"
 	log "github.com/sirupsen/logrus"
+	"github.com/xtls/xray-core/app/dispatcher"
+	"github.com/xtls/xray-core/app/proxyman"
 	"github.com/xtls/xray-core/common/protocol"
+	"github.com/xtls/xray-core/common/serial"
+	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/inbound"
+	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/proxy"
 	"golang.org/x/time/rate"
 )
@@ -35,8 +42,6 @@ func TestLimitChangesKeepAccountsAndActiveBuckets(t *testing.T) {
 			}
 			defer release()
 			manager.failAdds, manager.failRemoves = 1, 1
-			c.limitedUsers[old] = LimitInfo{end: 1}
-			c.warnedUsers[old] = 1
 			next := append([]api.UserInfo(nil), (*c.userList)...)
 			next[0].SpeedLimit, next[0].DeviceLimit = tc.speed, tc.devices
 			if err := c.syncUsers(&next); err != nil {
@@ -58,8 +63,8 @@ func TestLimitChangesKeepAccountsAndActiveBuckets(t *testing.T) {
 					t.Fatal("new device limit was not applied")
 				}
 			}
-			if len(c.limitedUsers) != 0 || len(c.warnedUsers) != 0 || (*c.userList)[0] != next[0] {
-				t.Fatal("policy snapshot or automatic-limit state was stale")
+			if (*c.userList)[0] != next[0] {
+				t.Fatal("policy snapshot was stale")
 			}
 		})
 	}
@@ -135,9 +140,9 @@ func recoveryController(t *testing.T) (*Controller, *recoveryUsers) {
 	t.Helper()
 	c, _, _ := trafficController(t)
 	c.logger = log.NewEntry(log.New())
-	users := []api.UserInfo{{UID: 1, Email: "user", UUID: "11111111-1111-4111-8111-111111111111"}}
-	c.userList, c.nodeInfo = &users, &api.NodeInfo{NodeType: "Vless", Port: 12345}
-	c.limitedUsers, c.warnedUsers = make(map[api.UserInfo]LimitInfo), make(map[api.UserInfo]int)
+	c.Tag = c.nodeTag()
+	users := []api.UserInfo{{UID: 1, UUID: "11111111-1111-4111-8111-111111111111"}}
+	c.userList, c.nodeInfo = &users, &api.NodeInfo{NodeType: "Vless", TransportProtocol: "tcp", Port: 12345}
 	c.dispatcher = &mydispatcher.DefaultDispatcher{Limiter: limiter.New(), RuleManager: rule.New()}
 	t.Cleanup(func() { c.dispatcher.Limiter.Close() })
 	if err := c.AddInboundLimiter(c.Tag, 0, c.userList, nil); err != nil {
@@ -160,11 +165,34 @@ func TestUserRollbackFailureRepairsCachedAccountsBeforePanelRequests(t *testing.
 	if !c.nodeDirty || len(m.users) != 0 {
 		t.Fatal("failed rollback was not scheduled for recovery")
 	}
+	// Inject only the failing mutation. Exercise the actual cached handler
+	// rebuild on a fresh core without opening a network socket.
+	server, err := core.New(&core.Config{App: []*serial.TypedMessage{
+		serial.ToTypedMessage(&dispatcher.Config{}),
+		serial.ToTypedMessage(&mydispatcher.Config{}),
+		serial.ToTypedMessage(&proxyman.InboundConfig{}),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	c.server = server
+	c.ibm = server.GetFeature(inbound.ManagerType()).(inbound.Manager)
+	c.obm = server.GetFeature(outbound.ManagerType()).(outbound.Manager)
+	c.plan, err = c.prepareNode(c.nodeInfo, c.Tag)
+	if err != nil {
+		t.Fatal(err)
+	}
 	// fakeAPI returns no node: recovery must finish before this bad panel response.
 	if err := c.nodeInfoMonitor(); err == nil {
 		t.Fatal("expected invalid panel response")
 	}
-	if c.nodeDirty || len(m.users) != 1 {
+	handler, err := c.ibm.GetHandler(t.Context(), c.Tag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := handler.(proxy.GetInbound).GetInbound().(proxy.UserManager).GetUsers(t.Context())
+	if c.nodeDirty || len(users) != 1 || users[0].Email != c.buildUserTag(&(*c.userList)[0]) {
 		t.Fatal("cached account was not repaired before contacting the panel")
 	}
 	if (*c.userList)[0].UUID == next[0].UUID {
@@ -187,7 +215,7 @@ func TestSuccessfulUserRollbackDoesNotRebuildNode(t *testing.T) {
 
 func TestPartialAddCleanupFailureSchedulesRecovery(t *testing.T) {
 	c, m := recoveryController(t)
-	users := []api.UserInfo{{UID: 2, Email: "second", UUID: "22222222-2222-4222-8222-222222222222"}}
+	users := []api.UserInfo{{UID: 2, UUID: "22222222-2222-4222-8222-222222222222"}}
 	built, err := c.protocolUsers(&users, c.nodeInfo)
 	if err != nil {
 		t.Fatal(err)
@@ -198,5 +226,33 @@ func TestPartialAddCleanupFailureSchedulesRecovery(t *testing.T) {
 	}
 	if !c.nodeDirty {
 		t.Fatal("failed cleanup did not schedule node repair")
+	}
+}
+
+func BenchmarkCompareUserList(b *testing.B) {
+	old := make([]api.UserInfo, 10000)
+	for i := range old {
+		old[i] = api.UserInfo{UID: i + 1, UUID: "11111111-1111-4111-8111-111111111111"}
+	}
+	for _, change := range []string{"unchanged", "oneLimit"} {
+		b.Run(change, func(b *testing.B) {
+			next := append([]api.UserInfo(nil), old...)
+			if change == "oneLimit" {
+				next[len(next)-1].DeviceLimit = 2
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				compareUserList(&old, &next)
+			}
+		})
+	}
+}
+
+func TestCompareUserListReorderRotationAndLimits(t *testing.T) {
+	old := []api.UserInfo{{UID: 1, UUID: "a"}, {UID: 2, UUID: "b"}, {UID: 3, UUID: "c"}, {UID: 4, UUID: "d"}}
+	next := []api.UserInfo{{UID: 4, UUID: "d"}, {UID: 5, UUID: "e"}, {UID: 2, UUID: "b", SpeedLimit: 123}, {UID: 1, UUID: "new"}}
+	deleted, added, limits := compareUserList(&old, &next)
+	if !slices.Equal(deleted, []api.UserInfo{old[0], old[2]}) || !slices.Equal(added, []api.UserInfo{next[1], next[3]}) || !slices.Equal(limits, []api.UserInfo{next[2]}) {
+		t.Fatalf("unexpected diff: removed %d, added %d, limits %d", len(deleted), len(added), len(limits))
 	}
 }

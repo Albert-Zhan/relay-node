@@ -80,7 +80,7 @@ func renewalFixture(t *testing.T, policy string, grace int) (*InboundInfo, *mini
 	store := miniredis.RunT(t)
 	l := New()
 	t.Cleanup(func() { l.Close() })
-	users := []api.UserInfo{{UID: 1, Email: "user", DeviceLimit: 1}}
+	users := []api.UserInfo{{UID: 1, DeviceLimit: 1}}
 	cfg := &GlobalDeviceLimitConfig{Enable: true, RedisAddr: store.Addr(), Timeout: 1, Expiry: 60, FailClosed: true,
 		LeaseLossPolicy: policy, LeaseLossGrace: grace}
 	if err := l.AddInboundLimiter("node", 0, &users, cfg); err != nil {
@@ -133,7 +133,7 @@ func TestSuccessfulRenewalResetsLeaseLossGrace(t *testing.T) {
 	store.FlushAll()
 	info.renewLeases(context.Background(), now.Add(time.Second))
 	store.FlushAll()
-	if allowed, err := info.lease(context.Background(), userKey("node", api.UserInfo{UID: 1, Email: "user"}), "192.0.2.2", 1); err != nil || !allowed {
+	if allowed, err := info.lease(context.Background(), userKey("node", api.UserInfo{UID: 1}), "192.0.2.2", 1); err != nil || !allowed {
 		t.Fatal("could not occupy slot")
 	}
 	info.renewLeases(context.Background(), now.Add(3*time.Second))

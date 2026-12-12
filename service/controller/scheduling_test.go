@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
+	"github.com/Albert-Zhan/relay-node/common/limiter"
 	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
 	log "github.com/sirupsen/logrus"
 )
@@ -128,5 +130,17 @@ func TestFailedUserApplicationKeepsPreviousAcknowledgement(t *testing.T) {
 	}
 	if c.appliedUsersRevision != "desired-users" || c.usersError != "" {
 		t.Fatal("successful retry not acknowledged")
+	}
+}
+
+func TestWaitingForRoutingReportsTrafficWithoutOnlineDevices(t *testing.T) {
+	c, counter, client := trafficController(t)
+	c.waitingRouting = true
+	c.dispatcher = &mydispatcher.DefaultDispatcher{Limiter: limiter.New()}
+	counter.Add(87)
+	var sent int64
+	client.report = func(batch *[]api.UserTraffic) error { sent += (*batch)[0].Upload; return nil }
+	if err := c.userInfoMonitorContext(t.Context()); err != nil || sent != 87 {
+		t.Fatalf("pending routing should only skip online devices, sent=%d error=%v", sent, err)
 	}
 }

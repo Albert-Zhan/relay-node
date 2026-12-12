@@ -34,8 +34,13 @@ func (c *APIClient) reportOnline(input *[]api.OnlineUser) error {
 		c.state.onlineAfter = nil
 		return nil
 	}
-	rows := slices.Clone(*input)
-	slices.SortFunc(rows, compareOnline)
+	// The limiter already returns an ordered snapshot. Only copy and sort
+	// when a different caller supplies rows out of order.
+	rows := *input
+	if !slices.IsSortedFunc(rows, compareOnline) {
+		rows = slices.Clone(rows)
+		slices.SortFunc(rows, compareOnline)
+	}
 	start := 0
 	if after := c.state.onlineAfter; after != nil {
 		start = sort.Search(len(rows), func(i int) bool { return compareOnline(rows[i], *after) > 0 })

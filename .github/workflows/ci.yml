@@ -109,7 +109,9 @@ jobs:
           import zipfile
           with zipfile.ZipFile('dist/relay-node-linux-64.zip') as archive:
               names = {name.removeprefix('./') for name in archive.namelist()}
-              assert {'relay-node', 'release/relay-node.service', 'README.md', 'README-en.md', 'config.yml', 'geoip.dat', 'geosite.dat', 'docs/configuration.md'} <= names
+              assert {'relay-node', 'release/relay-node.service', 'README.md', 'README-en.md', 'config.yml', 'docs/configuration.md', 'release/config/config.full.yml.example'} <= names
+              assert names.isdisjoint({'geoip.dat', 'geosite.dat', 'route.json', 'dns.json', 'rulelist', 'custom_inbound.json', 'custom_outbound.json'})
+              assert archive.testzip() is None
               assert not any('xrayr' in name.lower() for name in names)
               assert {name for name in names if '/' not in name and name.startswith('README')} == {'README.md', 'README-en.md'}
           PYTHON

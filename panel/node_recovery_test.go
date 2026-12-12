@@ -3,7 +3,6 @@ package panel
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"strconv"
 	"sync/atomic"
@@ -16,16 +15,16 @@ import (
 
 type failingRemoval struct {
 	outbound.Manager
-	calls  atomic.Int32
-	fail   atomic.Bool
-	once   atomic.Bool
-	state  *mockState
-	target string
+	calls     atomic.Int32
+	fail      atomic.Bool
+	once      atomic.Bool
+	state     *mockState
+	skipFirst bool
 }
 
 func (m *failingRemoval) RemoveHandler(ctx context.Context, tag string) error {
-	m.calls.Add(1)
-	if (m.target == "" || m.target == tag) && (m.fail.Load() || m.once.CompareAndSwap(true, false)) {
+	call := m.calls.Add(1)
+	if (!m.skipFirst || call > 1) && (m.fail.Load() || m.once.CompareAndSwap(true, false)) {
 		m.state.broken.Store(true) // Recovery must use cached state.
 		return errors.New("injected outbound removal failure")
 	}
@@ -49,8 +48,8 @@ func TestFailedInstallCleanupIsRetriedBeforeCachedRecovery(t *testing.T) {
 	defer occupied.Close()
 	next := occupied.Addr().(*net.TCPAddr).Port
 	manager := p.Server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher)
-	tag := fmt.Sprintf("Vless_127.0.0.1_%d", next)
-	failure := &failingRemoval{Manager: manager.Manager, state: state, target: tag}
+	tag := p.controllers[0].Tag
+	failure := &failingRemoval{Manager: manager.Manager, state: state, skipFirst: true}
 	failure.fail.Store(true)
 	manager.Manager = failure
 	if err := p.Start(); err != nil {
@@ -73,8 +72,8 @@ func TestFailedInstallCleanupIsRetriedBeforeCachedRecovery(t *testing.T) {
 		t.Fatalf("cached listener was not restored: %v", err)
 	}
 	conn.Close()
-	if manager.Manager.GetHandler(tag) != nil {
-		t.Fatal("candidate outbound leaked after rollback")
+	if manager.Manager.GetHandler(tag) == nil || p.controllers[0].Tag != tag {
+		t.Fatal("rollback failed to restore stable outbound")
 	}
 }
 

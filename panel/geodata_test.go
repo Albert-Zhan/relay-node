@@ -4,21 +4,21 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
-	"github.com/Albert-Zhan/relay-node/api"
-	"github.com/Albert-Zhan/relay-node/common/egress"
-	"github.com/xtls/xray-core/common/geodata"
-	"google.golang.org/protobuf/proto"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/common/egress"
+	"github.com/xtls/xray-core/common/geodata"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestManagedGeoCandidateDoesNotSwitchLiveRouting(t *testing.T) {
@@ -30,7 +30,7 @@ func TestManagedGeoCandidateDoesNotSwitchLiveRouting(t *testing.T) {
 	}
 	sum := sha256.Sum256(data)
 	sha := hex.EncodeToString(sum[:])
-	live := egress.Empty()
+	live := egress.Config{Version: egress.Version, FailurePolicy: "block", Outbounds: []egress.Outbound{}, Rules: []egress.Rule{}}
 	candidate := egress.Config{Version: 1, Enabled: true, FailurePolicy: "block", Outbounds: []egress.Outbound{}, Rules: []egress.Rule{{MatchType: "geosite", Value: "netflix", Network: "tcp,udp"}}, Geosite: &egress.Asset{SHA256: sha, Managed: true}}
 	port := availablePort(t)
 	var prepared atomic.Int32
@@ -117,11 +117,14 @@ func TestManagedGeoCandidateDoesNotSwitchLiveRouting(t *testing.T) {
 		t.Fatal("preparation interrupted forwarding", err)
 	}
 }
+
 func TestOnlinePreflightChecksStorageWithoutListener(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XRAY_LOCATION_ASSET", root)
-	port := availablePort(t)
-	server, _ := panelAPI(t, port)
+	// Keep the advertised port bound for the whole check. An attempted
+	// business bind would fail even if preflight closed it before returning.
+	server, state := panelAPI(t, 0)
+	state.port.Store(int32(server.Listener.Addr().(*net.TCPAddr).Port))
 	cfg := runtimeConfig(server.URL)
 	cfg.StateDir = filepath.Join(root, "state")
 	cfg.TrafficQueueLimitMiB = 16
@@ -129,8 +132,9 @@ func TestOnlinePreflightChecksStorageWithoutListener(t *testing.T) {
 	if err := New(cfg).Preflight(); err != nil {
 		t.Fatal(err)
 	}
-	if conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second); err == nil {
-		conn.Close()
-		t.Fatal("preflight opened business listener")
+	if info, err := os.Stat(filepath.Join(cfg.StateDir, "traffic.db")); err != nil {
+		t.Fatal(err)
+	} else if !info.Mode().IsRegular() || info.Size() == 0 {
+		t.Fatal("preflight did not initialize the traffic database")
 	}
 }

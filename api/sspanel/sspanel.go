@@ -75,7 +75,7 @@ func (c *APIClient) Describe() api.ClientInfo {
 	return api.ClientInfo{APIHost: c.APIHost, NodeID: c.NodeID, NodeType: "SSPanel"}
 }
 
-// Debug set the client debug for client
+// Debug enables redacted HTTP metadata for explicit adapter diagnostics.
 func (c *APIClient) Debug() {
 	api.EnableHTTPDiagnostics(c.client, c.Describe())
 }
@@ -207,14 +207,10 @@ func (c *APIClient) ReportNodeOnlineUsers(onlineUserList *[]api.OnlineUser) (err
 func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) (err error) {
 	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_traffic") }()
 
-	data := make([]UserTraffic, len(*userTraffic))
-	for i, traffic := range *userTraffic {
-		data[i] = UserTraffic{
-			UID:      traffic.UID,
-			Upload:   traffic.Upload,
-			Download: traffic.Download}
+	if userTraffic == nil {
+		return errors.New("traffic list is nil")
 	}
-	postData := &PostData{Data: data}
+	postData := &PostData{Data: *userTraffic}
 	path := "/mod_mu/users/traffic"
 	res, err := c.request().
 		SetQueryParam("node_id", strconv.Itoa(c.NodeID)).
@@ -342,11 +338,15 @@ func (c *APIClient) ReportIllegal(detectResultList *[]api.DetectResult) (err err
 func (c *APIClient) ParseUserListResponse(response *[]UserResponse) (*[]api.UserInfo, error) {
 	users := make([]api.UserInfo, 0, len(*response))
 	for _, user := range *response {
-		if user.ID <= 0 || user.SpeedLimit < 0 || user.DeviceLimit < 0 {
+		if user.ID <= 0 || user.DeviceLimit < 0 {
 			return nil, configurationError("SSPanel users require positive IDs and nonnegative limits")
 		}
+		limit, err := bytesPerSecond(user.SpeedLimit)
+		if err != nil {
+			return nil, err
+		}
 		users = append(users, api.UserInfo{UID: user.ID, UUID: user.UUID, Passwd: user.Passwd,
-			SpeedLimit: uint64(user.SpeedLimit * 1000000 / 8), DeviceLimit: user.DeviceLimit})
+			SpeedLimit: limit, DeviceLimit: user.DeviceLimit})
 	}
 	return &users, nil
 }
