@@ -30,7 +30,6 @@ func (f *fakeAPI) ReportUserTraffic(b *[]api.UserTraffic) error {
 func (*fakeAPI) Describe() api.ClientInfo                { return api.ClientInfo{} }
 func (*fakeAPI) GetNodeRule() (*[]api.DetectRule, error) { return nil, nil }
 func (*fakeAPI) ReportIllegal(*[]api.DetectResult) error { return nil }
-func (*fakeAPI) Debug()                                  {}
 
 func trafficController(t *testing.T) (*Controller, stats.Counter, *fakeAPI) {
 	t.Helper()
@@ -43,7 +42,7 @@ func trafficController(t *testing.T) (*Controller, stats.Counter, *fakeAPI) {
 		t.Fatal(err)
 	}
 	client := new(fakeAPI)
-	users := []api.UserInfo{{UID: 1, Email: "user"}}
+	users := []api.UserInfo{{UID: 1}}
 	c := &Controller{stm: m, config: &Config{}, apiClient: client, userList: &users, Tag: "",
 		trafficUsers: map[string]api.UserInfo{"tag": users[0]}, pending: make(map[int]api.UserTraffic)}
 	return c, counter, client
@@ -185,7 +184,7 @@ func BenchmarkCollectTrafficAutoLimit(b *testing.B) {
 				config:       &Config{AutoSpeedLimitConfig: &AutoSpeedLimitConfig{Limit: 1}},
 				limitedUsers: make(map[api.UserInfo]LimitInfo), warnedUsers: make(map[api.UserInfo]int)}
 			for i := range users {
-				users[i] = api.UserInfo{UID: i, Email: fmt.Sprint(i)}
+				users[i] = api.UserInfo{UID: i, UUID: fmt.Sprint(i)}
 				c.trafficUsers[c.buildUserTag(&users[i])] = users[i]
 			}
 			now := time.Unix(1000, 0)

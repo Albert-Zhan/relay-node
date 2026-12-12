@@ -63,7 +63,7 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	if err != nil {
 		return nil, err
 	}
-	node := &api.NodeInfo{NodeID: c.NodeID, NodeType: nodeType, Port: port,
+	node := &api.NodeInfo{NodeType: nodeType, Port: port,
 		SpeedLimit: limit, Host: config.Host,
 		TransportProtocol: strings.ToLower(config.Network), Path: config.Path,
 		ServiceName: config.Servicename, Header: config.Header,

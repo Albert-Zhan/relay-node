@@ -28,7 +28,7 @@ func (c *Controller) reportRuntimeContext(ctx context.Context) {
 		return
 	}
 	state := "running"
-	ready := c.running && !c.suspended && !c.waitingRouting && !c.nodeDirty && len(c.plans) > 0
+	ready := c.running && !c.suspended && !c.waitingRouting && !c.nodeDirty && c.plan != nil
 	if !c.running {
 		state = "stopped"
 	} else if c.waitingCertificate {
@@ -91,7 +91,7 @@ func (c *Controller) fillAuditRuntime(status *api.RuntimeStatus) {
 		status.AuditBufferedEvents = n
 		status.AuditBufferedHits = h
 		n = c.dispatcher.RuleManager.Dropped(c.Tag)
-		delta = n - c.auditDropSeen[c.Tag]
+		delta = n - c.auditDropSeen
 		if delta < 0 {
 			delta = n
 		}

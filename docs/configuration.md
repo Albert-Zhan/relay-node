@@ -38,7 +38,9 @@ Backend:
   UpdatePeriodic: 60
 ```
 
-`Backend` 是进程级设置，对所有节点生效。端口必须避免冲突；默认文件证书按各自 NodeID 分目录。
+`Backend` 是进程级设置，对所有节点生效。同一地址、端口和网络（TCP 或 UDP）不能重复占用，通配监听会覆盖对应端口的具体地址。不同隧道 IP 可以复用端口。SS2022 默认同时占用 TCP 和 UDP，HY2 只占用 UDP。默认文件证书按各自 NodeID 分目录。
+
+内部入站和默认出站标签按面板地址与 NodeID 生成，协议、监听地址、端口和密钥变更不会改变标签。升级前若本地路由使用了旧的“协议_IP_端口”标签，请先调整。新标签为 `relay-node-` 加上 `ApiHost|NodeID` 的 SHA-256 前 16 字节的小写十六进制，ApiHost 不含末尾斜杠。面板托管分流自动使用新标签，无需调整。
 
 ## 后端参数
 
@@ -70,8 +72,10 @@ ApiKey: CHANGE_ME
 NodeID: 1
 Log:
   Level: warning
-DnsConfigPath: dns.json
-RouteConfigPath: route.json
+# 使用面板托管分流时无需填写以下路径。
+# DnsConfigPath: dns.json
+# RouteConfigPath: route.json
+# OutboundConfigPath: custom_outbound.json
 ```
 
 核心日志默认 `warning`；`AccessPath` / `ErrorPath` 默认空。`ConnectionConfig` 默认 `Handshake: 4`、`ConnIdle: 30`、`UplinkOnly: 2`、`DownlinkOnly: 4`（秒），`BufferSize: 64`（KiB）。未填写的字段使用默认值，明确填写的 `0` 原样传给核心。`InboundConfigPath` / `OutboundConfigPath` 可读取 Xray 入站 / 出站数组，它们由运维者管理，不是面板节点的覆盖配置。

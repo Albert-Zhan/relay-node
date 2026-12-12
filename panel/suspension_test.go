@@ -154,6 +154,30 @@ func TestPreflightRejectsDuplicateListenerBeforeActivation(t *testing.T) {
 	cfg.NodesConfig = append(cfg.NodesConfig, runtimeConfig(b.URL).NodesConfig[0])
 	t.Setenv("XRAY_LOCATION_ASSET", t.TempDir())
 	if err := New(cfg).Preflight(); err == nil || !strings.Contains(err.Error(), "duplicate listener") {
-		t.Fatalf("preflight missed duplicate tag: %v", err)
+		t.Fatalf("preflight missed duplicate listener: %v", err)
+	}
+}
+
+func TestPreflightUsesEffectiveAddressAndNetwork(t *testing.T) {
+	t.Setenv("XRAY_LOCATION_ASSET", t.TempDir())
+	a, first := panelAPI(t, 13443)
+	b, second := panelAPI(t, 13443)
+	tunnel := func(ip string) map[string]any {
+		return map[string]any{"relay_node": map[string]any{"version": 1, "listen_ip_version": 1, "listen_ip": ip}}
+	}
+	for _, tc := range []struct {
+		ip              string
+		vless, conflict bool
+	}{
+		{"10.201.0.2", true, false}, {"10.200.0.2", false, true}, {"10.200.0.2", true, true},
+	} {
+		first.overrides.Store(map[string]any{"extensions": tunnel("10.200.0.2")})
+		second.overrides.Store(map[string]any{"extensions": tunnel(tc.ip), "enable_vless": tc.vless})
+		cfg := runtimeConfig(a.URL)
+		cfg.NodesConfig = append(cfg.NodesConfig, runtimeConfig(b.URL).NodesConfig[0])
+		err := New(cfg).Preflight()
+		if tc.conflict && (err == nil || !strings.Contains(err.Error(), "duplicate listener")) || !tc.conflict && err != nil {
+			t.Fatalf("%+v: %v", tc, err)
+		}
 	}
 }

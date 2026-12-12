@@ -12,7 +12,6 @@ import (
 func TestBuildVmess(t *testing.T) {
 	nodeInfo := &api.NodeInfo{
 		NodeType:          "Vmess",
-		NodeID:            1,
 		Port:              1145,
 		SpeedLimit:        0,
 		TransportProtocol: "ws",
@@ -38,7 +37,6 @@ func TestBuildVmess(t *testing.T) {
 func TestBuildTrojan(t *testing.T) {
 	nodeInfo := &api.NodeInfo{
 		NodeType:          "Trojan",
-		NodeID:            1,
 		Port:              1145,
 		SpeedLimit:        0,
 		TransportProtocol: "tcp",
@@ -70,7 +68,6 @@ func TestBuildSS(t *testing.T) {
 		NodeType:          "Shadowsocks",
 		CypherMethod:      "2022-blake3-aes-128-gcm",
 		ServerKey:         base64.StdEncoding.EncodeToString(make([]byte, 16)),
-		NodeID:            1,
 		Port:              1145,
 		SpeedLimit:        0,
 		TransportProtocol: "tcp",

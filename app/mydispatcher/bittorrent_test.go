@@ -124,7 +124,7 @@ func TestCoreSniffingBitTorrentTCPAndUTPUsesNodePolicy(t *testing.T) {
 					t.Fatal("allowed payload did not reach the outbound")
 				}
 			}
-			rows, err := manager.RuleManager.GetDetectResult("managed")
+			rows, err := manager.RuleManager.GetDetectResultMode("managed", true)
 			if err != nil {
 				t.Fatal(err)
 			}

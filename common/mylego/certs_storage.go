@@ -4,122 +4,100 @@ import (
 	"crypto/x509"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
-
-	log "github.com/sirupsen/logrus"
 
 	"github.com/go-acme/lego/v4/certcrypto"
 	"github.com/go-acme/lego/v4/certificate"
 	"golang.org/x/net/idna"
 )
 
-const (
-	baseCertificatesFolderName = "certificates"
-)
-
-// CertificatesStorage stores separate certificate, key and metadata files.
-type CertificatesStorage struct {
-	rootPath string
+// Replace individual files only after a complete write. The old account or
+// certificate remains readable if writing the temporary file fails.
+func writePrivateFile(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".acme-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err != nil || closeErr != nil {
+		return errors.Join(err, closeErr)
+	}
+	return os.Rename(f.Name(), path)
 }
 
-// NewCertificatesStorage create a new certificates storage.
+type CertificatesStorage struct{ rootPath string }
+
 func NewCertificatesStorage(path string) *CertificatesStorage {
-	return &CertificatesStorage{
-		rootPath: filepath.Join(path, baseCertificatesFolderName),
-	}
+	return &CertificatesStorage{rootPath: filepath.Join(path, "certificates")}
 }
 
-func (s *CertificatesStorage) CreateRootFolder() {
-	err := createNonExistingFolder(s.rootPath)
-	if err != nil {
-		log.Panicf("Could not check/create path: %v", err)
-	}
+func (s *CertificatesStorage) CreateRootFolder() error {
+	return os.MkdirAll(s.rootPath, 0700)
 }
 
-func (s *CertificatesStorage) SaveResource(certRes *certificate.Resource) {
-	domain := certRes.Domain
-
-	// We store the certificate, private key and metadata in different files
-	// as web servers would not be able to work with a combined file.
-	err := s.WriteFile(domain, ".crt", certRes.Certificate)
-	if err != nil {
-		log.Panicf("Unable to save Certificate for domain %s\n\t%v", domain, err)
+func (s *CertificatesStorage) SaveResource(resource *certificate.Resource) error {
+	if resource == nil || len(resource.Certificate) == 0 || len(resource.PrivateKey) == 0 {
+		return errors.New("incomplete ACME certificate response")
 	}
-
-	if certRes.IssuerCertificate != nil {
-		err = s.WriteFile(domain, ".issuer.crt", certRes.IssuerCertificate)
-		if err != nil {
-			log.Panicf("Unable to save IssuerCertificate for domain %s\n\t%v", domain, err)
+	metadata, err := json.Marshal(resource, jsontext.WithIndent("\t"), json.Deterministic(true))
+	if err != nil {
+		return err
+	}
+	if err = s.CreateRootFolder(); err != nil {
+		return err
+	}
+	for _, file := range []struct {
+		ext  string
+		data []byte
+	}{
+		{".issuer.crt", resource.IssuerCertificate}, {".json", metadata}, {".key", resource.PrivateKey}, {".crt", resource.Certificate},
+	} {
+		if len(file.data) > 0 {
+			if err := s.WriteFile(resource.Domain, file.ext, file.data); err != nil {
+				return err
+			}
 		}
 	}
-
-	if certRes.PrivateKey != nil {
-		// if we were given a CSR, we don't know the private key
-		err = s.WriteFile(domain, ".key", certRes.PrivateKey)
-		if err != nil {
-			log.Panicf("Unable to save PrivateKey for domain %s\n\t%v", domain, err)
-		}
-	}
-
-	jsonBytes, err := json.Marshal(certRes, jsontext.WithIndent("\t"), json.Deterministic(true))
-	if err != nil {
-		log.Panicf("Unable to marshal CertResource for domain %s\n\t%v", domain, err)
-	}
-
-	err = s.WriteFile(domain, ".json", jsonBytes)
-	if err != nil {
-		log.Panicf("Unable to save CertResource for domain %s\n\t%v", domain, err)
-	}
+	return nil
 }
 
-func (s *CertificatesStorage) ReadResource(domain string) certificate.Resource {
-	raw, err := s.ReadFile(domain, ".json")
-	if err != nil {
-		log.Panicf("Error while loading the meta data for domain %s\n\t%v", domain, err)
+func (s *CertificatesStorage) filename(domain, extension string) (string, error) {
+	safe, err := idna.ToASCII(strings.ReplaceAll(domain, "*", "_"))
+	if err != nil || safe == "" || safe == "." || safe == ".." || strings.ContainsAny(safe, "/\\:") {
+		return "", errors.New("invalid ACME certificate domain")
 	}
-
-	var resource certificate.Resource
-	if err = json.Unmarshal(raw, &resource); err != nil {
-		log.Panicf("Error while marshaling the meta data for domain %s\n\t%v", domain, err)
-	}
-
-	return resource
+	return filepath.Join(s.rootPath, safe+extension), nil
 }
 
 func (s *CertificatesStorage) ReadFile(domain, extension string) ([]byte, error) {
-	return os.ReadFile(s.GetFileName(domain, extension))
-}
-
-func (s *CertificatesStorage) GetFileName(domain, extension string) string {
-	filename := sanitizedDomain(domain) + extension
-	return filepath.Join(s.rootPath, filename)
-}
-
-func (s *CertificatesStorage) ReadCertificate(domain, extension string) ([]*x509.Certificate, error) {
-	content, err := s.ReadFile(domain, extension)
+	path, err := s.filename(domain, extension)
 	if err != nil {
 		return nil, err
 	}
-
-	// The input may be a bundle or a single certificate.
-	return certcrypto.ParsePEMBundle(content)
+	return os.ReadFile(path)
 }
-
-func (s *CertificatesStorage) WriteFile(domain, extension string, data []byte) error {
-	var baseFileName = sanitizedDomain(domain)
-
-	filePath := filepath.Join(s.rootPath, baseFileName+extension)
-
-	return os.WriteFile(filePath, data, filePerm)
-}
-
-// sanitizedDomain Make sure no funny chars are in the cert names (like wildcards ;)).
-func sanitizedDomain(domain string) string {
-	safe, err := idna.ToASCII(strings.ReplaceAll(domain, "*", "_"))
+func (s *CertificatesStorage) ReadCertificate(domain string) (*x509.Certificate, error) {
+	data, err := s.ReadFile(domain, ".crt")
 	if err != nil {
-		log.Panic(err)
+		return nil, err
 	}
-	return safe
+	chain, err := certcrypto.ParsePEMBundle(data)
+	if err != nil {
+		return nil, err
+	}
+	if len(chain) == 0 || chain[0].IsCA {
+		return nil, errors.New("ACME bundle must start with a leaf certificate")
+	}
+	return chain[0], nil
+}
+func (s *CertificatesStorage) WriteFile(domain, extension string, data []byte) error {
+	path, err := s.filename(domain, extension)
+	if err != nil {
+		return err
+	}
+	return writePrivateFile(path, data)
 }

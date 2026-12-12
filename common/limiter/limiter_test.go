@@ -20,7 +20,7 @@ import (
 func TestDeviceReservationsSurviveReports(t *testing.T) {
 	l := New()
 	defer l.Close()
-	users := []api.UserInfo{{UID: 1, Email: "user", DeviceLimit: 1}}
+	users := []api.UserInfo{{UID: 1, DeviceLimit: 1}}
 	if err := l.AddInboundLimiter("node", 0, &users, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestDeviceReservationsSurviveReports(t *testing.T) {
 func TestNodeBucketSharedAndActiveUserLimitUpdated(t *testing.T) {
 	l := New()
 	defer l.Close()
-	users := []api.UserInfo{{UID: 1, Email: "one"}, {UID: 2, Email: "two"}}
+	users := []api.UserInfo{{UID: 1}, {UID: 2}}
 	l.AddInboundLimiter("node", 1000, &users, nil)
 	a, ra, _ := l.Acquire(context.Background(), "node", userKey("node", users[0]), "one")
 	defer ra()
@@ -166,7 +166,7 @@ func TestRedisAdmissionIsAtomicAcrossNodes(t *testing.T) {
 	store := miniredis.RunT(t)
 	cfg := &GlobalDeviceLimitConfig{Enable: true, RedisAddr: store.Addr(), Timeout: 1, Expiry: 60, Namespace: "test"}
 	limits := []*Limiter{New(), New()}
-	users := []api.UserInfo{{UID: 1, Email: "same-user", DeviceLimit: 3}}
+	users := []api.UserInfo{{UID: 1, DeviceLimit: 3}}
 	for i, l := range limits {
 		t.Cleanup(func() { l.Close() })
 		if err := l.AddInboundLimiter(fmt.Sprint(i), 0, &users, cfg); err != nil {
@@ -198,7 +198,7 @@ func TestRejectedAdmissionDoesNotChangeOnlineSnapshot(t *testing.T) {
 		t.Run(fmt.Sprintf("previously_seen_%v", recent), func(t *testing.T) {
 			store := miniredis.RunT(t)
 			cfg := &GlobalDeviceLimitConfig{Enable: true, RedisAddr: store.Addr(), Timeout: 1, Expiry: 60, Namespace: "snapshot"}
-			users := []api.UserInfo{{UID: 1, Email: "user", DeviceLimit: 1}}
+			users := []api.UserInfo{{UID: 1, DeviceLimit: 1}}
 			a, b := New(), New()
 			defer a.Close()
 			defer b.Close()
@@ -255,7 +255,7 @@ func TestPendingAdmissionIsReservedButNotReported(t *testing.T) {
 	store := miniredis.RunT(t)
 	l := New()
 	defer l.Close()
-	users := []api.UserInfo{{UID: 1, Email: "user", DeviceLimit: 1}}
+	users := []api.UserInfo{{UID: 1, DeviceLimit: 1}}
 	cfg := &GlobalDeviceLimitConfig{Enable: true, RedisAddr: store.Addr(), Timeout: 5, Expiry: 60}
 	if err := l.AddInboundLimiter("node", 0, &users, cfg); err != nil {
 		t.Fatal(err)
@@ -297,7 +297,7 @@ func TestRedisFailureOnlineSnapshotFollowsAdmissionPolicy(t *testing.T) {
 			store.SetError("injected Redis error")
 			l := New()
 			defer l.Close()
-			users := []api.UserInfo{{UID: 1, Email: "user", DeviceLimit: 1}}
+			users := []api.UserInfo{{UID: 1, DeviceLimit: 1}}
 			cfg := &GlobalDeviceLimitConfig{Enable: true, RedisAddr: store.Addr(), Timeout: 1, Expiry: 60, FailClosed: closed}
 			if err := l.AddInboundLimiter("node", 0, &users, cfg); err != nil {
 				t.Fatal(err)

@@ -131,9 +131,8 @@ func TestOmittedHitsCountedAndBlockingUnaffected(t *testing.T) {
 	if m.Dropped("node") != 2 {
 		t.Fatal("drain reset drop counter")
 	}
-	m.Delete("node")
-	if m.Dropped("node") != 0 {
-		t.Fatal("deleted tag retained metrics")
+	if err := m.UpdateRule("node", nil); err != nil || m.Dropped("node") != 2 {
+		t.Fatal("replacing rules reset the stable node's drop count", err)
 	}
 }
 
@@ -151,4 +150,12 @@ func TestFastPersistencePreservesLegacyInterval(t *testing.T) {
 	if len(*rows) != 1 || (*rows)[0].RuleID != 1 || (*rows)[0].Count != 3 {
 		t.Fatal(rows)
 	}
+}
+
+func (m *Manager) Detect(tag, destination, email string) bool {
+	return m.DetectConnection(tag, destination, destination, email, "")
+}
+
+func (m *Manager) GetDetectResult(tag string) (*[]api.DetectResult, error) {
+	return m.GetDetectResultMode(tag, true)
 }

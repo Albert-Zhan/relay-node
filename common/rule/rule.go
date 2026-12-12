@@ -44,16 +44,6 @@ func (m *Manager) UpdateRule(tag string, rules []api.DetectRule) error {
 	m.rules[tag] = append([]api.DetectRule{}, rules...)
 	return nil
 }
-func (m *Manager) Delete(tag string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.rules, tag)
-	delete(m.results, tag)
-	delete(m.dropped, tag)
-}
-func (m *Manager) GetDetectResult(tag string) (*[]api.DetectResult, error) {
-	return m.GetDetectResultMode(tag, true)
-}
 
 // Fast persistence leaves legacy per-interval groups intact until report time.
 func (m *Manager) GetDetectResultMode(tag string, includeLegacy bool) (*[]api.DetectResult, error) {
@@ -71,10 +61,6 @@ func (m *Manager) GetDetectResultMode(tag string, includeLegacy bool) (*[]api.De
 		delete(m.results, tag)
 	}
 	return &rows, nil
-}
-
-func (m *Manager) Detect(tag, destination, email string) bool {
-	return m.DetectConnection(tag, destination, destination, email, "")
 }
 
 // DetectConnection receives both routing and original targets after core sniffing.

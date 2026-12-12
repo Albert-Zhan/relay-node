@@ -75,7 +75,7 @@ func (c *APIClient) Describe() api.ClientInfo {
 	return api.ClientInfo{APIHost: c.APIHost, NodeID: c.NodeID, NodeType: "SSPanel"}
 }
 
-// Debug set the client debug for client
+// Debug enables redacted HTTP metadata for explicit adapter diagnostics.
 func (c *APIClient) Debug() {
 	api.EnableHTTPDiagnostics(c.client, c.Describe())
 }
@@ -207,14 +207,10 @@ func (c *APIClient) ReportNodeOnlineUsers(onlineUserList *[]api.OnlineUser) (err
 func (c *APIClient) ReportUserTraffic(userTraffic *[]api.UserTraffic) (err error) {
 	defer func() { err = api.WrapPanelError(err, c.NodeID, "report_traffic") }()
 
-	data := make([]UserTraffic, len(*userTraffic))
-	for i, traffic := range *userTraffic {
-		data[i] = UserTraffic{
-			UID:      traffic.UID,
-			Upload:   traffic.Upload,
-			Download: traffic.Download}
+	if userTraffic == nil {
+		return errors.New("traffic list is nil")
 	}
-	postData := &PostData{Data: data}
+	postData := &PostData{Data: *userTraffic}
 	path := "/mod_mu/users/traffic"
 	res, err := c.request().
 		SetQueryParam("node_id", strconv.Itoa(c.NodeID)).

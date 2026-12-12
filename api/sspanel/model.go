@@ -75,13 +75,6 @@ type OnlineUser struct {
 	IP  string `json:"ip"`
 }
 
-// UserTraffic is the data structure of traffic
-type UserTraffic struct {
-	UID      int   `json:"user_id"`
-	Upload   int64 `json:"u"`
-	Download int64 `json:"d"`
-}
-
 type RuleItem struct {
 	ID        int    `json:"id"`
 	Content   string `json:"regex"`

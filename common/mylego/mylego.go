@@ -33,8 +33,8 @@ func New(certConf *CertConfig) (*LegoCMD, error) {
 	return lego, nil
 }
 
-// The underlying lego helpers panic on errors. Convert them at the public
-// boundary so one failed issuance does not terminate the node.
+// Contain unexpected provider panics at the integration boundary. Local
+// account, challenge and certificate operations return ordinary errors.
 func recoverLego(err *error) {
 	if r := recover(); r != nil {
 		switch x := r.(type) {
@@ -60,6 +60,8 @@ func (l *LegoCMD) DNSCert() (certPath, keyPath string, err error) {
 
 func (l *LegoCMD) HTTPCert() (certPath, keyPath string, err error) {
 	defer recoverLego(&err)
+	dnsEnvMu.Lock()
+	defer dnsEnvMu.Unlock()
 	return l.obtainIfMissing()
 }
 
@@ -68,7 +70,7 @@ func (l *LegoCMD) obtainIfMissing() (string, string, error) {
 	if err == nil || !errors.Is(err, os.ErrNotExist) {
 		return cert, key, err
 	}
-	if err := l.Run(); err != nil {
+	if err := l.obtain([]string{l.C.CertDomain}, false); err != nil {
 		return "", "", err
 	}
 	return checkCertFile(l.path, l.C.CertDomain)
@@ -81,7 +83,7 @@ func (l *LegoCMD) RenewCert() (certPath, keyPath string, renewed bool, err error
 		return "", "", false, err
 	}
 	defer cleanup()
-	renewed, err = l.Renew()
+	renewed, err = l.renew()
 	if err != nil {
 		return "", "", false, err
 	}
@@ -95,8 +97,14 @@ func checkCertFile(defaultPath, domain string) (string, string, error) {
 		return "", "", err
 	}
 	storage := NewCertificatesStorage(root)
-	cert := storage.GetFileName(domain, ".crt")
-	key := storage.GetFileName(domain, ".key")
+	cert, err := storage.filename(domain, ".crt")
+	if err != nil {
+		return "", "", err
+	}
+	key, err := storage.filename(domain, ".key")
+	if err != nil {
+		return "", "", err
+	}
 	var missing error
 	for _, file := range []string{cert, key} {
 		info, err := os.Stat(file)

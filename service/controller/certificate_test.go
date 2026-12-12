@@ -60,7 +60,7 @@ func TestCertificateSnapshotsValidateAndDetectRotation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := old[0].in.ReceiverSettings.GetInstance()
+	raw, err := old.in.ReceiverSettings.GetInstance()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -59,7 +59,7 @@ func TestNeedRenewal(t *testing.T) {
 
 	for _, test := range testCases {
 		t.Run(test.desc, func(t *testing.T) {
-			actual := needRenewal(test.x509Cert, "foo.com", test.days)
+			actual := needRenewal(test.x509Cert, test.days)
 
 			assert.Equal(t, test.expected, actual)
 		})

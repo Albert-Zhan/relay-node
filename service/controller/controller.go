@@ -36,7 +36,7 @@ type Controller struct {
 	auditError               string
 	auditStorageError        string
 	auditDropPending         int64
-	auditDropSeen            map[string]int64
+	auditDropSeen            int64
 	trafficQueue             *trafficqueue.Queue
 	appliedUsersRevision     string
 	usersError               string
@@ -56,7 +56,7 @@ type Controller struct {
 	nodeInfo                 *api.NodeInfo
 	Tag                      string
 	userList                 *[]api.UserInfo
-	plans                    []handlerPlan
+	plan                     *handlerPlan
 	cleanupPlans             []handlerPlan // Owned handlers left by an unsuccessful install.
 	nodeDirty                bool          // Cached node needs cleanup and reinstallation.
 	suspended                bool          // Explicitly disabled by the panel; keep polling.
@@ -142,12 +142,12 @@ func (c *Controller) Prepare() error {
 		return err
 	}
 	c.nodeInfo, c.userList = node, users
-	c.Tag = c.nodeTag(c.nodeInfo)
+	c.Tag = c.nodeTag()
 	if err := c.fetchRouting(); err != nil {
 		c.waitingRouting = true
 		c.logger.WithError(err).Warn("Managed routing is unavailable; this node will retry without a listener")
 	}
-	c.plans, err = c.prepareNode(node, c.Tag)
+	c.plan, err = c.prepareNode(node, c.Tag)
 	if err != nil {
 		var pending *api.CertificatePendingError
 		if !errors.As(err, &pending) {
@@ -182,7 +182,7 @@ func (c *Controller) Start() error {
 	if c.running {
 		return nil
 	}
-	if err := c.dispatcher.ClaimInbound(c.Tag, c.Identity()); err != nil {
+	if err := c.ReserveListener(); err != nil {
 		return err
 	}
 	if c.ctx == nil || c.ctx.Err() != nil {
@@ -191,7 +191,7 @@ func (c *Controller) Start() error {
 	}
 	if c.waitingRouting {
 		// Keep the configuration and reporting workers alive, without a listener.
-	} else if c.suspended && c.waitingCertificate && len(c.plans) == 0 {
+	} else if c.suspended && c.waitingCertificate && c.plan == nil {
 		// Start the polling worker while issuance is pending, without opening TLS.
 	} else if c.suspended {
 		if err := c.suspendNode(); err != nil {
@@ -202,7 +202,7 @@ func (c *Controller) Start() error {
 			return err
 		}
 	} else {
-		if err := c.installNode(c.nodeInfo, c.userList, c.Tag, c.plans); err != nil {
+		if err := c.installNode(c.nodeInfo, c.userList, c.Tag, c.plan); err != nil {
 			var routing *routingActivationError
 			if !errors.As(err, &routing) {
 				return err
@@ -305,7 +305,7 @@ func (c *Controller) Close() error {
 	}
 	c.running = false
 	var errs []error
-	errs = append(errs, c.uninstallNode(c.cleanupPlans), c.uninstallNode(c.plans))
+	errs = append(errs, c.cleanupHandlers())
 	// Use a fresh, bounded context for the final report after cancelling polls.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -342,7 +342,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		if err := repair(); err != nil {
 			return err
 		}
-		c.releaseRetiredTags()
+		c.keepCurrentListener()
 	}
 	node, err := withoutStateLock(c, c.apiClient.GetNodeInfo)
 	if err != nil {
@@ -381,16 +381,11 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 	if c.waitingRouting {
 		// Fresh node/user responses authorize a later routing recovery. Do not
 		// install users or a listener until syncRouting validates the candidate.
-		tag := c.nodeTag(node)
-		if tag != c.Tag {
-			if err := c.dispatcher.ClaimInbound(tag, c.Identity()); err != nil {
-				return err
-			}
-			old := c.Tag
-			c.Tag, c.plans = tag, nil
-			c.retireTag(old)
-			c.releaseRetiredTags()
+		if err := c.dispatcher.ClaimListener(c.Tag, c.listener(node)); err != nil {
+			return err
 		}
+		defer c.keepCurrentListener()
+		c.plan = nil
 		c.nodeInfo, c.userList = node, users
 		c.suspended = false
 	} else if c.suspended {
@@ -406,24 +401,18 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		applyingUsers = false
 		c.appliedUsersRevision = c.fetchedUsersRevision()
 		c.usersError = ""
-		plans, e := c.prepareNodeLocked(node, c.Tag)
+		plan, e := c.prepareNodeLocked(node, c.Tag)
 		if e != nil {
 			return e
 		}
-		if listenerSettingsChanged(c.plans, plans) {
+		if listenerSettingsChanged(c.plan, plan) {
 			if e = c.replaceNode(node, users); e != nil {
 				return e
 			}
 		} else {
 			c.nodeInfo = node
-			c.plans = plans
-			for _, p := range plans {
-				if p.certificate != nil {
-					status := *p.certificate
-					c.pendingCertificateStatus = &status
-					break
-				}
-			}
+			c.plan = plan
+			c.stageCertificate(plan)
 		}
 	} else if !reflect.DeepEqual(c.nodeInfo, node) {
 		if err := c.replaceNode(node, users); err != nil {
@@ -518,10 +507,6 @@ func (c *Controller) userInfoMonitorContext(ctx context.Context) error {
 	return errors.Join(trafficErr, auditErr, onlineErr)
 }
 
-func (c *Controller) nodeTag(node *api.NodeInfo) string {
-	return fmt.Sprintf("%s_%s_%d", node.NodeType, c.config.ListenIP, node.Port)
-}
-
 func (c *Controller) certMonitor() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -533,11 +518,11 @@ func (c *Controller) certMonitor() error {
 		return nil
 	}
 	if c.nodeInfo.Certificate != nil {
-		plans, err := c.prepareNodeLocked(c.nodeInfo, c.Tag)
+		plan, err := c.prepareNodeLocked(c.nodeInfo, c.Tag)
 		if err != nil {
 			return err
 		}
-		if listenerSettingsChanged(c.plans, plans) {
+		if listenerSettingsChanged(c.plan, plan) {
 			return c.replaceNode(c.nodeInfo, c.userList)
 		}
 		return nil
@@ -559,26 +544,21 @@ func (c *Controller) certMonitor() error {
 	default:
 		return nil
 	}
-	plans, err := c.prepareNodeLocked(c.nodeInfo, c.Tag)
+	plan, err := c.prepareNodeLocked(c.nodeInfo, c.Tag)
 	if err != nil {
 		return err
 	}
-	if listenerSettingsChanged(c.plans, plans) {
+	if listenerSettingsChanged(c.plan, plan) {
 		return c.replaceNode(c.nodeInfo, c.userList)
 	}
 	return nil
 }
 
-func listenerSettingsChanged(old, next []handlerPlan) bool {
-	if len(old) != len(next) {
-		return true
+func listenerSettingsChanged(old, next *handlerPlan) bool {
+	if old == nil || next == nil {
+		return old != next
 	}
-	for i := range next {
-		if !proto.Equal(old[i].in.ReceiverSettings, next[i].in.ReceiverSettings) {
-			return true
-		}
-	}
-	return false
+	return !proto.Equal(old.in.ReceiverSettings, next.in.ReceiverSettings)
 }
 
 func validateNode(node *api.NodeInfo, users *[]api.UserInfo) error {

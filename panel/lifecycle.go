@@ -73,7 +73,6 @@ func (p *Panel) prepare(snapshots []controller.Snapshot) error {
 			p.controllers = append(p.controllers, controller.Restore(server, s))
 		}
 	} else {
-		seen := make(map[string]int)
 		for i, node := range p.panelConfig.NodesConfig {
 			client := newClient(node)
 			c := controller.New(server, client, node.ControllerConfig)
@@ -81,10 +80,9 @@ func (p *Panel) prepare(snapshots []controller.Snapshot) error {
 			if err := c.Prepare(); err != nil {
 				return fail(fmt.Errorf("node %d: %w", i, err))
 			}
-			if other, ok := seen[c.Tag]; ok {
-				return fail(fmt.Errorf("nodes %d and %d have duplicate listener tag %s", other, i, c.Tag))
+			if err := c.ReserveListener(); err != nil {
+				return fail(fmt.Errorf("node %d: %w", i, err))
 			}
-			seen[c.Tag] = i
 		}
 	}
 	p.prepared = true

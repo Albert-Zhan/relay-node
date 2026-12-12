@@ -17,44 +17,45 @@ type handlerPlan struct {
 	out         *core.OutboundHandlerConfig
 }
 
-func (c *Controller) prepareNode(node *api.NodeInfo, tag string) ([]handlerPlan, error) {
+func (c *Controller) prepareNode(node *api.NodeInfo, tag string) (*handlerPlan, error) {
 	return c.prepareNodeMode(node, tag, false)
 }
-func (c *Controller) prepareNodeLocked(node *api.NodeInfo, tag string) ([]handlerPlan, error) {
+func (c *Controller) prepareNodeLocked(node *api.NodeInfo, tag string) (*handlerPlan, error) {
 	return c.prepareNodeMode(node, tag, true)
 }
-func (c *Controller) prepareNodeMode(node *api.NodeInfo, tag string, locked bool) ([]handlerPlan, error) {
+func (c *Controller) prepareNodeMode(node *api.NodeInfo, tag string, locked bool) (*handlerPlan, error) {
 	config, certificate, err := c.certificateConfig(node, locked)
 	if err != nil {
 		return nil, err
 	}
-	var plans []handlerPlan
-	build := func(info *api.NodeInfo, name string) error {
-		buildInbound := func() (*core.InboundHandlerConfig, error) { return InboundBuilder(config, info, name) }
-		var in *core.InboundHandlerConfig
-		var err error
-		if locked {
-			in, err = withoutStateLock(c, buildInbound)
-		} else {
-			in, err = buildInbound()
-		}
-		if err != nil {
-			return err
-		}
-		out, err := OutboundBuilder(config, info, name)
-		if err != nil {
-			return err
-		}
-		plans = append(plans, handlerPlan{in: in, out: out, certificate: certificate})
-		return nil
+	buildInbound := func() (*core.InboundHandlerConfig, error) { return InboundBuilder(config, node, tag) }
+	var in *core.InboundHandlerConfig
+	if locked {
+		in, err = withoutStateLock(c, buildInbound)
+	} else {
+		in, err = buildInbound()
 	}
-	if err := build(node, tag); err != nil {
+	if err != nil {
 		return nil, err
 	}
-	return plans, nil
+	out, err := OutboundBuilder(config, node, tag)
+	if err != nil {
+		return nil, err
+	}
+	return &handlerPlan{in: in, out: out, certificate: certificate}, nil
 }
 
-func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag string, plans []handlerPlan) error {
+func (c *Controller) stageCertificate(plan *handlerPlan) {
+	if plan.certificate != nil {
+		status := *plan.certificate
+		c.pendingCertificateStatus = &status
+	}
+}
+
+func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag string, plan *handlerPlan) error {
+	if plan == nil {
+		return errors.New("missing prepared listener")
+	}
 	if c.dispatcher.Limiter.HasInbound(tag) {
 		return fmt.Errorf("duplicate node listener tag: %s", tag)
 	}
@@ -69,82 +70,75 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 		return errors.Join(err, c.DeleteInboundLimiter(tag))
 	}
 	c.dispatcher.OpenInbound(tag)
-	var installed []handlerPlan
+	var installed handlerPlan
 	rollback := func(cause error) error {
-		// Retain ownership of handlers whose cleanup failed, so a later poll can
-		// finish the rollback before restoring the cached node.
-		var errs []error
-		errs = append(errs, cause, c.dispatcher.CloseInbound(tag))
-		for _, plan := range installed {
-			if err := c.uninstallNode([]handlerPlan{plan}); err != nil {
-				c.cleanupPlans = append(c.cleanupPlans, plan)
-				errs = append(errs, err)
-			}
+		closeErr := c.dispatcher.CloseInbound(tag)
+		removeErr := c.uninstallNode(&installed)
+		if removeErr != nil {
+			c.cleanupPlans = append(c.cleanupPlans, installed)
 		}
-		errs = append(errs, c.DeleteInboundLimiter(tag))
-		return errors.Join(errs...)
+		return errors.Join(cause, closeErr, removeErr, c.DeleteInboundLimiter(tag))
 	}
-	for _, plan := range plans {
-		if err := c.addOutbound(plan.out); err != nil {
-			return rollback(err)
-		}
-		installed = append(installed, handlerPlan{out: plan.out})
+	if err := c.addOutbound(plan.out); err != nil {
+		return rollback(err)
 	}
+	installed.out = plan.out
 	if c.routingConfig != nil && c.dispatcher.Egress != nil {
 		if err := c.dispatcher.Egress.Apply(c.ctx, c.Identity(), tag, *c.routingConfig, c.config.AllowPrivateIP); err != nil {
 			return rollback(&routingActivationError{err})
 		}
 	}
-	for _, plan := range plans {
-		if err := c.addInbound(plan.in); err != nil {
-			return rollback(err)
-		}
-		installed = append(installed, handlerPlan{in: plan.in})
+	if err := c.addInbound(plan.in); err != nil {
+		return rollback(err)
 	}
+	installed.in = plan.in
 	if err := c.addNewUser(users, node); err != nil {
 		return rollback(err)
 	}
 	for _, u := range *users {
 		c.trafficUsers[c.buildUserTag(&u)] = u
 	}
-	for _, plan := range plans {
-		if plan.certificate != nil {
-			status := *plan.certificate
-			c.pendingCertificateStatus = &status
-			break
-		}
-	}
+	c.stageCertificate(plan)
 	if c.routingConfig != nil {
 		c.appliedRoutingRevision = c.routingConfig.Revision()
 	}
 	return nil
 }
 
-func (c *Controller) uninstallNode(plans []handlerPlan) error {
-	var errs []error
-	for _, plan := range plans {
-		if plan.in != nil {
-			errs = append(errs, c.dispatcher.CloseInbound(plan.in.Tag), c.removeInbound(plan.in.Tag))
-		}
+func (c *Controller) uninstallNode(plan *handlerPlan) error {
+	if plan == nil {
+		return nil
 	}
-	for _, plan := range plans {
-		if plan.out != nil {
-			errs = append(errs, c.removeOutbound(plan.out.Tag))
-		}
+	var err error
+	if plan.in != nil {
+		err = errors.Join(c.dispatcher.CloseInbound(plan.in.Tag), c.removeInbound(plan.in.Tag))
 	}
-	return errors.Join(errs...)
+	if plan.out != nil {
+		err = errors.Join(err, c.removeOutbound(plan.out.Tag))
+	}
+	return err
+}
+
+// Failed additions can leave individual handlers behind even when no complete
+// plan was installed. Retry every partial cleanup before restoring the snapshot.
+func (c *Controller) cleanupHandlers() error {
+	var err error
+	for i := range c.cleanupPlans {
+		err = errors.Join(err, c.uninstallNode(&c.cleanupPlans[i]))
+	}
+	return errors.Join(err, c.uninstallNode(c.plan))
 }
 
 // restoreNode repairs a partially dismantled node from validated cached state.
 // It runs before panel requests, so recovery does not depend on panel uptime.
 func (c *Controller) restoreNode() error {
 	c.nodeDirty = true
-	err := errors.Join(c.uninstallNode(c.cleanupPlans), c.uninstallNode(c.plans), c.DeleteInboundLimiter(c.Tag))
+	err := errors.Join(c.cleanupHandlers(), c.DeleteInboundLimiter(c.Tag))
 	if err != nil {
 		return fmt.Errorf("clean up node before recovery: %w", err)
 	}
 	c.cleanupPlans = nil
-	if err := c.installNode(c.nodeInfo, c.userList, c.Tag, c.plans); err != nil {
+	if err := c.installNode(c.nodeInfo, c.userList, c.Tag, c.plan); err != nil {
 		return fmt.Errorf("restore cached node: %w", err)
 	}
 	if err := c.UpdateRule(c.Tag, c.rules); err != nil {
@@ -156,34 +150,12 @@ func (c *Controller) restoreNode() error {
 	return nil
 }
 
-// Never release a reservation while a later cleanup can still remove a
-// handler by that tag. A successful recovery releases it on the next poll.
-func (c *Controller) releaseRetiredTags() {
-	if !c.nodeDirty && len(c.cleanupPlans) == 0 {
-		c.dispatcher.ReleaseRetiredInbounds(c.Identity(), c.Tag)
-	}
-}
-
-func (c *Controller) retireTag(old string) {
-	if old == c.Tag {
-		return
-	}
-	// Drain counters before another controller can claim this port.
-	c.collectTraffic()
-	c.captureAudit(old, true)
-	delete(c.auditDropSeen, old)
-	c.dispatcher.RuleManager.Delete(old)
-}
-
 func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) error {
-	tag := c.nodeTag(node)
-	if tag != c.Tag {
-		if err := c.dispatcher.ClaimInbound(tag, c.Identity()); err != nil {
-			return err
-		}
-		defer c.releaseRetiredTags()
+	if err := c.dispatcher.ClaimListener(c.Tag, c.listener(node)); err != nil {
+		return err
 	}
-	plans, err := c.prepareNodeLocked(node, tag)
+	defer c.keepCurrentListener()
+	plan, err := c.prepareNodeLocked(node, c.Tag)
 	if err != nil {
 		return err
 	}
@@ -191,26 +163,24 @@ func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) erro
 		return err
 	}
 	c.collectTraffic()
-	oldNode, oldUsers, oldTag, oldPlans := c.nodeInfo, c.userList, c.Tag, c.plans
+	oldNode, oldUsers, oldPlan := c.nodeInfo, c.userList, c.plan
 	c.nodeDirty = true
-	if err := c.uninstallNode(oldPlans); err != nil {
+	if err := c.uninstallNode(oldPlan); err != nil {
 		return errors.Join(fmt.Errorf("remove previous node: %w", err), c.restoreNode())
 	}
-	if err := c.DeleteInboundLimiter(oldTag); err != nil {
+	if err := c.DeleteInboundLimiter(c.Tag); err != nil {
 		return errors.Join(err, c.restoreNode())
 	}
 	c.nodeInfo, c.userList = node, users
-	c.Tag = tag
-	if err := c.installNode(node, users, c.Tag, plans); err != nil {
-		c.nodeInfo, c.userList, c.Tag, c.plans = oldNode, oldUsers, oldTag, oldPlans
+	if err := c.installNode(node, users, c.Tag, plan); err != nil {
+		c.nodeInfo, c.userList, c.plan = oldNode, oldUsers, oldPlan
 		return errors.Join(fmt.Errorf("replace node: %w", err), c.restoreNode())
 	}
-	c.plans = plans
+	c.plan = plan
 	if err := c.UpdateRule(c.Tag, c.rules); err != nil {
 		return err
 	}
 	c.nodeDirty = false
-	c.retireTag(oldTag)
 	clear(c.limitedUsers)
 	clear(c.warnedUsers)
 	return nil
@@ -221,7 +191,7 @@ type userLimitChange struct {
 }
 
 func sameUserCredentials(a, b api.UserInfo) bool {
-	return a.UID == b.UID && a.Email == b.Email && a.UUID == b.UUID && a.Passwd == b.Passwd
+	return a.UID == b.UID && a.UUID == b.UUID && a.Passwd == b.Passwd
 }
 
 func compareUserList(old, next *[]api.UserInfo) (deleted, added []api.UserInfo, limits []userLimitChange) {
@@ -392,7 +362,7 @@ type Snapshot struct {
 	config                 *Config
 	node                   *api.NodeInfo
 	users                  []api.UserInfo
-	plans                  []handlerPlan
+	plan                   *handlerPlan
 	rules                  []api.DetectRule
 	suspended              bool
 	waitingCertificate     bool
@@ -403,7 +373,7 @@ func (c *Controller) Snapshot() Snapshot {
 	defer c.mu.Unlock()
 	return Snapshot{waitingRouting: c.waitingRouting, routingError: c.routingError, routingConfig: c.routingConfig, appliedRoutingRevision: c.appliedRoutingRevision, client: c.apiClient, config: c.config, appliedRulesRevision: c.appliedRulesRevision, appliedUsersRevision: c.appliedUsersRevision,
 		node: c.nodeInfo, users: append([]api.UserInfo{}, (*c.userList)...),
-		plans: c.plans, rules: append([]api.DetectRule{}, c.rules...), suspended: c.suspended, waitingCertificate: c.waitingCertificate}
+		plan: c.plan, rules: append([]api.DetectRule{}, c.rules...), suspended: c.suspended, waitingCertificate: c.waitingCertificate}
 }
 
 func Restore(server *core.Instance, s Snapshot) *Controller {
@@ -415,12 +385,12 @@ func Restore(server *core.Instance, s Snapshot) *Controller {
 	}
 	c.waitingRouting, c.routingError = s.waitingRouting, s.routingError
 	c.routingConfig, c.appliedRoutingRevision = s.routingConfig, s.appliedRoutingRevision
-	c.nodeInfo, c.userList, c.plans, c.rules = s.node, &s.users, s.plans, s.rules
+	c.nodeInfo, c.userList, c.plan, c.rules = s.node, &s.users, s.plan, s.rules
 	c.appliedRulesRevision = s.appliedRulesRevision
 	c.appliedUsersRevision = s.appliedUsersRevision
 	c.suspended = s.suspended
 	c.waitingCertificate = s.waitingCertificate
-	c.Tag = c.nodeTag(c.nodeInfo)
+	c.Tag = c.nodeTag()
 	c.prepared = true
 	return c
 }
@@ -429,7 +399,7 @@ func Restore(server *core.Instance, s Snapshot) *Controller {
 // retain the running node and never call this path.
 func (c *Controller) suspendNode() error {
 	c.suspended = true
-	err := errors.Join(c.uninstallNode(c.cleanupPlans), c.uninstallNode(c.plans), c.DeleteInboundLimiter(c.Tag))
+	err := errors.Join(c.cleanupHandlers(), c.DeleteInboundLimiter(c.Tag))
 	c.collectTraffic()
 	c.nodeDirty = err != nil
 	if err == nil {
@@ -439,36 +409,31 @@ func (c *Controller) suspendNode() error {
 }
 
 func (c *Controller) resumeNode(node *api.NodeInfo, users *[]api.UserInfo) error {
-	tag := c.nodeTag(node)
-	if tag != c.Tag {
-		if err := c.dispatcher.ClaimInbound(tag, c.Identity()); err != nil {
-			return err
-		}
-		defer c.releaseRetiredTags()
+	if err := c.dispatcher.ClaimListener(c.Tag, c.listener(node)); err != nil {
+		return err
 	}
-	plans, err := c.prepareNodeLocked(node, tag)
+	defer c.keepCurrentListener()
+	plan, err := c.prepareNodeLocked(node, c.Tag)
 	if err != nil {
 		return err
 	}
 	if err := c.validateUsers(users, node); err != nil {
 		return err
 	}
-	oldNode, oldUsers, oldTag, oldPlans := c.nodeInfo, c.userList, c.Tag, c.plans
-	c.nodeInfo, c.userList, c.plans = node, users, plans
-	c.Tag = tag
-	err = c.installNode(node, users, c.Tag, plans)
+	oldNode, oldUsers, oldPlan := c.nodeInfo, c.userList, c.plan
+	c.nodeInfo, c.userList, c.plan = node, users, plan
+	err = c.installNode(node, users, c.Tag, plan)
 	if err == nil {
 		err = c.UpdateRule(c.Tag, c.rules)
 	}
 	if err != nil {
 		cleanupErr := c.suspendNode()
 		if cleanupErr != nil {
-			c.cleanupPlans = append(c.cleanupPlans, plans...)
+			c.cleanupPlans = append(c.cleanupPlans, *plan)
 		}
-		c.nodeInfo, c.userList, c.Tag, c.plans = oldNode, oldUsers, oldTag, oldPlans
+		c.nodeInfo, c.userList, c.plan = oldNode, oldUsers, oldPlan
 		return errors.Join(err, cleanupErr)
 	}
-	c.retireTag(oldTag)
 	c.suspended, c.nodeDirty = false, false
 	c.waitingCertificate = false
 	clear(c.limitedUsers)

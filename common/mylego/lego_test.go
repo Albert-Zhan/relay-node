@@ -19,7 +19,9 @@ func TestLocalACMEFiles(t *testing.T) {
 		t.Fatalf("missing cache: %v", err)
 	}
 	storage := NewCertificatesStorage(client.path)
-	storage.CreateRootFolder()
+	if err := storage.CreateRootFolder(); err != nil {
+		t.Fatal(err)
+	}
 	if err := storage.WriteFile(domain, ".crt", []byte("cached certificate")); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +30,7 @@ func TestLocalACMEFiles(t *testing.T) {
 	}
 	for _, get := range []func() (string, string, error){client.DNSCert, client.HTTPCert} {
 		cert, key, err := get()
-		if err != nil || cert != filepath.Join(dir, "cert", "certificates", domain+".crt") || key != storage.GetFileName(domain, ".key") {
+		if err != nil || cert != filepath.Join(dir, "cert", "certificates", domain+".crt") || key != filepath.Join(dir, "cert", "certificates", domain+".key") {
 			t.Fatalf("cached pair: %s %s %v", cert, key, err)
 		}
 	}

@@ -30,7 +30,7 @@ func TestManagedGeoCandidateDoesNotSwitchLiveRouting(t *testing.T) {
 	}
 	sum := sha256.Sum256(data)
 	sha := hex.EncodeToString(sum[:])
-	live := egress.Empty()
+	live := egress.Config{Version: egress.Version, FailurePolicy: "block", Outbounds: []egress.Outbound{}, Rules: []egress.Rule{}}
 	candidate := egress.Config{Version: 1, Enabled: true, FailurePolicy: "block", Outbounds: []egress.Outbound{}, Rules: []egress.Rule{{MatchType: "geosite", Value: "netflix", Network: "tcp,udp"}}, Geosite: &egress.Asset{SHA256: sha, Managed: true}}
 	port := availablePort(t)
 	var prepared atomic.Int32

@@ -67,10 +67,10 @@ func (c *Controller) certificateConfig(node *api.NodeInfo, locked bool) (*Config
 // Avoid rebuilding an unchanged managed TLS listener on each poll. A cached
 // older generation must still retry, even when the panel replies 304.
 func (c *Controller) certificateCurrent(next *api.NodeInfo) bool {
-	if next.Certificate == nil || next.Certificate.Revision == 0 || len(c.plans) == 0 {
+	if next.Certificate == nil || next.Certificate.Revision == 0 || c.plan == nil {
 		return false
 	}
-	applied := c.plans[0].certificate
+	applied := c.plan.certificate
 	return applied != nil && applied.ID == next.Certificate.ID &&
 		applied.Revision == next.Certificate.Revision && reflect.DeepEqual(c.nodeInfo, next)
 }

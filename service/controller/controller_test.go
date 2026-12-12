@@ -38,7 +38,7 @@ func TestUnchangedCertificateSkipsRebuildButRetriesOlderCache(t *testing.T) {
 	c.nodeInfo.EnableTLS = true
 	c.nodeInfo.Certificate = &api.CertificateReference{ID: 1, Revision: 2, ServerName: "node.example.test"}
 	status := &api.CertificateStatus{ID: 1, Revision: 2, Status: "applied"}
-	c.plans = []handlerPlan{{certificate: status}}
+	c.plan = &handlerPlan{certificate: status}
 	c.apiClient = &unchangedUserAPI{}
 	if err := c.nodeInfoMonitor(); err != nil {
 		t.Fatal("unchanged certificate was resolved again:", err)

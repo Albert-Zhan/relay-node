@@ -72,6 +72,10 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 				custom["flow"] = "xtls-rprx-vision"
 			}
 			data = map[string]any{"sort": sort, "type": "arbitrary-panel-name", "version": "2026.11", "custom_config": custom}
+			if ext, ok := custom["extensions"]; ok {
+				data.(map[string]any)["extensions"] = ext
+				delete(custom, "extensions")
+			}
 		case "/mod_mu/users":
 			user := map[string]any{"id": 1, "uuid": testUUID, "node_iplimit": 1}
 			overrides := state.overrides.Load().(map[string]any)
@@ -235,7 +239,7 @@ func TestRealVLESSCustomRoutePoliciesAndStats(t *testing.T) {
 		blocked.Close()
 		t.Fatal("node rule did not block custom outbound route")
 	}
-	results, _ := manager.RuleManager.GetDetectResult(tag)
+	results, _ := manager.RuleManager.GetDetectResultMode(tag, true)
 	if len(*results) != 1 || (*results)[0].RuleID != 7 {
 		t.Fatal(results)
 	}

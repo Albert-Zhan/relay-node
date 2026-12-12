@@ -93,7 +93,7 @@ func TestAtomicRoutingIsolationAndRollback(t *testing.T) {
 	if pick(t, m, "node-a", "video.example.com") != a {
 		t.Fatal("failed publication changed active routing")
 	}
-	if e := m.Apply(ctx, "panel|1", "node-a", Empty(), false); e != nil {
+	if e := m.Apply(ctx, "panel|1", "node-a", Config{Version: Version, FailurePolicy: "block", Outbounds: []Outbound{}, Rules: []Rule{}}, false); e != nil {
 		t.Fatal(e)
 	}
 	if pick(t, m, "node-b", "video.example.com") != b {
