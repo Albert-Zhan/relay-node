@@ -8,9 +8,12 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 const uuid = "11111111-1111-4111-8111-111111111111"
@@ -46,6 +49,22 @@ func main() {
 		custom["server_key"] = base64.StdEncoding.EncodeToString(make([]byte, 16))
 		user = map[string]any{"id": 1, "passwd": base64.StdEncoding.EncodeToString([]byte(uuid[:16])), "node_speedlimit": 0}
 	}
+	info := map[string]any{"sort": sort, "node_speedlimit": 0, "custom_config": custom}
+	var cert *api.CertificateBundle
+	if *protocol == "trojan" {
+		host, _, err := net.SplitHostPort(*listen)
+		if err != nil || !net.ParseIP(host).IsLoopback() {
+			log.Fatal("the TLS mock requires a loopback listen IP")
+		}
+		cert, err = localBundle()
+		if err != nil {
+			log.Fatal(err)
+		}
+		custom["host"] = "localhost"
+		info["extensions"] = map[string]any{"relay_node": map[string]any{
+			"version": 1, "certificate": api.CertificateReference{Source: "panel", ID: cert.ID, Revision: cert.Revision, ServerName: "localhost"},
+		}}
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -55,9 +74,26 @@ func main() {
 			return
 		}
 		nodePath := fmt.Sprintf("/api/node/v1/nodes/%d/info", *nodeID)
-		if r.URL.Path != nodePath && r.URL.Path != "/api/node/v1/traffic" && r.URL.Query().Get("node_id") != strconv.Itoa(*nodeID) {
-			w.WriteHeader(http.StatusNotFound)
+		switch r.URL.Path {
+		case "/api/node/v1/certificate", "/api/node/v1/certificate/status":
+			if cert == nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			if r.URL.Path == "/api/node/v1/certificate" && r.Method == http.MethodGet {
+				writeJSON(w, cert)
+			} else if r.URL.Path == "/api/node/v1/certificate/status" && r.Method == http.MethodPost {
+				writeJSON(w, map[string]bool{"ok": true})
+			} else {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+			}
 			return
+		case "/api/node/v1/users", "/api/node/v1/rules", "/api/node/v1/online", "/api/node/v1/audit":
+			if r.URL.Query().Get("node_id") != strconv.Itoa(*nodeID) {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
 		}
 		var data any = []any{}
 		switch r.URL.Path {
@@ -66,7 +102,7 @@ func main() {
 				w.WriteHeader(http.StatusMethodNotAllowed)
 				return
 			}
-			data = map[string]any{"sort": sort, "type": "development-panel", "version": "2026.11", "server": "127.0.0.1", "node_speedlimit": 0, "custom_config": custom}
+			data = info
 		case "/api/node/v1/users":
 			if r.Method != http.MethodGet {
 				w.WriteHeader(http.StatusMethodNotAllowed)

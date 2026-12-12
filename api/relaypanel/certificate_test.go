@@ -2,11 +2,13 @@ package relaypanel
 
 import (
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
-	"github.com/Albert-Zhan/relay-node/api"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/Albert-Zhan/relay-node/api"
 )
 
 func TestCertificateBindingIsValidated(t *testing.T) {
@@ -65,5 +67,27 @@ func TestUsersStatusCapabilityValidation(t *testing.T) {
 		} else if err == nil {
 			t.Fatal("unsupported users capability accepted")
 		}
+	}
+}
+
+func TestTLSBindingRequiredBeforeCachingNode(t *testing.T) {
+	for _, kind := range []int{11, 14, 15, 18} {
+		t.Run(fmt.Sprint(kind), func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("ETag", `"unbound"`)
+				options := ""
+				if kind == 15 {
+					options = `,"hysteria2":{"version":2}`
+				}
+				fmt.Fprintf(w, `{"ok":true,"data":{"sort":%d,"custom_config":{"security":"tls","offset_port_node":443%s}}}`, kind, options)
+			}))
+			defer srv.Close()
+			c := New(&api.Config{NodeID: 1, APIHost: srv.URL})
+			_, err := c.GetNodeInfo()
+			var cfg *api.NodeConfigError
+			if !errors.As(err, &cfg) || cfg.Reason != "TLS requires a managed certificate binding in RelayPanel" || c.etag("node") != "" {
+				t.Fatalf("unbound TLS snapshot: %v, tag %q", err, c.etag("node"))
+			}
+		})
 	}
 }

@@ -25,7 +25,7 @@ RelayPanel 通过 `extensions.relay_node.traffic_version=1` 声明幂等接口�
 
 声明 `traffic_time_version=1` 时，批次携带封存时间 `collected_at`，面板据此选择历史倍率和当地时段，日统计按面板站点日期归档。每批使用一个倍率，上传与下载分别保留千分之一字节余数，使分批计费保持一致。详情见 [RelayPanel 时段倍率](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/user-activity.md)。
 
-SSPanel-UIM 使用 `/mod_mu/users/traffic`，同样有本地持久队列，但接口没有批次去重能力，响应丢失后的重试可能重复计费。节点上报原始字节，倍率由面板处理。
+旧数据库遗留的未确认批次会用原有批次 ID 向 v1 接口补报。旧接口未记录批次回执，跨版本无法判定旧请求是否已入账。升级前先在旧系统内核对积压与入账结果。
 
 ## 故障与数据保留
 

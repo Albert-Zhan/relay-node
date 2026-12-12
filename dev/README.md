@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [贡献指南](../CONTRIBUTING.md)
 
-模拟面板提供 SSPanel `/mod_mu` 接口，用于本机调试。以下命令从源码根目录执行。
+模拟面板提供 RelayPanel 节点 API v1 的调试子集，用于本机调试。以下命令从源码根目录执行。
 
 ## 启动
 
@@ -31,14 +31,14 @@ go run . -c ./dev/config.yml
 
 ## 其他协议与接口
 
-`go run ./tools/mockpanel -protocol ss2022` 使用 AES-128：服务器 key 为 16 个零字节的 base64，用户 key 为测试 UUID 前 16 字节的 base64。`-protocol trojan` 需要在 `dev/certs/1/` 准备测试证书，凭据仍为该 UUID。
+`go run ./tools/mockpanel -protocol ss2022` 使用 AES-128：服务器 key 为 16 个零字节的 base64，用户 key 为测试 UUID 前 16 字节的 base64。`-protocol trojan` 仅支持回环 IP，模拟面板每次启动都为 `localhost` 生成临时自签名证书，通过托管接口下发。测试客户端需信任本次证书，用户凭据仍为该 UUID。
 
 `-port` 设置代理监听端口，`-network` 支持 TCP、WS、gRPC、HTTPUpgrade；WS 路径为 `/dev`，gRPC 服务名为 `dev`。SS2022 使用原生 TCP / UDP。
 
 ```bash
 curl http://127.0.0.1:9897/healthz
-curl 'http://127.0.0.1:9897/mod_mu/nodes/1/info?key=dev-token'
-curl 'http://127.0.0.1:9897/mod_mu/users?node_id=1&key=dev-token'
+curl -H 'Authorization: Bearer dev-token' 'http://127.0.0.1:9897/api/node/v1/nodes/1/info'
+curl -H 'Authorization: Bearer dev-token' 'http://127.0.0.1:9897/api/node/v1/users?node_id=1'
 ```
 
 `/healthz` 检查模拟面板；日志只记录请求路径和上报行数。GoLand 调试根包时传入 `-c ./dev/config.yml`，Delve 使用 `dlv debug . -- -c ./dev/config.yml`。

@@ -10,9 +10,15 @@ Linux amd64、arm64 是持续构建目标。节点需要访问面板，客户端
 
 AnyTLS 需显式使用 `BUILD_TAGS=with_anytls`，默认发行构建不包含。容器参数、GPL 依赖与面板要求见 [AnyTLS](anytls.md)。
 
+## 升级到节点 API v1
+
+1. 确认 RelayPanel 和 RelayNode 都支持 `/api/node/v1`。旧节点的 `/mod_mu` 请求无法在新版面板使用。若已有测试环境，先确认旧节点没有待报流量或审计积压，再停机切换。保留配置和 SQLite 状态以便配套回退。
+2. 在面板为每个普通 TLS 节点绑定覆盖 SNI 的证书。删除旧 YAML 中的 `Backend.CertConfig` 整段，需要拒绝未知 SNI 时将对应开关移到 `Backend.RejectUnknownSni`。节点不再读取旧证书目录，也不会自动删除原文件。
+3. 更新面板与反代，确认节点域名可转发 `/api/node/v1/`，保留 Authorization 并设置可信 HTTPS 转发头。更新节点二进制与配置，按下表检查后启动。
+
 ## 部署前检查与验收
 
-面板与 Node 分别发布，版本号无需相同；记录双方版本与提交，并核对当前功能需要的能力上报：出站 `routing_version=1`、托管 Geo `geodata_version=1`、协议审计 `audit_rules_version=2`。授权版还需核对授权服务、公钥和面板 IP 绑定。
+记录双方版本与提交，按需核对出站 `routing_version=1`、托管 Geo `geodata_version=1` 与协议审计 `audit_rules_version=2`。
 
 | 检查 | 执行方式与通过标准 |
 | --- | --- |
@@ -80,7 +86,7 @@ sudo systemctl enable --now relay-node
 sudo systemctl status relay-node
 ```
 
-证书、DNS、路由等文件放到配置引用的位置，运行账户需有相应读写权限。服务工作目录为 `/etc/relay-node`，持久状态目录为 `/var/lib/relay-node`，允许绑定低于 1024 的端口。停止等待默认 90 秒，多节点或 ACME 操作较慢时调整 `TimeoutStopSec`。
+DNS 和路由文件放到配置引用的位置，运行账户需能写入证书及分流缓存目录。服务工作目录为 `/etc/relay-node`，持久状态目录为 `/var/lib/relay-node`，允许绑定低于 1024 的端口。停止等待默认 90 秒，多节点停止较慢时调整 `TimeoutStopSec`。
 
 ## Docker Compose
 
@@ -98,7 +104,7 @@ docker compose up -d --no-build
 docker compose logs --tail 100 -f relay-node
 ```
 
-根目录的 [docker-compose.yml](https://github.com/Albert-Zhan/relay-node/blob/main/docker-compose.yml) 挂载宿主机 `node/` 到容器 `/etc/relay-node`，目录须提前创建。配置引用的证书、路由、DNS、GeoIP / GeoSite 和文件日志均放在挂载目录中。入口包含 `relay-node --config /etc/relay-node/config.yml`，无需重复程序名。
+根目录的 [docker-compose.yml](https://github.com/Albert-Zhan/relay-node/blob/main/docker-compose.yml) 挂载宿主机 `node/` 到容器 `/etc/relay-node`，目录须提前创建。托管证书缓存、分流缓存、路由、DNS 和文件日志均放在挂载目录中。入口包含 `relay-node --config /etc/relay-node/config.yml`，无需重复程序名。
 
 Compose 使用 Linux host 网络，代理端口直接占用宿主机端口。检查防火墙与端口冲突；面板位于其他主机时，`ApiHost` 填写节点实际可达的地址。
 
@@ -112,7 +118,7 @@ Compose 使用 Linux host 网络，代理端口直接占用宿主机端口。检
 
 变量通过 shell 或根目录 `.env` 设置。`.env` 和 `node/` 已加入 Git 忽略。
 
-容器采用只读根文件系统、可写配置卷、临时 `/tmp`，保留 `NET_BIND_SERVICE` 与 `DAC_OVERRIDE`。使用非 root UID/GID 时，先调整配置目录权限，并使用高端口与适合运行权限的证书验证方式。
+容器采用只读根文件系统、可写配置卷、临时 `/tmp`，保留 `NET_BIND_SERVICE` 与 `DAC_OVERRIDE`。使用非 root UID/GID 时，先调整配置目录权限，并确认监听端口和缓存目录权限。
 
 ### 使用已构建镜像
 
@@ -134,8 +140,8 @@ docker compose -f compose.yml up -d
 
 | 内容 | 默认位置 |
 | --- | --- |
-| 配置、路由、DNS、文件证书 | `/etc/relay-node/`；源码 Compose 对应宿主机 `node/` |
-| ACME 账户、证书产物与托管缓存 | 配置目录的 `cert/` |
+| 配置、路由、DNS | `/etc/relay-node/`；源码 Compose 对应宿主机 `node/` |
+| 托管证书与私钥缓存 | 配置目录的 `cert/managed/`，限制备份访问权限 |
 | 托管 Geo 缓存 | 配置目录的 `egress-assets/`，独立目录需可写；缓存可按固定摘要重下 |
 | 流量与审计队列 | 配置目录的 `data/`；systemd 使用 `/var/lib/relay-node/` |
 

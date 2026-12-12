@@ -10,13 +10,13 @@
 | --- | --- |
 | `cmd/` | CLI、配置读取、文件监听和退出信号 |
 | `panel/` | 面板接入、核心组装、实例启动与重载 |
-| `api/` | SSPanel WebAPI、数据转换和诊断 |
+| `api/` | RelayPanel 节点 API v1、数据转换和诊断 |
 | `service/controller/` | 用户同步、计量、证书及节点生命周期 |
 | `app/mydispatcher/` | 出站管理器上的用户策略 |
 | `proxy/anytls/` | 可选 AnyTLS 入站、会话和 UoT 到 Xray 的适配 |
 | `common/limiter/` / `common/rule/` | 限速、来源 IP 租约和目标规则 |
 | `common/trafficqueue/` | 流量与审计事件持久化 |
-| `common/mylego/` | ACME 与 DNS 服务商 |
+| `common/managedcert/` | 面板证书校验与缓存 |
 | `release/` | 配置模板、服务文件和发行资源 |
 | `tools/mockpanel/` | 本地模拟面板 |
 
@@ -73,6 +73,6 @@ VERSION=dev bash scripts/package.sh
 - 自有 JSON 使用 `encoding/json/v2`，原始 JSON 使用 `encoding/json/jsontext.Value`；传给 Xray 核心的 nil 集合保持 `null` 语义。
 - UUID 使用标准库 `uuid`；流量批次和审计事件使用 UUID v4，重试保留原 ID 与正文。
 - 配置字段以 `release/config` 模板和[配置参考](docs/configuration.md)为准；协议、端口及用户限制由面板提供。
-- 面板扩展使用 `extensions.relay_node`，节点版本字段为 `relay_node_version`。接口变更同步验证 RelayPanel；SSPanel 适配基线见[面板对接](docs/sspanel.md)。
-- 协议、策略和生命周期变更需覆盖实际转发、计量、撤权、暂停恢复与重载。依赖更新要核对核心 API、DNS 服务商和目标架构。
+- 面板扩展使用 `extensions.relay_node`，节点版本字段为 `relay_node_version`。接口变更同步验证 RelayPanel；接口与协议见[面板对接](docs/relaypanel.md)。
+- 协议、策略和生命周期变更需覆盖实际转发、计量、撤权、暂停恢复与重载。依赖更新要核对核心 API 和目标架构。
 - 文档按使用场景维护，首页提供快速开始，字段定义和详细行为集中在对应页面。发行包附带 `docs/`，新增相对链接需检查归档内目标。

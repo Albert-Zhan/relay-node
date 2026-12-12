@@ -124,6 +124,11 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 	if err != nil {
 		return nil, err
 	}
+	// Reject incomplete TLS snapshots before accepting their ETag. A binding
+	// with revision zero is valid while the panel is issuing its first version.
+	if nodeInfo.EnableTLS && nodeInfo.Certificate == nil {
+		return nil, configurationError("TLS requires a managed certificate binding in RelayPanel")
+	}
 	c.state.mu.Lock()
 	if c.state.auditVersion != nodeInfo.AuditRulesVersion {
 		delete(c.eTags, "rules")

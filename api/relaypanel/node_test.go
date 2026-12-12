@@ -27,7 +27,11 @@ func TestRelayPanelNodeTypesAreDiscoveredWithoutLocalProtocol(t *testing.T) {
 				t.Error("wrong discovery request")
 			}
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{"ok":true,"data":{"sort":%d,"type":"custom-panel-name","version":"2025.7.1","server":"node.example.com","custom_config":%s}}`, tc.sort, tc.custom)
+			extensions := `{}`
+			if tc.tls {
+				extensions = `{"relay_node":{"version":1,"certificate":{"source":"panel","id":3,"revision":1,"server_name":"node.example.com"}}}`
+			}
+			fmt.Fprintf(w, `{"ok":true,"data":{"sort":%d,"extensions":%s,"custom_config":%s}}`, tc.sort, extensions, tc.custom)
 		}))
 		client := New(&api.Config{APIHost: server.URL, NodeID: 7, Key: "test-key"})
 		node, err := client.GetNodeInfo()

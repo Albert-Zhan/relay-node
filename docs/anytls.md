@@ -1,6 +1,6 @@
 # AnyTLS
 
-[文档目录](README.md) · [面板对接](sspanel.md) · [证书](certificates.md)
+[文档目录](README.md) · [面板对接](relaypanel.md) · [证书](certificates.md)
 
 AnyTLS 是独立代理协议。节点通过本地 Xray 入站适配复用 `github.com/anytls/sing-anytls v0.0.13` 的会话、协议协商和 padding 实现，逻辑流继续进入现有的路由、用户限速、设备限制、规则审计和流量计量。无需修改 Xray-core，也不需要 CGO。
 
@@ -29,7 +29,7 @@ docker build --build-arg BUILD_TAGS=with_anytls \
 
 ## 面板与认证
 
-WebAPI 的节点信息使用 `sort=18`。它是本项目支持的额外协议扩展，不表示 SSPanel-UIM master 已实现该类型。部署要求是面板支持 AnyTLS 表单、托管证书、WebAPI 与 Mihomo / sing-box 订阅。面板无需额外构建标签。官方客户端的平台与运行时限制见 [RelayPanel 能力协商](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/client-auth.md#anytls-能力协商)。
+RelayPanel 在节点 API v1 中使用 `sort=18`，提供 AnyTLS 表单、托管证书与 Mihomo / sing-box 订阅。面板无需额外构建标签。官方客户端的平台与运行时限制见 [RelayPanel 能力协商](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/client-auth.md#anytls-能力协商)。
 
 节点 `custom_config` 示例：
 
@@ -43,7 +43,7 @@ WebAPI 的节点信息使用 `sort=18`。它是本项目支持的额外协议扩
 }
 ```
 
-`network` 支持 `tcp` / `raw`，`security` 省略时仍强制 TLS。必须准备有效的面板托管、本地文件或 ACME 证书；不支持 `CertMode: none`、REALITY、WS、gRPC、XHTTP、额外传输头或 fallback。PROXY protocol 沿用 TCP 接收器设置。
+`network` 支持 `tcp` / `raw`，`security` 省略时仍强制 TLS。必须在 RelayPanel 绑定托管证书。不支持 REALITY、WS、gRPC、XHTTP、额外传输头或 fallback。PROXY protocol 沿用 TCP 接收器设置。
 
 用户接口中的 `uuid` 原文作为 AnyTLS `password`，与 Trojan 的凭据来源一致；不使用 `passwd`，也不转换 UUID 字节。空密码或不同用户使用相同密码会被拒绝。删除或轮换用户凭据会关闭该用户已认证的 TLS 会话，旧会话不能继续创建逻辑流。不同用户不共享认证会话。
 

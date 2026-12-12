@@ -2,7 +2,7 @@
 
 [中文](README.md)
 
-A node backend powered by Xray-core, built for [RelayPanel](https://github.com/Albert-Zhan/relay-panel) and the SSPanel-UIM WebAPI. Configure the panel URL, API key and node ID; the panel supplies the protocol, ports, users and limits.
+A node backend powered by Xray-core, built for [RelayPanel](https://github.com/Albert-Zhan/relay-panel) using its v1 node API. Configure the panel URL, API key and node ID; the panel supplies the protocol, ports, users and limits.
 
 RelayNode handles proxy traffic, user policies, accounting and online IP reporting. RelayPanel adds managed certificates, destination auditing, idempotent accounting and runtime acknowledgements.
 
@@ -17,7 +17,7 @@ RelayNode handles proxy traffic, user policies, accounting and online IP reporti
 | AnyTLS (optional build) | TCP/RAW with TLS, multi-user authentication, session reuse and UDP-over-TCP; requires `with_anytls` |
 | SS2022 | AES-128 / AES-256, multi-user TCP / UDP |
 
-REALITY supports TCP/RAW, gRPC and XHTTP. Traditional multi-port Shadowsocks, TUIC, `h2/http` transports and `security: xtls` are not supported. See [panel integration](docs/sspanel.md) for supported combinations and panel fields, and [deployment checks](docs/deployment.md#hy2-已知限制) for the known upstream HY2 race.
+REALITY supports TCP/RAW, gRPC and XHTTP. Traditional multi-port Shadowsocks, TUIC, `h2/http` transports and `security: xtls` are not supported. See [panel integration](docs/relaypanel.md) for supported combinations and panel fields, and [deployment checks](docs/deployment.md#hy2-已知限制) for the known upstream HY2 race.
 
 ## Quick start
 
@@ -40,7 +40,7 @@ ApiKey: CHANGE_ME
 NodeID: 1
 ```
 
-Use the node's access key from RelayPanel, or the SSPanel WebAPI `muKey`. Ordinary TLS nodes need a panel-managed or local certificate; see [certificate management](docs/certificates.md). Validate and start the node:
+Use the unique access key issued by RelayPanel. Bind a [managed certificate](docs/certificates.md) for ordinary TLS. Upgrade the panel and node together to use `/api/node/v1`. Validate and start the node.
 
 ```bash
 ./dist/relay-node -c config.yml --check
@@ -59,9 +59,9 @@ Detailed guides are currently in Chinese.
 | --- | --- |
 | [Deployment](docs/deployment.md) | systemd, Docker, directories and backups |
 | [Configuration](docs/configuration.md) | Connection fields, multiple nodes, process settings, DNS and routing |
-| [Panel integration](docs/sspanel.md) | RelayPanel, SSPanel-UIM, protocols and transports |
+| [Panel integration](docs/relaypanel.md) | RelayPanel API, protocols and transports |
 | [Usage](docs/usage.md) | Commands, synchronization, reloads and shutdown |
-| [Certificates](docs/certificates.md) | Panel-managed certificates, local files and ACME |
+| [Certificates](docs/certificates.md) | Panel-managed certificates, rotation and caching |
 | [Managed egress](docs/egress.md) | Website routing, publication, DNS and HTTPS probes |
 | [Geo resources](docs/geodata.md) | Sources, pinned downloads and cache retention |
 | [Deployment checks](docs/deployment.md#部署前检查与验收) | Capabilities, online preflight and known limitations |
