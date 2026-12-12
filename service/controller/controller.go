@@ -21,10 +21,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-type LimitInfo struct {
-	end int64
-}
-
 // Controller owns independent configuration, reporting and audit persistence
 // workers. mu protects state; panel requests release it while in flight.
 type Controller struct {
@@ -61,13 +57,10 @@ type Controller struct {
 	nodeDirty                bool          // Cached node needs cleanup and reinstallation.
 	suspended                bool          // Explicitly disabled by the panel; keep polling.
 	rules                    []api.DetectRule
-	limitedUsers             map[api.UserInfo]LimitInfo
-	warnedUsers              map[api.UserInfo]int
 	trafficUsers             map[string]api.UserInfo
 	trafficIndex             map[int]*api.UserInfo
 	trafficIndexSource       *[]api.UserInfo
 	trafficCounters          map[string]trafficCounterNames
-	trafficSample            time.Time
 	pending                  map[int]api.UserTraffic
 	pendingDetect            map[api.DetectResult]bool
 	ibm                      inbound.Manager
@@ -101,8 +94,6 @@ func New(server *core.Instance, client api.API, config *Config) *Controller {
 		stm:           server.GetFeature(stats.ManagerType()).(stats.Manager),
 		dispatcher:    server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher),
 		logger:        log.WithFields(log.Fields{"Host": api.SafeHost(info.APIHost), "Type": info.NodeType, "ID": info.NodeID}),
-		limitedUsers:  make(map[api.UserInfo]LimitInfo),
-		warnedUsers:   make(map[api.UserInfo]int),
 		trafficUsers:  make(map[string]api.UserInfo),
 		pending:       make(map[int]api.UserTraffic),
 		pendingDetect: make(map[api.DetectResult]bool),
@@ -226,7 +217,6 @@ func (c *Controller) Start() error {
 	if revision := c.fetchedRulesRevision(); revision != "" {
 		c.appliedRulesRevision = revision
 	}
-	c.trafficSample = time.Now()
 	c.wg.Add(4)
 	go c.run()
 	go c.runReports()

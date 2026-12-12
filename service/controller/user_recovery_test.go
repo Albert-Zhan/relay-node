@@ -42,8 +42,6 @@ func TestLimitChangesKeepAccountsAndActiveBuckets(t *testing.T) {
 			}
 			defer release()
 			manager.failAdds, manager.failRemoves = 1, 1
-			c.limitedUsers[old] = LimitInfo{end: 1}
-			c.warnedUsers[old] = 1
 			next := append([]api.UserInfo(nil), (*c.userList)...)
 			next[0].SpeedLimit, next[0].DeviceLimit = tc.speed, tc.devices
 			if err := c.syncUsers(&next); err != nil {
@@ -65,8 +63,8 @@ func TestLimitChangesKeepAccountsAndActiveBuckets(t *testing.T) {
 					t.Fatal("new device limit was not applied")
 				}
 			}
-			if len(c.limitedUsers) != 0 || len(c.warnedUsers) != 0 || (*c.userList)[0] != next[0] {
-				t.Fatal("policy snapshot or automatic-limit state was stale")
+			if (*c.userList)[0] != next[0] {
+				t.Fatal("policy snapshot was stale")
 			}
 		})
 	}
@@ -145,7 +143,6 @@ func recoveryController(t *testing.T) (*Controller, *recoveryUsers) {
 	c.Tag = c.nodeTag()
 	users := []api.UserInfo{{UID: 1, UUID: "11111111-1111-4111-8111-111111111111"}}
 	c.userList, c.nodeInfo = &users, &api.NodeInfo{NodeType: "Vless", TransportProtocol: "tcp", Port: 12345}
-	c.limitedUsers, c.warnedUsers = make(map[api.UserInfo]LimitInfo), make(map[api.UserInfo]int)
 	c.dispatcher = &mydispatcher.DefaultDispatcher{Limiter: limiter.New(), RuleManager: rule.New()}
 	t.Cleanup(func() { c.dispatcher.Limiter.Close() })
 	if err := c.AddInboundLimiter(c.Tag, 0, c.userList, nil); err != nil {
@@ -255,7 +252,7 @@ func TestCompareUserListReorderRotationAndLimits(t *testing.T) {
 	old := []api.UserInfo{{UID: 1, UUID: "a"}, {UID: 2, UUID: "b"}, {UID: 3, UUID: "c"}, {UID: 4, UUID: "d"}}
 	next := []api.UserInfo{{UID: 4, UUID: "d"}, {UID: 5, UUID: "e"}, {UID: 2, UUID: "b", SpeedLimit: 123}, {UID: 1, UUID: "new"}}
 	deleted, added, limits := compareUserList(&old, &next)
-	if !slices.Equal(deleted, []api.UserInfo{old[0], old[2]}) || !slices.Equal(added, []api.UserInfo{next[1], next[3]}) || !slices.Equal(limits, []userLimitChange{{before: old[1], after: next[2]}}) {
+	if !slices.Equal(deleted, []api.UserInfo{old[0], old[2]}) || !slices.Equal(added, []api.UserInfo{next[1], next[3]}) || !slices.Equal(limits, []api.UserInfo{next[2]}) {
 		t.Fatalf("unexpected diff: removed %d, added %d, limits %d", len(deleted), len(added), len(limits))
 	}
 }

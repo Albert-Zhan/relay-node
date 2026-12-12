@@ -64,9 +64,6 @@ func (c *Config) Validate() error {
 		if cfg.Timeout < 0 || int64(cfg.Timeout) > int64((1<<63-1)/time.Second) {
 			return fmt.Errorf("node %d: request timeout out of range", i)
 		}
-		if a := defaults.AutoSpeedLimitConfig; a != nil && a.Limit > 0 && (a.LimitSpeed <= 0 || uint64(a.LimitSpeed) > (1<<64-1)/125000 || a.LimitDuration <= 0 || int64(a.LimitDuration) > int64((1<<63-1)/time.Minute) || a.WarnTimes < 0) {
-			return fmt.Errorf("node %d: invalid AutoSpeedLimitConfig", i)
-		}
 		if err := defaults.GlobalDeviceLimitConfig.Validate(); err != nil {
 			return fmt.Errorf("node %d: %w", i, err)
 		}

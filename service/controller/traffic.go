@@ -4,7 +4,6 @@ import (
 	"context"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
@@ -41,15 +40,6 @@ func (c *Controller) refreshTrafficIndex() {
 // collectTraffic drains counters atomically into an in-memory pending queue.
 // New bytes go to the next interval while an HTTP report is in flight.
 func (c *Controller) collectTraffic() {
-	c.collectTrafficAt(time.Now())
-}
-
-func (c *Controller) collectTrafficAt(now time.Time) {
-	elapsed := time.Duration(0)
-	if !c.trafficSample.IsZero() {
-		elapsed = now.Sub(c.trafficSample)
-	}
-	c.trafficSample = now
 	c.refreshTrafficIndex()
 	if c.trafficCounters == nil {
 		c.trafficCounters = make(map[string]trafficCounterNames, len(c.trafficUsers))
@@ -70,9 +60,6 @@ func (c *Controller) collectTrafficAt(now time.Time) {
 		}
 		actual := c.trafficIndex[user.UID]
 		exists := actual != nil && names.inbound == c.Tag && sameUserCredentials(*actual, user)
-		if exists && *actual == user {
-			c.updateAutoLimit(user, up, down, elapsed, now)
-		}
 		if !exists && c.dispatcher != nil {
 			if !c.dispatcher.Limiter.HasActiveUser(names.inbound, tag) {
 				c.stm.UnregisterCounter(names.uplink)
@@ -152,42 +139,4 @@ func (c *Controller) AdoptTraffic(batch []api.UserTraffic) {
 
 func (c *Controller) Identity() string {
 	return trafficqueue.Identity(c.clientInfo.APIHost, c.clientInfo.NodeID)
-}
-
-func (c *Controller) updateAutoLimit(user api.UserInfo, up, down int64, elapsed time.Duration, now time.Time) {
-	cfg := c.config.AutoSpeedLimitConfig
-	if cfg == nil || cfg.Limit <= 0 {
-		return
-	}
-	if limit, ok := c.limitedUsers[user]; ok {
-		if now.Unix() >= limit.end {
-			one := []api.UserInfo{user}
-			if c.UpdateInboundLimiter(c.Tag, &one) == nil {
-				delete(c.limitedUsers, user)
-			}
-		}
-		return
-	}
-	if elapsed <= 0 {
-		return
-	}
-	// Counter drains can happen early during updates or late after slow I/O.
-	// Use the actual sampling window; float arithmetic also avoids overflow of
-	// the old limit * configured-period integer multiplication.
-	threshold := float64(cfg.Limit) * 1000000 * elapsed.Seconds() / 8
-	if float64(up) <= threshold && float64(down) <= threshold {
-		delete(c.warnedUsers, user)
-		return
-	}
-	c.warnedUsers[user]++
-	if c.warnedUsers[user] <= cfg.WarnTimes {
-		return
-	}
-	limited := user
-	limited.SpeedLimit = uint64(cfg.LimitSpeed) * 125000
-	one := []api.UserInfo{limited}
-	if c.UpdateInboundLimiter(c.Tag, &one) == nil {
-		c.limitedUsers[user] = LimitInfo{end: now.Unix() + int64(cfg.LimitDuration)*60}
-		delete(c.warnedUsers, user)
-	}
 }

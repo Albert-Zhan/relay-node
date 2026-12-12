@@ -144,8 +144,6 @@ func (c *Controller) restoreNode() error {
 	if err := c.UpdateRule(c.Tag, c.rules); err != nil {
 		return fmt.Errorf("restore cached rules: %w", err)
 	}
-	clear(c.limitedUsers)
-	clear(c.warnedUsers)
 	c.nodeDirty = false
 	return nil
 }
@@ -181,20 +179,14 @@ func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) erro
 		return err
 	}
 	c.nodeDirty = false
-	clear(c.limitedUsers)
-	clear(c.warnedUsers)
 	return nil
-}
-
-type userLimitChange struct {
-	before, after api.UserInfo
 }
 
 func sameUserCredentials(a, b api.UserInfo) bool {
 	return a.UID == b.UID && a.UUID == b.UUID && a.Passwd == b.Passwd
 }
 
-func compareUserList(old, next *[]api.UserInfo) (deleted, added []api.UserInfo, limits []userLimitChange) {
+func compareUserList(old, next *[]api.UserInfo) (deleted, added, limits []api.UserInfo) {
 	// Panels without ETags may return the same full list on every poll.
 	if old == next || slices.Equal(*old, *next) {
 		return nil, nil, nil
@@ -213,7 +205,7 @@ func compareUserList(old, next *[]api.UserInfo) (deleted, added []api.UserInfo, 
 		}
 		delete(remaining, u.UID)
 		if v := (*next)[i]; u != v {
-			limits = append(limits, userLimitChange{before: u, after: v})
+			limits = append(limits, v)
 		}
 	}
 	if len(remaining) > 0 {
@@ -275,23 +267,13 @@ func (c *Controller) syncUsers(users *[]api.UserInfo) error {
 	keys := make([]string, 0, len(deleted))
 	for _, u := range deleted {
 		keys = append(keys, c.buildUserTag(&u))
-		delete(c.limitedUsers, u)
-		delete(c.warnedUsers, u)
 	}
 	c.dispatcher.Limiter.RemoveUsers(c.Tag, keys)
-	changed := make([]api.UserInfo, 0, len(added)+len(limits))
-	changed = append(changed, added...)
-	for _, update := range limits {
-		changed = append(changed, update.after)
-	}
+	changed := append(added, limits...)
 	if err := c.UpdateInboundLimiter(c.Tag, &changed); err != nil {
 		// Core rollback alone cannot restore removed limiter accounts.
 		c.nodeDirty = true
 		return rollback(err)
-	}
-	for _, update := range limits {
-		delete(c.limitedUsers, update.before)
-		delete(c.warnedUsers, update.before)
 	}
 	for _, u := range changed {
 		c.trafficUsers[c.buildUserTag(&u)] = u
@@ -436,7 +418,5 @@ func (c *Controller) resumeNode(node *api.NodeInfo, users *[]api.UserInfo) error
 	}
 	c.suspended, c.nodeDirty = false, false
 	c.waitingCertificate = false
-	clear(c.limitedUsers)
-	clear(c.warnedUsers)
 	return nil
 }
