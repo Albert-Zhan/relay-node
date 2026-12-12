@@ -59,20 +59,10 @@ func EnsureResources(ctx context.Context, cfg Config, open func(context.Context,
 			_ = os.Chtimes(path, now, now)
 			continue
 		}
-		// A packaged offline file can be reused only with the exact managed digest.
-		kind := "geosite"
-		if cfg.GeoIP != nil && cfg.GeoIP.SHA256 == a.SHA256 {
-			kind = "geoip"
+		if open == nil {
+			return errors.New("managed Geo downloader unavailable")
 		}
-		var src io.ReadCloser
-		var err error
-		if checkAsset(filepath.Join(assetRoot(), kind+".dat"), a.SHA256) {
-			src, err = os.Open(filepath.Join(assetRoot(), kind+".dat"))
-		} else if open != nil {
-			src, err = open(ctx, a.SHA256)
-		} else {
-			err = errors.New("managed Geo downloader unavailable")
-		}
+		src, err := open(ctx, a.SHA256)
 		if err != nil {
 			return err
 		}

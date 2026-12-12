@@ -1,4 +1,4 @@
-package sspanel
+package relaypanel
 
 import (
 	"encoding/base64"
@@ -21,16 +21,16 @@ func bytesPerSecond(mbps float64) (uint64, error) {
 	}
 	rate := mbps * 125000
 	if !(rate >= 1 && rate < 1<<64) {
-		return 0, configurationError("SSPanel node_speedlimit is outside the supported range")
+		return 0, configurationError("RelayPanel node_speedlimit is outside the supported range")
 	}
 	return uint64(rate), nil
 }
 
-// ParseSSPanelNodeInfo follows the master WebAPI contract: sort identifies the
+// ParseNodeInfo decodes the RelayPanel node payload: sort identifies the
 // protocol; type is the panel's appName and must never select a protocol.
-func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeInfo, error) {
+func (c *APIClient) ParseNodeInfo(response *NodeInfoResponse) (*api.NodeInfo, error) {
 	if response.Sort == nil {
-		return nil, configurationError("SSPanel node response is missing sort; update the panel WebAPI")
+		return nil, configurationError("RelayPanel node response is missing sort; update the panel API")
 	}
 	var nodeType string
 	switch *response.Sort {
@@ -49,15 +49,15 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	case 2:
 		return nil, configurationError("TUIC (sort=2) is not supported in this version")
 	default:
-		return nil, configurationError(fmt.Sprintf("unsupported SSPanel node sort=%d; supported values are 1, 11, 14, 15 and 18", *response.Sort))
+		return nil, configurationError(fmt.Sprintf("unsupported RelayPanel node sort=%d; supported values are 1, 11, 14, 15 and 18", *response.Sort))
 	}
 	var config CustomConfig
 	if err := json.Unmarshal(response.CustomConfig, &config); err != nil {
-		return nil, configurationError("invalid SSPanel custom_config object; check field types and conflicting option aliases")
+		return nil, configurationError("invalid RelayPanel custom_config object; check field types and conflicting option aliases")
 	}
 	port, err := config.listenPort()
 	if err != nil {
-		return nil, configurationError("SSPanel custom_config.offset_port_node must be an integer between 1 and 65535")
+		return nil, configurationError("RelayPanel custom_config.offset_port_node must be an integer between 1 and 65535")
 	}
 	limit, err := bytesPerSecond(response.SpeedLimit)
 	if err != nil {
@@ -74,7 +74,7 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	security := strings.ToLower(config.Security)
 	if config.EnableVless == "1" {
 		if nodeType != "Vmess" {
-			return nil, configurationError("enable_vless is only valid for SSPanel sort=11")
+			return nil, configurationError("enable_vless is only valid for RelayPanel sort=11")
 		}
 		node.NodeType = "Vless"
 	}
@@ -91,7 +91,7 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	case "xtls":
 		return nil, configurationError("legacy security=xtls was removed; use TLS or REALITY with xtls-rprx-vision")
 	default:
-		return nil, configurationError("unsupported SSPanel security; use none, tls or reality")
+		return nil, configurationError("unsupported RelayPanel security; use none, tls or reality")
 	}
 	if nodeType == "Trojan" {
 		node.EnableTLS = true
@@ -145,7 +145,7 @@ func (c *APIClient) ParseSSPanelNodeInfo(response *NodeInfoResponse) (*api.NodeI
 	case "h2", "h3", "http":
 		return nil, configurationError("legacy h2/http transport was removed by Xray-core; migrate BOTH panel subscription and node to XHTTP (do not just rename the backend transport)")
 	default:
-		return nil, configurationError("unsupported SSPanel transport; use tcp, ws, grpc, httpupgrade or xhttp")
+		return nil, configurationError("unsupported RelayPanel transport; use tcp, ws, grpc, httpupgrade or xhttp")
 	}
 	if (node.TransportProtocol == "ws" || node.TransportProtocol == "websocket") && config.WSOpts != nil {
 		if config.WSOpts.Path != nil {

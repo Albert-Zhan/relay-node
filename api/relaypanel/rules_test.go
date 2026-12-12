@@ -1,4 +1,4 @@
-package sspanel
+package relaypanel
 
 import (
 	"fmt"
@@ -22,11 +22,11 @@ func TestPanelRuleValidationAndETag(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("ETag", `"bad"`)
-		fmt.Fprintf(w, `{"ret":1,"data":%s}`, payload)
+		fmt.Fprintf(w, `{"ok":true,"data":%s}`, payload)
 	}))
 	defer server.Close()
 	client := New(&api.Config{APIHost: server.URL, NodeID: 7, Key: "test"})
-	for _, value := range []string{`[{"id":1,"regex":""}]`, `[{"id":1,"regex":"   "}]`, `[{"id":1,"regex":"["}]`, `[{"id":1,"regex":"abc","type":0}]`, `[{"id":1,"match_type":"domain","value":"https://example.com","action":"block"}]`, `[{"id":1,"match_type":"domain","value":"example.com","action":"ban"}]`} {
+	for _, value := range []string{`[{"id":1,"regex":"old-style"}]`, `[{"id":1,"regex":""}]`, `[{"id":1,"regex":"   "}]`, `[{"id":1,"regex":"["}]`, `[{"id":1,"regex":"abc","type":0}]`, `[{"id":1,"match_type":"domain","value":"https://example.com","action":"block"}]`, `[{"id":1,"match_type":"domain","value":"example.com","action":"ban"}]`} {
 		payload = value
 		if _, err := client.GetNodeRule(); err == nil {
 			t.Fatal("invalid panel rule accepted", payload)
@@ -44,10 +44,10 @@ func TestPanelRuleValidationAndETag(t *testing.T) {
 }
 
 func TestInvalidRefreshDoesNotOverwritePreviousSlice(t *testing.T) {
-	payload := `[{"id":1,"regex":"original"}]`
+	payload := `[{"id":1,"match_type":"regex","value":"original","action":"block"}]`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"ret":1,"data":%s}`, payload)
+		fmt.Fprintf(w, `{"ok":true,"data":%s}`, payload)
 	}))
 	defer server.Close()
 	client := New(&api.Config{APIHost: server.URL, NodeID: 7, Key: "test"})
@@ -57,11 +57,11 @@ func TestInvalidRefreshDoesNotOverwritePreviousSlice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload = `[{"id":1,"regex":"changed"},{"id":2,"regex":""}]`
+	payload = `[{"id":1,"match_type":"regex","value":"changed","action":"block"},{"id":2,"regex":""}]`
 	if _, err := client.GetNodeRule(); err == nil {
 		t.Fatal("invalid refresh accepted")
 	}
-	if (*previous)[1].Pattern.String() != "original" {
+	if !(*previous)[1].Matcher.Match("tcp:original:443") {
 		t.Fatal("failed refresh mutated previous rules")
 	}
 }

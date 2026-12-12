@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/Albert-Zhan/relay-node/api"
-	"github.com/Albert-Zhan/relay-node/api/sspanel"
+	"github.com/Albert-Zhan/relay-node/api/relaypanel"
 	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
 	"github.com/Albert-Zhan/relay-node/service/controller"
 	log "github.com/sirupsen/logrus"
@@ -21,7 +21,7 @@ func newClient(node *NodesConfig) api.API {
 	if node.ControllerConfig.DisableGetRule {
 		cfg.RuleListPath = ""
 	}
-	return sspanel.New(&cfg)
+	return relaypanel.New(&cfg)
 }
 
 func (p *Panel) Prepare() error {

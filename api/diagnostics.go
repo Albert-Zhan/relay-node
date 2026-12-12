@@ -10,18 +10,12 @@ import (
 	"net/url"
 	"regexp/syntax"
 	"strconv"
-
-	"github.com/go-resty/resty/v2"
-	log "github.com/sirupsen/logrus"
 )
 
 // HTTPStatusError preserves a response status without including response data.
 type HTTPStatusError struct{ StatusCode int }
 
 func (e *HTTPStatusError) Error() string { return fmt.Sprintf("panel returned HTTP %d", e.StatusCode) }
-
-// ResponseCodeError is a panel-level rejection, independent of the HTTP status.
-type ResponseCodeError struct{ Code int }
 
 // NodeConfigError contains only controlled configuration guidance, never raw
 // panel JSON, user credentials or untrusted response messages.
@@ -33,10 +27,6 @@ func (e *NodeConfigError) Error() string { return e.Reason }
 type NodeUnavailableError struct{ Reason string }
 
 func (e *NodeUnavailableError) Error() string { return e.Reason }
-
-func (e *ResponseCodeError) Error() string {
-	return fmt.Sprintf("panel rejected request (code %d)", e.Code)
-}
 
 // PanelError exposes bounded diagnostic metadata. Its cause remains available
 // through errors.Is/As, but untrusted response text is never formatted in logs.
@@ -74,7 +64,6 @@ func WrapPanelError(err error, nodeID int, operation string) error {
 	}
 	e := &PanelError{NodeID: nodeID, Operation: operation, Reason: "invalid panel data", cause: err}
 	var status *HTTPStatusError
-	var code *ResponseCodeError
 	var configuration *NodeConfigError
 	var unavailable *NodeUnavailableError
 	var jsonSyntax *jsontext.SyntacticError
@@ -90,8 +79,6 @@ func WrapPanelError(err error, nodeID int, operation string) error {
 		e.Reason = unavailable.Reason
 	case errors.As(err, &status):
 		e.StatusCode, e.Reason = status.StatusCode, "HTTP request rejected"
-	case errors.As(err, &code):
-		e.Reason = code.Error()
 	case errors.Is(err, context.Canceled):
 		e.Reason = "request canceled"
 	case errors.Is(err, context.DeadlineExceeded):
@@ -122,21 +109,4 @@ func SafeHost(raw string) string {
 		return "[invalid host]"
 	}
 	return u.Scheme + "://" + u.Host
-}
-
-// EnableHTTPDiagnostics logs response metadata in place of Resty's wire dump,
-// which includes query tokens, authorization headers and complete bodies.
-func EnableHTTPDiagnostics(client *resty.Client, info ClientInfo) {
-	client.SetDebug(false)
-	client.OnAfterResponse(func(_ *resty.Client, response *resty.Response) error {
-		log.WithFields(log.Fields{
-			"node_id":        info.NodeID,
-			"host":           SafeHost(info.APIHost),
-			"method":         response.Request.Method,
-			"status":         response.StatusCode(),
-			"duration":       response.Time(),
-			"response_bytes": response.Size(),
-		}).Info("Panel HTTP response")
-		return nil
-	})
 }

@@ -35,12 +35,9 @@ func (c *Controller) stagePendingTraffic() error {
 		if err != nil {
 			return err
 		}
-		mode := "legacy"
-		if c.nodeInfo != nil && c.nodeInfo.TrafficVersion == 1 {
-			mode = "v1"
-			if c.nodeInfo.TrafficTimeVersion == 1 {
-				mode = "v1-timed"
-			}
+		mode := "v1"
+		if c.nodeInfo != nil && c.nodeInfo.TrafficTimeVersion == 1 {
+			mode = "v1-timed"
 		}
 		if err = c.trafficQueue.Enqueue(c.Identity(), mode, rows); err != nil {
 			return err
@@ -51,7 +48,7 @@ func (c *Controller) stagePendingTraffic() error {
 }
 
 // Deduct exactly the committed bytes. More may have arrived during a report.
-func (c *Controller) consumeTraffic(snapshot, batch []api.UserTraffic) []api.UserTraffic {
+func (c *Controller) deductTraffic(batch []api.UserTraffic) {
 	for _, row := range batch {
 		rest := c.pending[row.UID]
 		rest.Upload -= row.Upload
@@ -62,6 +59,10 @@ func (c *Controller) consumeTraffic(snapshot, batch []api.UserTraffic) []api.Use
 			c.pending[row.UID] = rest
 		}
 	}
+}
+
+func (c *Controller) consumeTraffic(snapshot, batch []api.UserTraffic) []api.UserTraffic {
+	c.deductTraffic(batch)
 	return remainingTraffic(snapshot, batch)
 }
 
@@ -109,14 +110,9 @@ func (c *Controller) flushDurableTraffic(ctx context.Context, transport api.API)
 				return errors.New("managed timed traffic transport unavailable")
 			}
 			err = sendWithoutStateLock(c, func() error { return client.ReportTrafficBatchAt(batch.ID, batch.Rows, batch.CreatedAt) })
-		} else if batch.Mode == "v1" {
-			client, ok := transport.(api.ManagedTrafficClient)
-			if !ok {
-				return errors.New("managed traffic transport unavailable")
-			}
-			err = sendWithoutStateLock(c, func() error { return client.ReportTrafficBatch(batch.ID, batch.Rows) })
 		} else {
-			err = sendWithoutStateLock(c, func() error { return transport.ReportUserTraffic(&batch.Rows) })
+			// Upgrade any pre-v1 queued rows using their original persistent ID.
+			err = sendWithoutStateLock(c, func() error { return transport.ReportTrafficBatch(batch.ID, batch.Rows) })
 		}
 		if err != nil {
 			return errors.Join(stageErr, err)

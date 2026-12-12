@@ -1,4 +1,4 @@
-package sspanel
+package relaypanel
 
 import (
 	"net/http"
@@ -11,10 +11,10 @@ import (
 
 func TestHTTPResponseUsesStrictJSONV2(t *testing.T) {
 	for _, body := range []string{
-		`{"ret":1,"ret":1,"data":{"sort":11,"custom_config":{"offset_port_node":8443}}}`,
-		`{"ret":1,"data":{"sort":11,"custom_config":{"offset_port_node":8443,"offset_port_node":443}}}`,
-		"{\"ret\":1,\"msg\":\"private-\xff-value\",\"data\":{}}",
-		`{"ret":1,"data":{"sort":"private-type-value"}}`,
+		`{"ok":true,"ok":true,"data":{"sort":11,"custom_config":{"offset_port_node":8443}}}`,
+		`{"ok":true,"data":{"sort":11,"custom_config":{"offset_port_node":8443,"offset_port_node":443}}}`,
+		"{\"ok\":true,\"msg\":\"private-\xff-value\",\"data\":{}}",
+		`{"ok":true,"data":{"sort":"private-type-value"}}`,
 	} {
 		t.Run(body, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

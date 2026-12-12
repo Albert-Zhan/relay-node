@@ -21,7 +21,7 @@ func eventually(t *testing.T, check func() bool) {
 	t.Fatal("node state did not converge")
 }
 
-func TestSSPanelDisableStopsConnectionsAndRecoversAfterReenable(t *testing.T) {
+func TestRelayPanelDisableStopsConnectionsAndRecoversAfterReenable(t *testing.T) {
 	echo := echoServer(t)
 	port := availablePort(t)
 	server, state := panelAPI(t, port)
@@ -73,7 +73,7 @@ func TestSSPanelDisableStopsConnectionsAndRecoversAfterReenable(t *testing.T) {
 	})
 }
 
-func TestSSPanelNetworkOutageRetainsRunningNode(t *testing.T) {
+func TestRelayPanelNetworkOutageRetainsRunningNode(t *testing.T) {
 	echo := echoServer(t)
 	port := availablePort(t)
 	server, state := panelAPI(t, port)

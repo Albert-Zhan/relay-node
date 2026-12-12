@@ -48,8 +48,9 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		state.requests.Add(1)
-		if state.disabled.Load() && (r.URL.Path == "/mod_mu/nodes/1/info" || r.URL.Path == "/mod_mu/users") {
-			json.MarshalWrite(w, map[string]any{"ret": 0, "msg": "Node is not enabled."})
+		if state.disabled.Load() && (r.URL.Path == "/api/node/v1/nodes/1/info" || r.URL.Path == "/api/node/v1/users") {
+			w.WriteHeader(http.StatusForbidden)
+			json.MarshalWrite(w, map[string]any{"code": "node_unavailable"})
 			return
 		}
 		if state.broken.Load() {
@@ -58,7 +59,7 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 		}
 		var data any = []any{}
 		switch r.URL.Path {
-		case "/mod_mu/nodes/1/info":
+		case "/api/node/v1/nodes/1/info":
 			custom := map[string]any{"offset_port_node": state.port.Load(), "network": "tcp", "enable_vless": true}
 			sort := 11
 			for key, value := range state.overrides.Load().(map[string]any) {
@@ -88,7 +89,7 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 		case "/api/node/v1/certificate/status":
 			json.MarshalWrite(w, map[string]bool{"ok": true})
 			return
-		case "/mod_mu/users":
+		case "/api/node/v1/users":
 			user := map[string]any{"id": 1, "uuid": testUUID, "node_iplimit": 1}
 			overrides := state.overrides.Load().(map[string]any)
 			if overrides["sort"] == 1 {
@@ -103,9 +104,10 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 			if n == 2 && state.breakAfterPrepare.Load() {
 				state.broken.Store(true)
 			}
-		case "/mod_mu/users/traffic":
+		case "/api/node/v1/traffic":
 			var payload struct {
-				Data []map[string]int64 `json:"data"`
+				BatchID string             `json:"batch_id"`
+				Data    []map[string]int64 `json:"data"`
 			}
 			if err := json.UnmarshalRead(r.Body, &payload); err != nil {
 				t.Error(err)
@@ -115,16 +117,19 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 				state.reports = append(state.reports, api.UserTraffic{UID: int(row["user_id"]), Upload: row["u"], Download: row["d"]})
 			}
 			state.mu.Unlock()
-		case "/mod_mu/func/detect_rules":
+
+			json.MarshalWrite(w, map[string]any{"ok": true, "batch_id": payload.BatchID})
+			return
+		case "/api/node/v1/rules":
 			if pattern := state.rulePattern.Load(); pattern != nil {
-				data = []any{map[string]any{"id": 7, "regex": *pattern}}
+				data = []any{map[string]any{"id": 7, "match_type": "regex", "value": *pattern, "action": "block"}}
 			}
-		case "/mod_mu/users/aliveip", "/mod_mu/users/detectlog":
+		case "/api/node/v1/online", "/api/node/v1/audit":
 		default:
 			w.WriteHeader(404)
 			return
 		}
-		json.MarshalWrite(w, map[string]any{"ret": 1, "data": data})
+		json.MarshalWrite(w, map[string]any{"ok": true, "data": data})
 	}))
 	t.Cleanup(server.Close)
 	return server, state
@@ -257,7 +262,7 @@ func TestRealVLESSCustomRoutePoliciesAndStats(t *testing.T) {
 		blocked.Close()
 		t.Fatal("node rule did not block custom outbound route")
 	}
-	results, _ := manager.RuleManager.GetDetectResultMode(tag, true)
+	results, _ := manager.RuleManager.GetDetectResult(tag)
 	if len(*results) != 1 || (*results)[0].RuleID != 7 {
 		t.Fatal(results)
 	}

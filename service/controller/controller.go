@@ -61,6 +61,7 @@ type Controller struct {
 	trafficIndexSource       *[]api.UserInfo
 	trafficCounters          map[string]trafficCounterNames
 	pending                  map[int]api.UserTraffic
+	memoryBatch              *trafficqueue.Batch
 	pendingDetect            map[api.DetectResult]bool
 	ibm                      inbound.Manager
 	obm                      outbound.Manager
@@ -266,7 +267,7 @@ func (c *Controller) runAudit() {
 			return
 		case <-ticker.C:
 			c.mu.Lock()
-			err := c.persistAuditMode(false)
+			err := c.persistAudit()
 			c.mu.Unlock()
 			if err != nil {
 				c.logger.Warn("Audit persistence failed; buffered events retained")

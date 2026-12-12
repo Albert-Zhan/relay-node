@@ -1,4 +1,4 @@
-package sspanel
+package relaypanel
 
 import (
 	"encoding/json/jsontext"

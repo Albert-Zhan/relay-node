@@ -1,4 +1,4 @@
-package sspanel
+package relaypanel
 
 import (
 	"encoding/base64"
@@ -12,7 +12,7 @@ import (
 	"github.com/Albert-Zhan/relay-node/api"
 )
 
-func TestMasterNodeTypesAreDiscoveredWithoutLocalProtocol(t *testing.T) {
+func TestRelayPanelNodeTypesAreDiscoveredWithoutLocalProtocol(t *testing.T) {
 	for _, tc := range []struct {
 		sort         int
 		custom, kind string
@@ -23,11 +23,11 @@ func TestMasterNodeTypesAreDiscoveredWithoutLocalProtocol(t *testing.T) {
 		{1, fmt.Sprintf(`{"offset_port_node":8443,"method":"2022-blake3-aes-128-gcm","server_key":%q}`, base64.StdEncoding.EncodeToString(make([]byte, 16))), "Shadowsocks", false},
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/mod_mu/nodes/7/info" || r.URL.Query().Get("key") != "test-key" {
+			if r.URL.Path != "/api/node/v1/nodes/7/info" || r.Header.Get("Authorization") != "Bearer test-key" || r.URL.Query().Has("key") {
 				t.Error("wrong discovery request")
 			}
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{"ret":1,"data":{"sort":%d,"type":"custom-panel-name","version":"2025.7.1","server":"node.example.com","custom_config":%s}}`, tc.sort, tc.custom)
+			fmt.Fprintf(w, `{"ok":true,"data":{"sort":%d,"type":"custom-panel-name","version":"2025.7.1","server":"node.example.com","custom_config":%s}}`, tc.sort, tc.custom)
 		}))
 		client := New(&api.Config{APIHost: server.URL, NodeID: 7, Key: "test-key"})
 		node, err := client.GetNodeInfo()
@@ -53,11 +53,11 @@ func TestUnsupportedNodesAndTransportsGiveSafeStartupGuidance(t *testing.T) {
 		{new(11), `{"offset_port_node":443,"network":"h2"}`, "h2/http"},
 		{new(11), `{"offset_port_node":443,"network":"http"}`, "BOTH panel subscription and node"},
 		{new(11), `{"offset_port_node":443,"security":"xtls"}`, "legacy security=xtls"},
-		{new(11), `{"offset_port_node":443,"network":"secret-untrusted-value"}`, "unsupported SSPanel transport"},
+		{new(11), `{"offset_port_node":443,"network":"secret-untrusted-value"}`, "unsupported RelayPanel transport"},
 		{new(1), `{"offset_port_node":443,"method":"2022-blake3-aes-128-gcm","server_key":"secret-untrusted-value"}`, "server_key"},
 	} {
 		client := New(&api.Config{NodeID: 7})
-		_, err := client.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: tc.sort, CustomConfig: jsontext.Value(tc.custom)})
+		_, err := client.ParseNodeInfo(&NodeInfoResponse{Sort: tc.sort, CustomConfig: jsontext.Value(tc.custom)})
 		wrapped := api.WrapPanelError(err, 7, "fetch_node")
 		if wrapped == nil || !strings.Contains(wrapped.Error(), tc.want) || strings.Contains(wrapped.Error(), "secret-untrusted-value") {
 			t.Fatalf("missing or unsafe guidance: %v", wrapped)
@@ -65,11 +65,11 @@ func TestUnsupportedNodesAndTransportsGiveSafeStartupGuidance(t *testing.T) {
 	}
 }
 
-func TestSSPanelHysteria2Node(t *testing.T) {
+func TestRelayPanelHysteria2Node(t *testing.T) {
 	client := New(&api.Config{NodeID: 7})
 	custom := `{"offset_port_node":"8443","offset_port_user":"443","host":"node.example.com","allow_insecure":false,
 		"hysteria2":{"version":2,"udpIdleTimeout":90,"masquerade":{"type":"404"},"finalmask":{"udp":[{"type":"salamander","settings":{"password":"test-mask"}}],"quicParams":{"congestion":"bbr"}},"portHopping":{"enabled":false,"autoConfigureFirewall":false,"ports":""}}}`
-	node, err := client.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(15), CustomConfig: jsontext.Value(custom)})
+	node, err := client.ParseNodeInfo(&NodeInfoResponse{Sort: new(15), CustomConfig: jsontext.Value(custom)})
 	want := api.Hysteria2Config{UDPIdleTimeout: 90, Congestion: "bbr", Salamander: "test-mask"}
 	if err != nil || node.NodeType != "Hysteria2" || !node.EnableTLS || node.Port != 8443 ||
 		node.TransportProtocol != "hysteria" || node.Hysteria2 == nil || *node.Hysteria2 != want {
@@ -82,7 +82,7 @@ func TestSSPanelHysteria2Node(t *testing.T) {
 		`{"offset_port_node":443,"hysteria2":{"version":2,"portHopping":{"enabled":true,"ports":"443-445"}}}`,
 		`{"offset_port_node":443,"hysteria2":{"version":2,"masquerade":{"type":"file","dir":"sensitive-file-path"}}}`,
 	} {
-		_, err := client.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(15), CustomConfig: jsontext.Value(input)})
+		_, err := client.ParseNodeInfo(&NodeInfoResponse{Sort: new(15), CustomConfig: jsontext.Value(input)})
 		if err == nil || strings.Contains(err.Error(), "sensitive-file-path") {
 			t.Fatalf("expected a safe configuration error, got %v", err)
 		}
@@ -95,7 +95,7 @@ func TestSS2022RejectsWrongMethodAndKeyLengths(t *testing.T) {
 		length int
 	}{{"aes-128-gcm", 16}, {"2022-blake3-aes-128-gcm", 32}, {"2022-blake3-aes-256-gcm", 16}, {"2022-blake3-chacha20-poly1305", 32}} {
 		raw := fmt.Sprintf(`{"offset_port_node":443,"method":%q,"server_key":%q}`, tc.method, base64.StdEncoding.EncodeToString(make([]byte, tc.length)))
-		if _, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(1), CustomConfig: jsontext.Value(raw)}); err == nil {
+		if _, err := New(&api.Config{}).ParseNodeInfo(&NodeInfoResponse{Sort: new(1), CustomConfig: jsontext.Value(raw)}); err == nil {
 			t.Fatal("unsupported SS2022 configuration accepted")
 		}
 	}
@@ -104,12 +104,12 @@ func TestSS2022RejectsWrongMethodAndKeyLengths(t *testing.T) {
 func TestCustomVLESSModesAndSafeValidation(t *testing.T) {
 	for _, mode := range []string{"auto", "packet-up", "stream-up", "stream-one"} {
 		custom := fmt.Sprintf(`{"offset_port_node":443,"enable_vless":true,"network":"xhttp","security":"tls","xhttp-opts":{"mode":%q}}`, mode)
-		node, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(custom)})
+		node, err := New(&api.Config{}).ParseNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(custom)})
 		if err != nil || node.XHTTPMode != mode || node.VlessDecryption != "none" {
 			t.Fatalf("incorrect XHTTP config: %v", err)
 		}
 		alias := strings.ReplaceAll(custom, "xhttp-opts", "xhttp_opts")
-		parsed, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(alias)})
+		parsed, err := New(&api.Config{}).ParseNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(alias)})
 		if err != nil || parsed.XHTTPMode != mode {
 			t.Fatalf("XHTTP alias lost: %v", err)
 		}
@@ -122,7 +122,7 @@ func TestCustomVLESSModesAndSafeValidation(t *testing.T) {
 		`{"enable_vless":true,"network":"ws","security":"reality","reality-opts":{}}`,
 	} {
 		custom = strings.TrimSuffix(custom, "}") + `,"offset_port_node":443}`
-		_, err := New(&api.Config{}).ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(custom)})
+		_, err := New(&api.Config{}).ParseNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(custom)})
 		if err == nil || strings.Contains(err.Error(), "private-secret-invalid") {
 			t.Fatalf("invalid or unsafe config error: %v", err)
 		}
@@ -138,7 +138,7 @@ func TestNodeAndUserRateConversion(t *testing.T) {
 	}{
 		{0, 0, false}, {500, 62500000, false}, {0.5, 62500, false}, {-1, 0, true}, {1e-9, 0, true}, {1e26, 0, true},
 	} {
-		n, nodeErr := c.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(`{"offset_port_node":443}`), SpeedLimit: tc.mbps})
+		n, nodeErr := c.ParseNodeInfo(&NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(`{"offset_port_node":443}`), SpeedLimit: tc.mbps})
 		users, userErr := c.ParseUserListResponse(&[]UserResponse{{ID: 1, SpeedLimit: tc.mbps}})
 		if (nodeErr != nil) != tc.invalid || (userErr != nil) != tc.invalid {
 			t.Fatalf("rate %v: node %v, user %v", tc.mbps, nodeErr, userErr)

@@ -1,11 +1,10 @@
-package sspanel
+package relaypanel
 
 import (
 	"cmp"
 	"errors"
 	"slices"
 	"sort"
-	"strconv"
 
 	"github.com/Albert-Zhan/relay-node/api"
 )
@@ -66,14 +65,5 @@ func (c *APIClient) reportOnline(input *[]api.OnlineUser) error {
 }
 
 func (c *APIClient) reportOnlineBatch(rows []api.OnlineUser) error {
-	data := make([]OnlineUser, len(rows))
-	for i, row := range rows {
-		data[i] = OnlineUser{UID: row.UID, IP: row.IP}
-	}
-	const path = "/mod_mu/users/aliveip"
-	res, err := c.request().SetQueryParam("node_id", strconv.Itoa(c.NodeID)).
-		SetBody(&PostData{Data: data}).SetResult(&Response{}).
-		ForceContentType("application/json").Post(path)
-	_, err = c.parseResponse(res, path, err)
-	return err
+	return c.report("/api/node/v1/online", rows)
 }

@@ -76,8 +76,8 @@ type UserInfo struct {
 }
 
 type OnlineUser struct {
-	UID int
-	IP  string
+	UID int    `json:"user_id"`
+	IP  string `json:"ip"`
 }
 
 type UserTraffic struct {

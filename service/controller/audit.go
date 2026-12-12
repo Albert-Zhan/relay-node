@@ -14,7 +14,7 @@ func addCount(a, b int64) int64 {
 	}
 	return a + b
 }
-func (c *Controller) captureAudit(force, includeLegacy bool) {
+func (c *Controller) captureAudit(force bool) {
 	if c.dispatcher == nil || c.dispatcher.RuleManager == nil {
 		return
 	}
@@ -31,7 +31,7 @@ func (c *Controller) captureAudit(force, includeLegacy bool) {
 	if len(c.pendingDetect) >= 4096 && !force {
 		return
 	}
-	rows, err := c.dispatcher.RuleManager.GetDetectResultMode(c.Tag, includeLegacy)
+	rows, err := c.dispatcher.RuleManager.GetDetectResult(c.Tag)
 	if err != nil {
 		return
 	}
@@ -46,9 +46,8 @@ func (c *Controller) captureAudit(force, includeLegacy bool) {
 		c.pendingDetect[r] = true
 	}
 }
-func (c *Controller) persistAudit() error { return c.persistAuditMode(true) }
-func (c *Controller) persistAuditMode(includeLegacy bool) error {
-	c.captureAudit(false, includeLegacy)
+func (c *Controller) persistAudit() error {
+	c.captureAudit(false)
 	if c.trafficQueue == nil {
 		return nil
 	}
@@ -81,7 +80,7 @@ func (c *Controller) flushAuditContext(ctx context.Context) error {
 	defer c.mu.Unlock()
 	client := c.requestClient(ctx)
 	if c.trafficQueue == nil {
-		c.captureAudit(false, true)
+		c.captureAudit(false)
 		for len(c.pendingDetect) > 0 {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -147,7 +146,7 @@ func (c *Controller) auditChunk() []api.DetectResult {
 func (c *Controller) flushAuditFinalContext(ctx context.Context) error {
 	first := c.flushAuditContext(ctx)
 	c.mu.Lock()
-	c.captureAudit(true, true)
+	c.captureAudit(true)
 	c.mu.Unlock()
 	return errors.Join(first, c.flushAuditContext(ctx))
 }

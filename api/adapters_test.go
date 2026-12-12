@@ -8,19 +8,19 @@ import (
 	"testing"
 
 	"github.com/Albert-Zhan/relay-node/api"
-	"github.com/Albert-Zhan/relay-node/api/sspanel"
+	"github.com/Albert-Zhan/relay-node/api/relaypanel"
 )
 
 func TestAdaptersRejectHTTP400(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(400)
-		w.Write([]byte(`{"ret":1,"code":0,"statusCode":0,"data":{}}`))
+		w.Write([]byte(`{"ok":true,"code":0,"statusCode":0,"data":{}}`))
 	}))
 	defer s.Close()
 	cfg := &api.Config{APIHost: s.URL, NodeID: 1, Key: "test"}
 	clients := map[string]api.API{
-		"sspanel": sspanel.New(cfg),
+		"relaypanel": relaypanel.New(cfg),
 	}
 	for name, client := range clients {
 		t.Run(name, func(t *testing.T) {
@@ -37,19 +37,11 @@ func TestAdaptersRejectNullUsers(t *testing.T) {
 		t.Run(raw, func(t *testing.T) {
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				if strings.Contains(r.URL.Path, "/api/server/") {
-					fmt.Fprintf(w, `{"code":0,"data":{"users":%s}}`, raw)
-					return
-				}
-				ret := 1
-				if r.URL.Path == "/api/users" {
-					ret = 200
-				}
-				fmt.Fprintf(w, `{"ret":%d,"status":"success","statusCode":200,"data":%s,"datas":%s,"users":%s}`, ret, raw, raw, raw)
+				fmt.Fprintf(w, `{"ok":true,"data":%s}`, raw)
 			}))
 			defer s.Close()
 			cfg := &api.Config{APIHost: s.URL, NodeID: 1, Key: "test"}
-			clients := map[string]api.API{"sspanel": sspanel.New(cfg)}
+			clients := map[string]api.API{"relaypanel": relaypanel.New(cfg)}
 			for name, client := range clients {
 				t.Run(name, func(t *testing.T) {
 					users, err := client.GetUserList()

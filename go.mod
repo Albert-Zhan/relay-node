@@ -8,7 +8,6 @@ require (
 	github.com/alicebob/miniredis/v2 v2.40.0
 	github.com/anytls/sing-anytls v0.0.13
 	github.com/fsnotify/fsnotify v1.10.1
-	github.com/go-resty/resty/v2 v2.17.2
 	github.com/go-viper/mapstructure/v2 v2.5.0
 	github.com/redis/go-redis/v9 v9.23.0
 	github.com/sagernet/sing v0.6.1

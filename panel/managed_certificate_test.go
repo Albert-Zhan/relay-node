@@ -42,8 +42,8 @@ func TestManagedCertificateWaitsWithoutBlockingOtherNodes(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/mod_mu/nodes/1/info", "/mod_mu/nodes/2/info":
-			managed := r.URL.Path == "/mod_mu/nodes/1/info"
+		case "/api/node/v1/nodes/1/info", "/api/node/v1/nodes/2/info":
+			managed := r.URL.Path == "/api/node/v1/nodes/1/info"
 			listening := other
 			custom := map[string]any{"enable_vless": true, "network": "tcp"}
 			data := map[string]any{"sort": 11, "custom_config": custom}
@@ -58,9 +58,9 @@ func TestManagedCertificateWaitsWithoutBlockingOtherNodes(t *testing.T) {
 				data["extensions"] = map[string]any{"relay_node": map[string]any{"version": 1, "certificate": api.CertificateReference{Source: "panel", ID: 1, Revision: uint64(revision), ServerName: "node.example.test"}}}
 			}
 			custom["offset_port_node"] = listening
-			json.MarshalWrite(w, map[string]any{"ret": 1, "data": data})
-		case "/mod_mu/users":
-			json.MarshalWrite(w, map[string]any{"ret": 1, "data": []any{map[string]any{"id": 1, "uuid": testUUID}}})
+			json.MarshalWrite(w, map[string]any{"ok": true, "data": data})
+		case "/api/node/v1/users":
+			json.MarshalWrite(w, map[string]any{"ok": true, "data": []any{map[string]any{"id": 1, "uuid": testUUID}}})
 		case "/api/node/v1/certificate":
 			if r.Header.Get("Authorization") != "Bearer test" || r.URL.RawQuery != "" {
 				t.Error("certificate credentials exposed in query")
@@ -80,7 +80,7 @@ func TestManagedCertificateWaitsWithoutBlockingOtherNodes(t *testing.T) {
 			}
 			json.MarshalWrite(w, map[string]any{"ok": true})
 		default:
-			json.MarshalWrite(w, map[string]any{"ret": 1, "data": []any{}})
+			json.MarshalWrite(w, map[string]any{"ok": true, "data": []any{}})
 		}
 	}))
 	defer server.Close()
@@ -132,15 +132,15 @@ func TestReloadWithPendingCertificateKeepsActiveSession(t *testing.T) {
 	defer conn.Close()
 	next := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/mod_mu/nodes/1/info":
-			json.MarshalWrite(w, map[string]any{"ret": 1, "data": map[string]any{
+		case "/api/node/v1/nodes/1/info":
+			json.MarshalWrite(w, map[string]any{"ok": true, "data": map[string]any{
 				"sort": 11, "custom_config": map[string]any{"enable_vless": true, "offset_port_node": port, "security": "tls", "host": "node.example.test"},
 				"extensions": map[string]any{"relay_node": map[string]any{"version": 1, "certificate": api.CertificateReference{Source: "panel", ID: 1, ServerName: "node.example.test"}}},
 			}})
 		case "/api/node/v1/certificate":
 			w.WriteHeader(http.StatusConflict)
 		default:
-			json.MarshalWrite(w, map[string]any{"ret": 1, "data": []any{}})
+			json.MarshalWrite(w, map[string]any{"ok": true, "data": []any{}})
 		}
 	}))
 	defer next.Close()

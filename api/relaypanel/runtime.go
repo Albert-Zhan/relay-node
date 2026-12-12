@@ -1,4 +1,4 @@
-package sspanel
+package relaypanel
 
 import (
 	"errors"
@@ -20,7 +20,7 @@ func (c *APIClient) reportTrafficBatch(id string, rows []api.UserTraffic, at *in
 		OK      bool   `json:"ok"`
 		BatchID string `json:"batch_id"`
 	}
-	if err := c.certificateRequest("POST", "/api/node/v1/traffic", struct {
+	if err := c.requestJSON("POST", "/api/node/v1/traffic", struct {
 		BatchID     string            `json:"batch_id"`
 		Data        []api.UserTraffic `json:"data"`
 		CollectedAt *int64            `json:"collected_at,omitempty"`
@@ -36,7 +36,7 @@ func (c *APIClient) ReportRuntime(status api.RuntimeStatus) error {
 	var out struct {
 		OK bool `json:"ok"`
 	}
-	if err := c.certificateRequest("POST", "/api/node/v1/status", status, &out); err != nil {
+	if err := c.requestJSON("POST", "/api/node/v1/status", status, &out); err != nil {
 		return err
 	}
 	if !out.OK {

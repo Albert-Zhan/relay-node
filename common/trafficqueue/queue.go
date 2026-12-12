@@ -129,7 +129,7 @@ func (q *Queue) Close() error {
 	return err
 }
 func (q *Queue) Enqueue(identity, mode string, rows []api.UserTraffic) error {
-	if identity == "" || (mode != "legacy" && mode != "v1" && mode != "v1-timed") || len(rows) == 0 || len(rows) > 500 {
+	if identity == "" || (mode != "v1" && mode != "v1-timed") || len(rows) == 0 || len(rows) > 500 {
 		return errors.New("invalid traffic batch")
 	}
 	var up, down int64
@@ -180,6 +180,7 @@ func (q *Queue) Peek(identity string) (*Batch, error) {
 		return nil, errors.New("invalid persisted traffic batch")
 	}
 	b.CreatedAt = time.Unix(stamp, 0).UTC()
+	// Existing databases can contain pre-v1 rows. They retain their persisted batch ID.
 	if b.Mode != "legacy" && b.Mode != "v1" && b.Mode != "v1-timed" {
 		return nil, errors.New("unsupported persisted traffic mode")
 	}

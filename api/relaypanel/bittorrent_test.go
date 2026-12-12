@@ -1,4 +1,4 @@
-package sspanel
+package relaypanel
 
 import (
 	"encoding/json/v2"
@@ -18,9 +18,9 @@ func TestAuditV2NegotiationClearsV1ETagAndReportsReason(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/mod_mu/nodes/7/info":
-			fmt.Fprintf(w, `{"ret":1,"data":{"sort":11,"custom_config":{"offset_port_node":8443},"extensions":{"relay_node":{"version":1,"audit_rules_version":%d}}}}`, version.Load())
-		case "/mod_mu/func/detect_rules":
+		case "/api/node/v1/nodes/7/info":
+			fmt.Fprintf(w, `{"ok":true,"data":{"sort":11,"custom_config":{"offset_port_node":8443},"extensions":{"relay_node":{"version":1,"audit_rules_version":%d}}}}`, version.Load())
+		case "/api/node/v1/rules":
 			if r.URL.Query().Get("audit_version") == "1" {
 				if blockOld.Load() {
 					close(started)
@@ -30,21 +30,21 @@ func TestAuditV2NegotiationClearsV1ETagAndReportsReason(t *testing.T) {
 					t.Error("old panel did not receive v1 request")
 				}
 				w.Header().Set("ETag", `"v1"`)
-				fmt.Fprint(w, `{"ret":1,"data":[]}`)
+				fmt.Fprint(w, `{"ok":true,"data":[]}`)
 			} else {
 				if r.URL.Query().Get("audit_version") != "2" || r.Header.Get("If-None-Match") != "" {
 					t.Error("v2 negotiation retained the v1 request/cache")
 				}
-				fmt.Fprint(w, `{"ret":1,"data":[{"id":1,"match_type":"protocol","value":"bittorrent","action":"block"}]}`)
+				fmt.Fprint(w, `{"ok":true,"data":[{"id":1,"match_type":"protocol","value":"bittorrent","action":"block"}]}`)
 			}
-		case "/mod_mu/users/detectlog":
+		case "/api/node/v1/audit":
 			var body struct {
 				Data []IllegalItem `json:"data"`
 			}
 			if err := json.UnmarshalRead(r.Body, &body); err != nil || len(body.Data) != 1 || body.Data[0].MatchReason != "public_tracker" {
 				t.Error("match reason missing", err)
 			}
-			fmt.Fprint(w, `{"ret":1,"data":null}`)
+			fmt.Fprint(w, `{"ok":true,"data":null}`)
 		default:
 			t.Error("unexpected path", r.URL.Path)
 		}

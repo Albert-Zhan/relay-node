@@ -1,4 +1,4 @@
-package sspanel
+package relaypanel
 
 import (
 	"bytes"
@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// UnmarshalJSON accepts SSPanel string, numeric and boolean scalars.
+// UnmarshalJSON accepts RelayPanel string, numeric and boolean scalars.
 func (c *CustomConfig) UnmarshalJSON(data []byte) error {
 	var fields map[string]jsontext.Value
 	if err := json.Unmarshal(data, &fields); err != nil {

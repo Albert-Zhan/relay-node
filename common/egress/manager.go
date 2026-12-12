@@ -590,10 +590,7 @@ func prepareAssetKind(ctx context.Context, asset *Asset, kind string) (string, e
 	if asset == nil {
 		return "", nil
 	}
-	root := os.Getenv("XRAY_LOCATION_ASSET")
-	if root == "" {
-		root = "."
-	}
+	root := assetRoot()
 	rel := filepath.Join("egress-assets", asset.SHA256+".dat")
 	path := filepath.Join(root, rel)
 	check := func(path string) bool { return checkAsset(path, asset.SHA256) }
@@ -601,6 +598,9 @@ func prepareAssetKind(ctx context.Context, asset *Asset, kind string) (string, e
 		now := time.Now()
 		_ = os.Chtimes(path, now, now)
 		return filepath.ToSlash(rel), nil
+	}
+	if asset.Managed {
+		return "", errors.New("managed Geo cache entry is missing or invalid")
 	}
 	if e := os.MkdirAll(filepath.Dir(path), 0750); e != nil {
 		return "", errors.New("cannot create asset directory")
@@ -615,7 +615,7 @@ func prepareAssetKind(ctx context.Context, asset *Asset, kind string) (string, e
 	if check(filepath.Join(root, kind+".dat")) {
 		input, e = os.Open(filepath.Join(root, kind+".dat"))
 	} else {
-		if asset.Managed || asset.URL == "" {
+		if asset.URL == "" {
 			tmp.Close()
 			return "", errors.New("pinned geosite asset is missing")
 		}

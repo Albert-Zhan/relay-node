@@ -54,7 +54,7 @@ func (c *Config) Validate() error {
 		}
 		identity := fmt.Sprintf("%s|%d", cfg.APIHost, cfg.NodeID)
 		if seen[identity] {
-			return fmt.Errorf("node %d: duplicate SSPanel node", i)
+			return fmt.Errorf("node %d: duplicate RelayPanel node", i)
 		}
 		seen[identity] = true
 		defaults := controllerConfigWithDefaults(node.ControllerConfig)

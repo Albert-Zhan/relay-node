@@ -1,4 +1,4 @@
-package sspanel
+package relaypanel
 
 import (
 	"encoding/json/jsontext"
@@ -59,8 +59,7 @@ type UserResponse struct {
 
 // Response is the common response
 type Response struct {
-	Msg  string         `json:"msg"`
-	Ret  uint           `json:"ret"`
+	OK   bool           `json:"ok"`
 	Data jsontext.Value `json:"data"`
 }
 
@@ -69,16 +68,8 @@ type PostData struct {
 	Data interface{} `json:"data"`
 }
 
-// OnlineUser is the data structure of online user
-type OnlineUser struct {
-	UID int    `json:"user_id"`
-	IP  string `json:"ip"`
-}
-
 type RuleItem struct {
 	ID        int    `json:"id"`
-	Content   string `json:"regex"`
-	Type      *int   `json:"type"`
 	MatchType string `json:"match_type"`
 	Value     string `json:"value"`
 	Action    string `json:"action"`

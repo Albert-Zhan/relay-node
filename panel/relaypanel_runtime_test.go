@@ -17,7 +17,7 @@ import (
 	"github.com/xtls/xray-core/infra/conf"
 )
 
-func TestSSPanelNestedTransportSettingsForwardAndReport(t *testing.T) {
+func TestRelayPanelNestedTransportSettingsForwardAndReport(t *testing.T) {
 	for _, tc := range []struct {
 		name, network, nodeType, cipher string
 		keyBytes                        int
@@ -38,11 +38,11 @@ func TestSSPanelNestedTransportSettingsForwardAndReport(t *testing.T) {
 			}
 			stream := map[string]any{"network": network}
 			if network == "ws" {
-				custom["ws-opts"] = map[string]any{"path": "/sspanel-ws", "headers": map[string]string{"Host": "ws.example.test"}}
-				stream["wsSettings"] = map[string]any{"path": "/sspanel-ws", "host": "ws.example.test"}
+				custom["ws-opts"] = map[string]any{"path": "/relaypanel-ws", "headers": map[string]string{"Host": "ws.example.test"}}
+				stream["wsSettings"] = map[string]any{"path": "/relaypanel-ws", "host": "ws.example.test"}
 			} else if network == "grpc" {
-				custom["grpc_opts"] = map[string]any{"grpc-service-name": "sspanel-grpc"}
-				stream["grpcSettings"] = map[string]any{"serviceName": "sspanel-grpc"}
+				custom["grpc_opts"] = map[string]any{"grpc-service-name": "relaypanel-grpc"}
+				stream["grpcSettings"] = map[string]any{"serviceName": "relaypanel-grpc"}
 			}
 			serverKey := base64.StdEncoding.EncodeToString(make([]byte, tc.keyBytes))
 			password := base64.StdEncoding.EncodeToString([]byte(testUUID[:tc.keyBytes]))
@@ -56,13 +56,14 @@ func TestSSPanelNestedTransportSettingsForwardAndReport(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				var data any = []any{}
 				switch r.URL.Path {
-				case "/mod_mu/nodes/1/info":
+				case "/api/node/v1/nodes/1/info":
 					data = map[string]any{"sort": sort, "version": "2026.11", "custom_config": custom}
-				case "/mod_mu/users":
+				case "/api/node/v1/users":
 					data = []any{user}
-				case "/mod_mu/users/traffic":
+				case "/api/node/v1/traffic":
 					var payload struct {
-						Data []struct {
+						BatchID string `json:"batch_id"`
+						Data    []struct {
 							Up   int64 `json:"u"`
 							Down int64 `json:"d"`
 						} `json:"data"`
@@ -73,8 +74,11 @@ func TestSSPanelNestedTransportSettingsForwardAndReport(t *testing.T) {
 					for _, row := range payload.Data {
 						reported.Add(row.Up + row.Down)
 					}
+					json.MarshalWrite(w, map[string]any{"ok": true, "batch_id": payload.BatchID})
+					return
+
 				}
-				json.MarshalWrite(w, map[string]any{"ret": 1, "data": data})
+				json.MarshalWrite(w, map[string]any{"ok": true, "data": data})
 			}))
 			defer server.Close()
 			cfg := runtimeConfig(server.URL)
@@ -134,7 +138,7 @@ func TestSSPanelNestedTransportSettingsForwardAndReport(t *testing.T) {
 				t.Fatal(err)
 			}
 			if reported.Load() < 8 {
-				t.Fatal("SSPanel traffic report did not include proxy traffic")
+				t.Fatal("RelayPanel traffic report did not include proxy traffic")
 			}
 		})
 	}

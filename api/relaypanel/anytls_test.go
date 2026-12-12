@@ -1,4 +1,4 @@
-package sspanel
+package relaypanel
 
 import (
 	"encoding/json/jsontext"
@@ -9,7 +9,7 @@ import (
 
 func TestAnyTLSDiscoveryAndTLSConstraints(t *testing.T) {
 	client := New(&api.Config{NodeID: 7})
-	node, err := client.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(18), CustomConfig: jsontext.Value(`{"offset_port_node":443,"network":"raw","udp":false,"anytls":{"padding_scheme":["stop=8"]}}`)})
+	node, err := client.ParseNodeInfo(&NodeInfoResponse{Sort: new(18), CustomConfig: jsontext.Value(`{"offset_port_node":443,"network":"raw","udp":false,"anytls":{"padding_scheme":["stop=8"]}}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func TestAnyTLSDiscoveryAndTLSConstraints(t *testing.T) {
 		`{"offset_port_node":443,"header":{"type":"http"}}`,
 		`{"offset_port_node":443,"anytls":{"padding_scheme":"invalid"}}`,
 	} {
-		if _, err := client.ParseSSPanelNodeInfo(&NodeInfoResponse{Sort: new(18), CustomConfig: jsontext.Value(custom)}); err == nil {
+		if _, err := client.ParseNodeInfo(&NodeInfoResponse{Sort: new(18), CustomConfig: jsontext.Value(custom)}); err == nil {
 			t.Fatalf("invalid AnyTLS options accepted: %s", custom)
 		}
 	}

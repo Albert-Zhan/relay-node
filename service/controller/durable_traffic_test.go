@@ -153,7 +153,7 @@ func TestFullQueueRestagesAfterAcknowledgement(t *testing.T) {
 	c.SetTrafficQueue(q)
 	row := []api.UserTraffic{{UID: 1, Upload: 10}}
 	for range 2 {
-		if err = q.Enqueue(c.Identity(), "legacy", row); err != nil {
+		if err = q.Enqueue(c.Identity(), "v1", row); err != nil {
 			t.Fatal(err)
 		}
 	}

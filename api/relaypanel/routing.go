@@ -1,4 +1,4 @@
-package sspanel
+package relaypanel
 
 import (
 	"errors"
@@ -7,8 +7,6 @@ import (
 
 	"github.com/Albert-Zhan/relay-node/common/egress"
 )
-
-var errRoutingNotModified = errors.New("routing not modified")
 
 func (c *APIClient) GetRouting() (*egress.Bundle, error) {
 	c.state.mu.RLock()
@@ -19,8 +17,8 @@ func (c *APIClient) GetRouting() (*egress.Bundle, error) {
 		headers.Set("If-None-Match", "\""+cached.Revision+"\"")
 	}
 	var bundle egress.Bundle
-	err := c.certificateRequestHeaders(http.MethodGet, "/api/node/v1/routing", nil, &bundle, headers)
-	if errors.Is(err, errRoutingNotModified) {
+	_, err := c.doJSON(http.MethodGet, "/api/node/v1/routing", nil, nil, &bundle, headers)
+	if errors.Is(err, errNotModified) {
 		if cached == nil {
 			return nil, errors.New("routing cache missing")
 		}
@@ -41,7 +39,7 @@ func (c *APIClient) GetProbeJobs() ([]egress.ProbeJob, error) {
 	var result struct {
 		Items []egress.ProbeJob `json:"items"`
 	}
-	if err := c.certificateRequest(http.MethodGet, "/api/node/v1/probe-jobs", nil, &result); err != nil {
+	if err := c.requestJSON(http.MethodGet, "/api/node/v1/probe-jobs", nil, &result); err != nil {
 		return nil, err
 	}
 	if len(result.Items) > 4 {
@@ -59,7 +57,7 @@ func (c *APIClient) ReportProbeResult(result egress.ProbeResult) error {
 		OK    bool   `json:"ok"`
 		JobID string `json:"job_id"`
 	}
-	if err := c.certificateRequest(http.MethodPost, "/api/node/v1/probe-results", result, &out); err != nil {
+	if err := c.requestJSON(http.MethodPost, "/api/node/v1/probe-results", result, &out); err != nil {
 		return err
 	}
 	if !out.OK || out.JobID != result.JobID {

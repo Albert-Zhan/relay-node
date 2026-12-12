@@ -1,4 +1,4 @@
-package sspanel
+package relaypanel
 
 import (
 	"context"
@@ -25,7 +25,7 @@ func TestRequestScopedDeadlineDoesNotCancelOtherWorkers(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"ret":1,"data":[]}`))
+		w.Write([]byte(`{"ok":true,"data":[]}`))
 	}))
 	defer s.Close()
 	defer close(stop)

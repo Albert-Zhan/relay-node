@@ -9,7 +9,7 @@ import (
 	"github.com/Albert-Zhan/relay-node/service/controller"
 )
 
-// Connection is everything a node needs to discover its SSPanel configuration.
+// Connection is everything a node needs to discover its RelayPanel configuration.
 type Connection struct {
 	APIHost string `mapstructure:"ApiHost"`
 	Key     string `mapstructure:"ApiKey"`

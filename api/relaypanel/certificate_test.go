@@ -1,4 +1,4 @@
-package sspanel
+package relaypanel
 
 import (
 	"encoding/json/jsontext"
@@ -9,21 +9,17 @@ import (
 	"testing"
 )
 
-func TestCertificateExtensionIsOptionalAndValidated(t *testing.T) {
+func TestCertificateBindingIsValidated(t *testing.T) {
 	c := New(&api.Config{NodeID: 7})
 	response := &NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(`{"offset_port_node":443,"security":"tls","host":"node.example.test"}`)}
-	node, err := c.ParseSSPanelNodeInfo(response)
-	if err != nil || node.Certificate != nil {
-		t.Fatal("legacy file mode", err)
-	}
 	response.Extensions = jsontext.Value(`{"relay_node":{"version":1,"certificate":{"source":"panel","id":3,"revision":2,"server_name":"node.example.test"}}}`)
-	node, err = c.ParseSSPanelNodeInfo(response)
+	node, err := c.ParseNodeInfo(response)
 	if err != nil || node.Certificate.ID != 3 {
 		t.Fatal("extension", err)
 	}
 	for _, ext := range []string{`{"relay_node":{"version":2,"certificate":{"source":"panel","id":3,"server_name":"node.example.test"}}}`, `{"relay_node":{"version":1,"certificate":{"source":"panel","id":3,"server_name":"wrong.example.test"}}}`, `{"relay_node":{"version":1,"certificate":{"source":"file","id":3,"server_name":"node.example.test"}}}`} {
 		response.Extensions = jsontext.Value(ext)
-		if _, err = c.ParseSSPanelNodeInfo(response); err == nil {
+		if _, err = c.ParseNodeInfo(response); err == nil {
 			t.Fatal("bad extension accepted")
 		}
 	}
@@ -61,7 +57,7 @@ func TestUsersStatusCapabilityValidation(t *testing.T) {
 	response := &NodeInfoResponse{Sort: new(11), CustomConfig: jsontext.Value(`{"offset_port_node":443,"security":"none"}`)}
 	for _, version := range []int{0, 1, 2, -1} {
 		response.Extensions = jsontext.Value(fmt.Sprintf(`{"relay_node":{"version":1,"users_status_version":%d}}`, version))
-		node, err := c.ParseSSPanelNodeInfo(response)
+		node, err := c.ParseNodeInfo(response)
 		if version == 0 || version == 1 {
 			if err != nil || node.UsersStatusVersion != version {
 				t.Fatal(version, err)

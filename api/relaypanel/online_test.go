@@ -1,4 +1,4 @@
-package sspanel
+package relaypanel
 
 import (
 	"context"
@@ -16,11 +16,11 @@ import (
 
 func TestOnlineBatchesResumeAfterFailureAndChangingSnapshot(t *testing.T) {
 	var mu sync.Mutex
-	var calls [][]OnlineUser
+	var calls [][]api.OnlineUser
 	failThird := true
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Data []OnlineUser `json:"data"`
+			Data []api.OnlineUser `json:"data"`
 		}
 		if err := json.UnmarshalRead(r.Body, &body); err != nil {
 			t.Error(err)
@@ -35,7 +35,7 @@ func TestOnlineBatchesResumeAfterFailureAndChangingSnapshot(t *testing.T) {
 			w.WriteHeader(503)
 			return
 		}
-		json.MarshalWrite(w, map[string]any{"ret": 1, "data": nil})
+		json.MarshalWrite(w, map[string]any{"ok": true, "data": nil})
 	}))
 	defer server.Close()
 	client := New(&api.Config{APIHost: server.URL, NodeID: 1, Key: "test"})
@@ -86,13 +86,13 @@ func TestOnlineEmptyAndCancelledReports(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		var body struct {
-			Data []OnlineUser `json:"data"`
+			Data []api.OnlineUser `json:"data"`
 		}
 		json.UnmarshalRead(r.Body, &body)
 		if body.Data == nil {
 			t.Error("empty online report encoded null")
 		}
-		fmt.Fprint(w, `{"ret":1,"data":null}`)
+		fmt.Fprint(w, `{"ok":true,"data":null}`)
 	}))
 	defer server.Close()
 	client := New(&api.Config{APIHost: server.URL, NodeID: 1, Key: "test"})
