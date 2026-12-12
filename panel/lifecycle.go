@@ -17,7 +17,11 @@ import (
 )
 
 func newClient(node *NodesConfig) api.API {
-	return sspanel.New(node.ApiConfig)
+	cfg := *node.ApiConfig
+	if node.ControllerConfig.DisableGetRule {
+		cfg.RuleListPath = ""
+	}
+	return sspanel.New(&cfg)
 }
 
 func (p *Panel) Prepare() error {
@@ -30,6 +34,18 @@ func (p *Panel) Prepare() error {
 func Check(config *Config) error {
 	if err := config.Validate(); err != nil {
 		return err
+	}
+	checked := make(map[string]bool)
+	for i, node := range config.NodesConfig {
+		path := node.ApiConfig.RuleListPath
+		if node.ControllerConfig.DisableGetRule || path == "" || checked[path] {
+			continue
+		}
+		if _, err := api.ReadLocalRules(path); err != nil {
+			// A regexp error can contain the entire local pattern.
+			return fmt.Errorf("node %d: cannot read or compile RuleListPath %q", i, path)
+		}
+		checked[path] = true
 	}
 	p := New(config)
 	server, err := p.loadCore(config)
@@ -57,6 +73,7 @@ func (p *Panel) prepare(snapshots []controller.Snapshot) error {
 			p.controllers = append(p.controllers, controller.Restore(server, s))
 		}
 	} else {
+		seen := make(map[string]int)
 		for i, node := range p.panelConfig.NodesConfig {
 			client := newClient(node)
 			c := controller.New(server, client, node.ControllerConfig)
@@ -64,6 +81,10 @@ func (p *Panel) prepare(snapshots []controller.Snapshot) error {
 			if err := c.Prepare(); err != nil {
 				return fail(fmt.Errorf("node %d: %w", i, err))
 			}
+			if other, ok := seen[c.Tag]; ok {
+				return fail(fmt.Errorf("nodes %d and %d have duplicate listener tag %s", other, i, c.Tag))
+			}
+			seen[c.Tag] = i
 		}
 	}
 	p.prepared = true
@@ -171,25 +192,39 @@ func (p *Panel) Reload(config *Config) error {
 		return fmt.Errorf("reload rejected: %w", err)
 	}
 	for _, c := range candidate.controllers {
-		if c.RoutingPending() {
+		if err := c.PreflightError(); err != nil {
 			candidate.Close()
 			p.activateDialer()
-			return fmt.Errorf("reload rejected: managed routing is unavailable for node %s", c.Identity())
+			return fmt.Errorf("reload rejected for node %s: %w", c.Identity(), err)
 		}
 	}
 	p.activateDialer()
 	oldConfig := p.panelConfig
-	snapshots := make([]controller.Snapshot, 0, len(p.controllers))
-	for _, s := range p.controllers {
-		snapshots = append(snapshots, s.Snapshot())
-	}
+	// Stop synchronization before taking rollback snapshots. A concurrent
+	// poll may otherwise advance the client's ETags beyond the saved users.
+	oldControllers := p.controllers
 	if err := p.close(); err != nil {
 		log.WithError(err).Warn("Closing old instance during reload")
 	}
 	candidate.pending = p.pending
 	candidate.pendingAudits = p.pendingAudits
 	candidate.pendingAuditDrops = p.pendingAuditDrops
-	if err := candidate.Start(); err != nil {
+	err := candidate.Start()
+	if err == nil {
+		// Resources can disappear between preparation and installation. Only
+		// cold starts may keep running with an inactive routing candidate.
+		for _, c := range candidate.controllers {
+			if c.RoutingPending() {
+				err = errors.Join(fmt.Errorf("managed routing activation failed for node %s", c.Identity()), candidate.Close())
+				break
+			}
+		}
+	}
+	if err != nil {
+		snapshots := make([]controller.Snapshot, 0, len(oldControllers))
+		for _, s := range oldControllers {
+			snapshots = append(snapshots, s.Snapshot())
+		}
 		rollback := New(oldConfig)
 		rollback.pending = candidate.pending
 		rollback.pendingAudits = candidate.pendingAudits

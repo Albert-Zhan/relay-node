@@ -34,6 +34,7 @@ type DefaultDispatcher struct {
 	active      map[*activeLink]bool
 	blocked     map[string]bool
 	admitted    map[string]map[string]bool
+	owners      map[string]string // Listener tag to controller identity, including paused nodes.
 }
 
 func init() {
@@ -66,6 +67,32 @@ type activeLink struct {
 	done   chan struct{}
 }
 
+// ClaimInbound reserves the tag before any shared state is changed. Limiter
+// presence alone cannot establish ownership during suspension or a rebuild.
+func (d *DefaultDispatcher) ClaimInbound(tag, owner string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.owners == nil {
+		d.owners = make(map[string]string)
+	}
+	if current, ok := d.owners[tag]; ok && current != owner {
+		return fmt.Errorf("duplicate node listener tag: %s", tag)
+	}
+	d.owners[tag] = owner
+	return nil
+}
+
+// ReleaseRetiredInbounds runs after outstanding handler cleanup has finished.
+func (d *DefaultDispatcher) ReleaseRetiredInbounds(owner, keep string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for tag, current := range d.owners {
+		if current == owner && tag != keep {
+			delete(d.owners, tag)
+		}
+	}
+}
+
 func (d *DefaultDispatcher) OpenInbound(tag string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -79,6 +106,11 @@ func (d *DefaultDispatcher) CloseInbound(tag string) error {
 		d.blocked = make(map[string]bool)
 	}
 	d.blocked[tag] = true
+	// Keep the admission fence for late requests, without retaining every
+	// credential from a retired port. SetUserAccess repopulates it on reopen.
+	if _, managed := d.admitted[tag]; managed {
+		d.admitted[tag] = nil
+	}
 	var links []*activeLink
 	for link := range d.active {
 		if tag == "" || link.tag == tag {

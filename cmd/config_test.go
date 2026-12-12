@@ -112,3 +112,19 @@ func TestReadConfigRejectsRemovedDNSFlagAndInvalidStrategy(t *testing.T) {
 		}
 	}
 }
+
+func TestReadConfigRejectsOverflowingDurationsAndRates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yml")
+	for _, backend := range []string{
+		"  RequestTimeout: 9223372037",
+		"  GlobalDeviceLimitConfig:\n    Enable: true\n    RedisAddr: localhost:6379\n    Timeout: 2\n    Expiry: 9223372037",
+		"  AutoSpeedLimitConfig:\n    Limit: 100\n    LimitSpeed: 9223372036854775807\n    LimitDuration: 1",
+	} {
+		if err := os.WriteFile(path, []byte("ApiHost: https://example.invalid\nApiKey: test\nNodeID: 1\nBackend:\n"+backend+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readConfig(path); err == nil {
+			t.Fatal("overflowing setting accepted", backend)
+		}
+	}
+}

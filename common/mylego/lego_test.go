@@ -1,89 +1,63 @@
-//go:build integration
-
-package mylego_test
+package mylego
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"testing"
-
-	"github.com/Albert-Zhan/relay-node/common/mylego"
 )
 
-func TestLegoClient(t *testing.T) {
-	_, err := mylego.New(&mylego.CertConfig{})
+func TestLocalACMEFiles(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XRAY_LOCATION_CONFIG", dir)
+	const domain = "node.example.test"
+	client, err := New(&CertConfig{CertDomain: domain})
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
+	}
+	if _, _, err := checkCertFile(client.path, domain); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing cache: %v", err)
+	}
+	storage := NewCertificatesStorage(client.path)
+	storage.CreateRootFolder()
+	if err := storage.WriteFile(domain, ".crt", []byte("cached certificate")); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.WriteFile(domain, ".key", []byte("cached key")); err != nil {
+		t.Fatal(err)
+	}
+	for _, get := range []func() (string, string, error){client.DNSCert, client.HTTPCert} {
+		cert, key, err := get()
+		if err != nil || cert != filepath.Join(dir, "cert", "certificates", domain+".crt") || key != storage.GetFileName(domain, ".key") {
+			t.Fatalf("cached pair: %s %s %v", cert, key, err)
+		}
+	}
+	if err := storage.WriteFile(domain, ".key", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := client.HTTPCert(); err == nil {
+		t.Fatal("empty key accepted")
 	}
 }
 
-func TestLegoDNSCert(t *testing.T) {
-	lego, err := mylego.New(&mylego.CertConfig{
-		CertDomain: "node1.test.com",
-		Provider:   "alidns",
-		Email:      "test@gmail.com",
-		DNSEnv: map[string]string{
-			"ALICLOUD_ACCESS_KEY": "aaa",
-			"ALICLOUD_SECRET_KEY": "bbb",
-		},
-	},
-	)
-	if err != nil {
-		t.Error(err)
+func TestDuplicateDNSKeysRestoreEnvironment(t *testing.T) {
+	const key = "RELAY_NODE_TEST_DNS_KEY"
+	t.Setenv(key, "original")
+	client := &LegoCMD{C: &CertConfig{DNSEnv: map[string]string{key: "a", "relay_node_test_dns_key": "b"}}}
+	cleanup, err := client.setDNSEnv()
+	if err == nil {
+		cleanup()
+		t.Fatal("ambiguous DNS keys accepted")
 	}
-
-	certPath, keyPath, err := lego.DNSCert()
-	if err != nil {
-		t.Error(err)
+	if os.Getenv(key) != "original" {
+		t.Fatal("temporary credential retained after failure")
 	}
-	t.Log(certPath)
-	t.Log(keyPath)
 }
 
-func TestLegoHTTPCert(t *testing.T) {
-	lego, err := mylego.New(&mylego.CertConfig{
-		CertMode:   "http",
-		CertDomain: "node1.test.com",
-		Email:      "test@gmail.com",
-	})
-	if err != nil {
-		t.Error(err)
+func TestLegoPanicReturnsError(t *testing.T) {
+	want := errors.New("issuance failed")
+	fail := func() (err error) { defer recoverLego(&err); panic(want) }
+	if !errors.Is(fail(), want) {
+		t.Fatal("certificate error was lost")
 	}
-
-	certPath, keyPath, err := lego.HTTPCert()
-	if err != nil {
-		t.Error(err)
-	}
-	t.Log(certPath)
-	t.Log(keyPath)
-}
-
-func TestLegoRenewCert(t *testing.T) {
-	lego, err := mylego.New(&mylego.CertConfig{
-		CertDomain: "node1.test.com",
-		Email:      "test@gmail.com",
-		Provider:   "alidns",
-		DNSEnv: map[string]string{
-			"ALICLOUD_ACCESS_KEY": "aaa",
-			"ALICLOUD_SECRET_KEY": "bbb",
-		},
-	})
-	if err != nil {
-		t.Error(err)
-	}
-	lego.C.CertMode = "http"
-	certPath, keyPath, ok, err := lego.RenewCert()
-	if err != nil {
-		t.Error(err)
-	}
-	t.Log(certPath)
-	t.Log(keyPath)
-	t.Log(ok)
-
-	lego.C.CertMode = "dns"
-	certPath, keyPath, ok, err = lego.RenewCert()
-	if err != nil {
-		t.Error(err)
-	}
-	t.Log(certPath)
-	t.Log(keyPath)
-	t.Log(ok)
 }

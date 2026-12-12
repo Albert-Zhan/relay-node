@@ -3,6 +3,7 @@ package controller
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/common/egress"
@@ -155,8 +156,34 @@ func (c *Controller) restoreNode() error {
 	return nil
 }
 
+// Never release a reservation while a later cleanup can still remove a
+// handler by that tag. A successful recovery releases it on the next poll.
+func (c *Controller) releaseRetiredTags() {
+	if !c.nodeDirty && len(c.cleanupPlans) == 0 {
+		c.dispatcher.ReleaseRetiredInbounds(c.Identity(), c.Tag)
+	}
+}
+
+func (c *Controller) retireTag(old string) {
+	if old == c.Tag {
+		return
+	}
+	// Drain counters before another controller can claim this port.
+	c.collectTraffic()
+	c.captureAudit(old, true)
+	delete(c.auditDropSeen, old)
+	c.dispatcher.RuleManager.Delete(old)
+}
+
 func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) error {
-	plans, err := c.prepareNodeLocked(node, fmt.Sprintf("%s_%s_%d", node.NodeType, c.config.ListenIP, node.Port))
+	tag := c.nodeTag(node)
+	if tag != c.Tag {
+		if err := c.dispatcher.ClaimInbound(tag, c.Identity()); err != nil {
+			return err
+		}
+		defer c.releaseRetiredTags()
+	}
+	plans, err := c.prepareNodeLocked(node, tag)
 	if err != nil {
 		return err
 	}
@@ -173,7 +200,7 @@ func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) erro
 		return errors.Join(err, c.restoreNode())
 	}
 	c.nodeInfo, c.userList = node, users
-	c.Tag = c.buildNodeTag()
+	c.Tag = tag
 	if err := c.installNode(node, users, c.Tag, plans); err != nil {
 		c.nodeInfo, c.userList, c.Tag, c.plans = oldNode, oldUsers, oldTag, oldPlans
 		return errors.Join(fmt.Errorf("replace node: %w", err), c.restoreNode())
@@ -183,11 +210,7 @@ func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) erro
 		return err
 	}
 	c.nodeDirty = false
-	if oldTag != c.Tag {
-		c.captureAudit(oldTag, true)
-		delete(c.auditDropSeen, oldTag)
-		c.dispatcher.RuleManager.Delete(oldTag)
-	}
+	c.retireTag(oldTag)
 	clear(c.limitedUsers)
 	clear(c.warnedUsers)
 	return nil
@@ -202,26 +225,32 @@ func sameUserCredentials(a, b api.UserInfo) bool {
 }
 
 func compareUserList(old, next *[]api.UserInfo) (deleted, added []api.UserInfo, limits []userLimitChange) {
-	if old == next {
+	// Panels without ETags may return the same full list on every poll.
+	if old == next || slices.Equal(*old, *next) {
 		return nil, nil, nil
 	}
-	oldUsers, newUsers := make(map[int]api.UserInfo, len(*old)), make(map[int]api.UserInfo, len(*next))
-	for _, u := range *old {
-		oldUsers[u.UID] = u
+	// Inputs have unique UIDs. Remove matches from one index, preserving
+	// original removal order and panel insertion order even on rotation.
+	remaining := make(map[int]int, len(*next))
+	for i, u := range *next {
+		remaining[u.UID] = i
 	}
-	for _, u := range *next {
-		newUsers[u.UID] = u
-	}
 	for _, u := range *old {
-		if v, ok := newUsers[u.UID]; !ok || !sameUserCredentials(u, v) {
+		i, ok := remaining[u.UID]
+		if !ok || !sameUserCredentials(u, (*next)[i]) {
 			deleted = append(deleted, u)
-		} else if u != v {
+			continue
+		}
+		delete(remaining, u.UID)
+		if v := (*next)[i]; u != v {
 			limits = append(limits, userLimitChange{before: u, after: v})
 		}
 	}
-	for _, u := range *next {
-		if v, ok := oldUsers[u.UID]; !ok || !sameUserCredentials(u, v) {
-			added = append(added, u)
+	if len(remaining) > 0 {
+		for _, u := range *next {
+			if _, ok := remaining[u.UID]; ok {
+				added = append(added, u)
+			}
 		}
 	}
 	return
@@ -379,6 +408,11 @@ func (c *Controller) Snapshot() Snapshot {
 
 func Restore(server *core.Instance, s Snapshot) *Controller {
 	c := New(server, s.client, s.config)
+	// Force the first post-rollback poll to reconcile against the panel.
+	// The client can hold ETags from a partially completed synchronization.
+	if client, ok := s.client.(api.CacheInvalidator); ok {
+		client.InvalidateCache()
+	}
 	c.waitingRouting, c.routingError = s.waitingRouting, s.routingError
 	c.routingConfig, c.appliedRoutingRevision = s.routingConfig, s.appliedRoutingRevision
 	c.nodeInfo, c.userList, c.plans, c.rules = s.node, &s.users, s.plans, s.rules
@@ -386,7 +420,7 @@ func Restore(server *core.Instance, s Snapshot) *Controller {
 	c.appliedUsersRevision = s.appliedUsersRevision
 	c.suspended = s.suspended
 	c.waitingCertificate = s.waitingCertificate
-	c.Tag = c.buildNodeTag()
+	c.Tag = c.nodeTag(c.nodeInfo)
 	c.prepared = true
 	return c
 }
@@ -405,7 +439,14 @@ func (c *Controller) suspendNode() error {
 }
 
 func (c *Controller) resumeNode(node *api.NodeInfo, users *[]api.UserInfo) error {
-	plans, err := c.prepareNodeLocked(node, fmt.Sprintf("%s_%s_%d", node.NodeType, c.config.ListenIP, node.Port))
+	tag := c.nodeTag(node)
+	if tag != c.Tag {
+		if err := c.dispatcher.ClaimInbound(tag, c.Identity()); err != nil {
+			return err
+		}
+		defer c.releaseRetiredTags()
+	}
+	plans, err := c.prepareNodeLocked(node, tag)
 	if err != nil {
 		return err
 	}
@@ -414,7 +455,7 @@ func (c *Controller) resumeNode(node *api.NodeInfo, users *[]api.UserInfo) error
 	}
 	oldNode, oldUsers, oldTag, oldPlans := c.nodeInfo, c.userList, c.Tag, c.plans
 	c.nodeInfo, c.userList, c.plans = node, users, plans
-	c.Tag = c.buildNodeTag()
+	c.Tag = tag
 	err = c.installNode(node, users, c.Tag, plans)
 	if err == nil {
 		err = c.UpdateRule(c.Tag, c.rules)
@@ -427,11 +468,7 @@ func (c *Controller) resumeNode(node *api.NodeInfo, users *[]api.UserInfo) error
 		c.nodeInfo, c.userList, c.Tag, c.plans = oldNode, oldUsers, oldTag, oldPlans
 		return errors.Join(err, cleanupErr)
 	}
-	if oldTag != c.Tag {
-		c.captureAudit(oldTag, true)
-		delete(c.auditDropSeen, oldTag)
-		c.dispatcher.RuleManager.Delete(oldTag)
-	}
+	c.retireTag(oldTag)
 	c.suspended, c.nodeDirty = false, false
 	c.waitingCertificate = false
 	clear(c.limitedUsers)

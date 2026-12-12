@@ -342,11 +342,15 @@ func (c *APIClient) ReportIllegal(detectResultList *[]api.DetectResult) (err err
 func (c *APIClient) ParseUserListResponse(response *[]UserResponse) (*[]api.UserInfo, error) {
 	users := make([]api.UserInfo, 0, len(*response))
 	for _, user := range *response {
-		if user.ID <= 0 || user.SpeedLimit < 0 || user.DeviceLimit < 0 {
+		if user.ID <= 0 || user.DeviceLimit < 0 {
 			return nil, configurationError("SSPanel users require positive IDs and nonnegative limits")
 		}
+		limit, err := bytesPerSecond(user.SpeedLimit)
+		if err != nil {
+			return nil, err
+		}
 		users = append(users, api.UserInfo{UID: user.ID, UUID: user.UUID, Passwd: user.Passwd,
-			SpeedLimit: uint64(user.SpeedLimit * 1000000 / 8), DeviceLimit: user.DeviceLimit})
+			SpeedLimit: limit, DeviceLimit: user.DeviceLimit})
 	}
 	return &users, nil
 }

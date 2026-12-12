@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/Albert-Zhan/relay-node/api"
@@ -198,5 +199,33 @@ func TestPartialAddCleanupFailureSchedulesRecovery(t *testing.T) {
 	}
 	if !c.nodeDirty {
 		t.Fatal("failed cleanup did not schedule node repair")
+	}
+}
+
+func BenchmarkCompareUserList(b *testing.B) {
+	old := make([]api.UserInfo, 10000)
+	for i := range old {
+		old[i] = api.UserInfo{UID: i + 1, UUID: "11111111-1111-4111-8111-111111111111"}
+	}
+	for _, change := range []string{"unchanged", "oneLimit"} {
+		b.Run(change, func(b *testing.B) {
+			next := append([]api.UserInfo(nil), old...)
+			if change == "oneLimit" {
+				next[len(next)-1].DeviceLimit = 2
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				compareUserList(&old, &next)
+			}
+		})
+	}
+}
+
+func TestCompareUserListReorderRotationAndLimits(t *testing.T) {
+	old := []api.UserInfo{{UID: 1, UUID: "a"}, {UID: 2, UUID: "b"}, {UID: 3, UUID: "c"}, {UID: 4, UUID: "d"}}
+	next := []api.UserInfo{{UID: 4, UUID: "d"}, {UID: 5, UUID: "e"}, {UID: 2, UUID: "b", SpeedLimit: 123}, {UID: 1, UUID: "new"}}
+	deleted, added, limits := compareUserList(&old, &next)
+	if !slices.Equal(deleted, []api.UserInfo{old[0], old[2]}) || !slices.Equal(added, []api.UserInfo{next[1], next[3]}) || !slices.Equal(limits, []userLimitChange{{before: old[1], after: next[2]}}) {
+		t.Fatalf("unexpected diff: removed %d, added %d, limits %d", len(deleted), len(added), len(limits))
 	}
 }

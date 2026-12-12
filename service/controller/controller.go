@@ -142,7 +142,7 @@ func (c *Controller) Prepare() error {
 		return err
 	}
 	c.nodeInfo, c.userList = node, users
-	c.Tag = c.buildNodeTag()
+	c.Tag = c.nodeTag(c.nodeInfo)
 	if err := c.fetchRouting(); err != nil {
 		c.waitingRouting = true
 		c.logger.WithError(err).Warn("Managed routing is unavailable; this node will retry without a listener")
@@ -181,6 +181,9 @@ func (c *Controller) Start() error {
 	defer c.lifecycle.Unlock()
 	if c.running {
 		return nil
+	}
+	if err := c.dispatcher.ClaimInbound(c.Tag, c.Identity()); err != nil {
+		return err
 	}
 	if c.ctx == nil || c.ctx.Err() != nil {
 		c.ctx, c.cancel = context.WithCancel(context.Background())
@@ -339,6 +342,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		if err := repair(); err != nil {
 			return err
 		}
+		c.releaseRetiredTags()
 	}
 	node, err := withoutStateLock(c, c.apiClient.GetNodeInfo)
 	if err != nil {
@@ -377,14 +381,31 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 	if c.waitingRouting {
 		// Fresh node/user responses authorize a later routing recovery. Do not
 		// install users or a listener until syncRouting validates the candidate.
+		tag := c.nodeTag(node)
+		if tag != c.Tag {
+			if err := c.dispatcher.ClaimInbound(tag, c.Identity()); err != nil {
+				return err
+			}
+			old := c.Tag
+			c.Tag, c.plans = tag, nil
+			c.retireTag(old)
+			c.releaseRetiredTags()
+		}
 		c.nodeInfo, c.userList = node, users
-		c.Tag = c.buildNodeTag()
 		c.suspended = false
 	} else if c.suspended {
 		if err := c.resumeNode(node, users); err != nil {
 			return err
 		}
-	} else if certificateOnlyChange(c.nodeInfo, node) {
+	} else if !c.certificateCurrent(node) && certificateOnlyChange(c.nodeInfo, node) {
+		// A pending certificate rotation must not delay user revocations on
+		// the still-active listener. The protocol and account format match.
+		if err := c.syncUsers(users); err != nil {
+			return err
+		}
+		applyingUsers = false
+		c.appliedUsersRevision = c.fetchedUsersRevision()
+		c.usersError = ""
 		plans, e := c.prepareNodeLocked(node, c.Tag)
 		if e != nil {
 			return e
@@ -402,9 +423,6 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 					c.pendingCertificateStatus = &status
 					break
 				}
-			}
-			if e = c.syncUsers(users); e != nil {
-				return e
 			}
 		}
 	} else if !reflect.DeepEqual(c.nodeInfo, node) {
@@ -488,26 +506,27 @@ func (c *Controller) userInfoMonitorContext(ctx context.Context) error {
 	auditErr := c.flushAuditContext(auditCtx)
 	cancel()
 	c.mu.Lock()
-	suspended := c.suspended
+	if c.suspended || c.waitingRouting || c.nodeDirty {
+		c.mu.Unlock()
+		return errors.Join(trafficErr, auditErr)
+	}
 	online, onlineErr := c.GetOnlineDevice(c.Tag)
 	c.mu.Unlock()
-	if !suspended && onlineErr == nil {
+	if onlineErr == nil {
 		onlineErr = c.requestClient(ctx).ReportNodeOnlineUsers(online)
-	}
-	if suspended {
-		onlineErr = nil
 	}
 	return errors.Join(trafficErr, auditErr, onlineErr)
 }
 
-func (c *Controller) buildNodeTag() string {
-	return fmt.Sprintf("%s_%s_%d", c.nodeInfo.NodeType, c.config.ListenIP, c.nodeInfo.Port)
+func (c *Controller) nodeTag(node *api.NodeInfo) string {
+	return fmt.Sprintf("%s_%s_%d", node.NodeType, c.config.ListenIP, node.Port)
 }
 
 func (c *Controller) certMonitor() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.suspended {
+	// Only routing recovery may install a listener while its policy is pending.
+	if c.suspended || c.waitingRouting || c.nodeDirty {
 		return nil
 	}
 	if !c.nodeInfo.EnableTLS || c.nodeInfo.EnableREALITY {

@@ -3,6 +3,7 @@ package panel
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -32,5 +33,40 @@ func TestStateDirectoryResolutionAndOfflineCheck(t *testing.T) {
 	cfg, err = f.RuntimeConfig(dir)
 	if err != nil || cfg.StateDir != filepath.Join(dir, "custom") {
 		t.Fatal(cfg, err)
+	}
+}
+
+func TestCheckLocalRuleAndInboundErrors(t *testing.T) {
+	dir := t.TempDir()
+	cfg := runtimeConfig("https://panel.example.test")
+	path := filepath.Join(dir, "rules.txt")
+	cfg.NodesConfig[0].ApiConfig.RuleListPath = path
+	if err := Check(cfg); err == nil {
+		t.Error("missing rule list accepted")
+	}
+	if err := os.WriteFile(path, []byte("[private-pattern"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(cfg); err == nil || strings.Contains(err.Error(), "private-pattern") {
+		t.Errorf("invalid local regex needs a safe diagnostic, got %v", err)
+	}
+	node := cfg.NodesConfig[0]
+	node.ControllerConfig.DisableGetRule = true
+	if err := Check(cfg); err != nil {
+		t.Fatal("disabled local rules blocked offline check:", err)
+	}
+	node.ControllerConfig.DisableGetRule = false
+	node.ApiConfig.RuleListPath = ""
+	cfg.InboundConfigPath = filepath.Join(dir, "in.json")
+	cfg.OutboundConfigPath = filepath.Join(dir, "out.json")
+	for _, malformed := range []bool{false, true} {
+		if malformed {
+			if err := os.WriteFile(cfg.InboundConfigPath, []byte("{"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := Check(cfg); err == nil || !strings.Contains(err.Error(), cfg.InboundConfigPath) || strings.Contains(err.Error(), cfg.OutboundConfigPath) {
+			t.Errorf("wrong file in inbound diagnostic: %v", err)
+		}
 	}
 }

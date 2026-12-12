@@ -339,3 +339,5 @@ func BenchmarkUserNotModified(b *testing.B) {
 		})
 	}
 }
+
+func (c *Controller) flushTraffic() error { return c.flushTrafficContext(context.Background()) }

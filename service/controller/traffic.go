@@ -92,7 +92,6 @@ func (c *Controller) collectTrafficAt(now time.Time) {
 	}
 }
 
-func (c *Controller) flushTraffic() error { return c.flushTrafficContext(context.Background()) }
 func (c *Controller) flushTrafficContext(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -119,17 +118,7 @@ func (c *Controller) flushTrafficContext(ctx context.Context) error {
 		if err := sendWithoutStateLock(c, func() error { return client.ReportUserTraffic(&batch) }); err != nil {
 			return err
 		}
-		for _, row := range batch {
-			rest := c.pending[row.UID]
-			rest.Upload -= row.Upload
-			rest.Download -= row.Download
-			if rest.Upload == 0 && rest.Download == 0 {
-				delete(c.pending, row.UID)
-			} else {
-				c.pending[row.UID] = rest
-			}
-		}
-		snapshot = remainingTraffic(snapshot, batch)
+		snapshot = c.consumeTraffic(snapshot, batch)
 	}
 	return nil
 }
@@ -195,7 +184,7 @@ func (c *Controller) updateAutoLimit(user api.UserInfo, up, down int64, elapsed 
 		return
 	}
 	limited := user
-	limited.SpeedLimit = uint64(cfg.LimitSpeed) * 1000000 / 8
+	limited.SpeedLimit = uint64(cfg.LimitSpeed) * 125000
 	one := []api.UserInfo{limited}
 	if c.UpdateInboundLimiter(c.Tag, &one) == nil {
 		c.limitedUsers[user] = LimitInfo{end: now.Unix() + int64(cfg.LimitDuration)*60}

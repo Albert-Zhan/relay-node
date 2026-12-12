@@ -63,6 +63,18 @@ func (c *Controller) certificateConfig(node *api.NodeInfo, locked bool) (*Config
 	}
 	return &copy, &material.Status, nil
 }
+
+// Avoid rebuilding an unchanged managed TLS listener on each poll. A cached
+// older generation must still retry, even when the panel replies 304.
+func (c *Controller) certificateCurrent(next *api.NodeInfo) bool {
+	if next.Certificate == nil || next.Certificate.Revision == 0 || len(c.plans) == 0 {
+		return false
+	}
+	applied := c.plans[0].certificate
+	return applied != nil && applied.ID == next.Certificate.ID &&
+		applied.Revision == next.Certificate.Revision && reflect.DeepEqual(c.nodeInfo, next)
+}
+
 func certificateOnlyChange(old, next *api.NodeInfo) bool {
 	if old == nil || next == nil || old.Certificate == nil && next.Certificate == nil {
 		return false
@@ -70,6 +82,8 @@ func certificateOnlyChange(old, next *api.NodeInfo) bool {
 	a, b := *old, *next
 	a.Certificate = nil
 	b.Certificate = nil
+	// The panel's config digest can change along with the binding.
+	a.ConfigRevision, b.ConfigRevision = "", ""
 	return reflect.DeepEqual(a, b)
 }
 func (c *Controller) flushCertificateStatus(ctx context.Context) {

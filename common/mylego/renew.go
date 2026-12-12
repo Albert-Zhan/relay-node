@@ -1,7 +1,6 @@
 package mylego
 
 import (
-	"crypto"
 	"crypto/x509"
 	"time"
 
@@ -44,11 +43,9 @@ func renewForDomains(domain string, client *lego.Client, certsStorage *Certifica
 
 	certDomains := certcrypto.ExtractDomains(cert)
 
-	var privateKey crypto.PrivateKey
 	request := certificate.ObtainRequest{
-		Domains:    certDomains,
-		Bundle:     true,
-		PrivateKey: privateKey,
+		Domains: certDomains,
+		Bundle:  true,
 	}
 	certRes, err := client.Certificate.Obtain(request)
 	if err != nil {

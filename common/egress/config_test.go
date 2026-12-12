@@ -13,8 +13,14 @@ func TestRoutingContractValidation(t *testing.T) {
 	if cfg.Rules[0].Value != "203.0.113.0/24" || cfg.Rules[1].Value != "example.com" {
 		t.Fatal("rules were not canonicalized", cfg.Rules)
 	}
-	if cfg.Revision() != cfg.Revision() || len(cfg.Revision()) != 64 {
+	clone := cfg.Clone()
+	revision := cfg.Revision()
+	if revision != clone.Revision() || len(revision) != 64 {
 		t.Fatal("invalid digest")
+	}
+	clone.Rules[1].Value = "another.example"
+	if revision == clone.Revision() || revision != cfg.Revision() {
+		t.Fatal("editing a cloned rule must change only the clone's revision")
 	}
 	bad := cfg
 	bad.Rules = []Rule{{Priority: 1, MatchType: "domain", Value: "https://example.com", Network: "tcp"}}

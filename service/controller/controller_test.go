@@ -1,82 +1,53 @@
-//go:build integration
-
-package controller_test
+package controller
 
 import (
-	"fmt"
-	"os"
-	"os/signal"
-	"runtime"
-	"syscall"
+	"errors"
 	"testing"
 
-	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/infra/conf"
-
 	"github.com/Albert-Zhan/relay-node/api"
-	"github.com/Albert-Zhan/relay-node/api/sspanel"
-	_ "github.com/Albert-Zhan/relay-node/cmd/distro/all"
-	"github.com/Albert-Zhan/relay-node/common/mylego"
-	. "github.com/Albert-Zhan/relay-node/service/controller"
 )
 
-func TestController(t *testing.T) {
-	serverConfig := &conf.Config{
-		Stats:     &conf.StatsConfig{},
-		LogConfig: &conf.LogConfig{LogLevel: "debug"},
+func TestCertificateRotationDoesNotDelayRevocation(t *testing.T) {
+	t.Setenv("XRAY_LOCATION_CONFIG", t.TempDir())
+	c, manager := recoveryController(t)
+	c.prepared = true
+	c.config.DisableGetRule = true
+	c.nodeInfo.EnableTLS = true
+	c.nodeInfo.ConfigRevision = "current"
+	c.appliedConfigRevision = "current"
+	c.nodeInfo.Certificate = &api.CertificateReference{ID: 1, Revision: 1, ServerName: "node.example.test"}
+	next := *c.nodeInfo
+	next.ConfigRevision = "pending"
+	next.Certificate = &api.CertificateReference{ID: 2, Revision: 1, ServerName: "node.example.test"}
+	c.apiClient = &pendingCertificateAPI{node: &next}
+	var waiting *api.CertificatePendingError
+	if err := c.nodeInfoMonitor(); !errors.As(err, &waiting) {
+		t.Fatalf("certificate rotation should remain pending: %v", err)
 	}
-	policyConfig := &conf.PolicyConfig{}
-	policyConfig.Levels = map[uint32]*conf.Policy{0: {
-		StatsUserUplink:   true,
-		StatsUserDownlink: true,
-	}}
-	serverConfig.Policy = policyConfig
-	config, _ := serverConfig.Build()
+	if len(manager.users) != 0 || len(*c.userList) != 0 {
+		t.Fatal("pending certificate prevented revocation")
+	}
+	if c.appliedConfigRevision != "current" || c.nodeInfo.Certificate.ID != 1 || c.usersError != "" {
+		t.Fatal("wrong applied state after pending rotation")
+	}
+}
 
-	// config := &core.Config{
-	// 	App: []*serial.TypedMessage{
-	// 		serial.ToTypedMessage(&dispatcher.Config{}),
-	// 		serial.ToTypedMessage(&proxyman.InboundConfig{}),
-	// 		serial.ToTypedMessage(&proxyman.OutboundConfig{}),
-	// 		serial.ToTypedMessage(&stats.Config{}),
-	// 	}}
-
-	server, err := core.New(config)
-	defer server.Close()
-	if err != nil {
-		t.Errorf("failed to create instance: %s", err)
+func TestUnchangedCertificateSkipsRebuildButRetriesOlderCache(t *testing.T) {
+	c, _ := recoveryController(t)
+	c.config.DisableGetRule = true
+	c.nodeInfo.EnableTLS = true
+	c.nodeInfo.Certificate = &api.CertificateReference{ID: 1, Revision: 2, ServerName: "node.example.test"}
+	status := &api.CertificateStatus{ID: 1, Revision: 2, Status: "applied"}
+	c.plans = []handlerPlan{{certificate: status}}
+	c.apiClient = &unchangedUserAPI{}
+	if err := c.nodeInfoMonitor(); err != nil {
+		t.Fatal("unchanged certificate was resolved again:", err)
 	}
-	if err = server.Start(); err != nil {
-		t.Errorf("Failed to start instance: %s", err)
+	if c.pendingCertificateStatus != nil {
+		t.Fatal("unchanged certificate generated another receipt")
 	}
-	certConfig := &mylego.CertConfig{
-		CertMode:   "http",
-		CertDomain: "test.ss.tk",
-		Provider:   "alidns",
-		Email:      "ss@ss.com",
-	}
-	controlerConfig := &Config{
-		UpdatePeriodic: 5,
-		CertConfig:     certConfig,
-	}
-	apiConfig := &api.Config{
-		APIHost: "http://127.0.0.1:667",
-		Key:     "123",
-		NodeID:  41,
-	}
-	apiClient := sspanel.New(apiConfig)
-	c := New(server, apiClient, controlerConfig)
-	fmt.Println("Sleep 1s")
-	err = c.Start()
-	if err != nil {
-		t.Error(err)
-	}
-	// Explicitly triggering GC to remove garbage from config loading.
-	runtime.GC()
-
-	{
-		osSignals := make(chan os.Signal, 1)
-		signal.Notify(osSignals, os.Interrupt, os.Kill, syscall.SIGTERM)
-		<-osSignals
+	status.Revision = 1
+	if c.certificateCurrent(c.nodeInfo) {
+		t.Fatal("old cached certificate stopped update retries")
 	}
 }

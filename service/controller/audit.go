@@ -80,7 +80,6 @@ func (c *Controller) persistAuditMode(includeLegacy bool) error {
 	}
 	return errors.Join(dropErr, stageErr)
 }
-func (c *Controller) flushAudit() error { return c.flushAuditContext(context.Background()) }
 func (c *Controller) flushAuditContext(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

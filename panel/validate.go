@@ -3,6 +3,7 @@ package panel
 import (
 	"fmt"
 	"net/url"
+	"time"
 
 	"github.com/xtls/xray-core/infra/conf"
 )
@@ -60,10 +61,10 @@ func (c *Config) Validate() error {
 		if defaults.UpdatePeriodic <= 0 || defaults.UpdatePeriodic > 86400 {
 			return fmt.Errorf("node %d: UpdatePeriodic must be between 1 and 86400 seconds", i)
 		}
-		if cfg.Timeout < 0 {
-			return fmt.Errorf("node %d: request timeout cannot be negative", i)
+		if cfg.Timeout < 0 || int64(cfg.Timeout) > int64((1<<63-1)/time.Second) {
+			return fmt.Errorf("node %d: request timeout out of range", i)
 		}
-		if a := defaults.AutoSpeedLimitConfig; a != nil && a.Limit > 0 && (a.LimitSpeed <= 0 || a.LimitDuration <= 0 || a.WarnTimes < 0) {
+		if a := defaults.AutoSpeedLimitConfig; a != nil && a.Limit > 0 && (a.LimitSpeed <= 0 || uint64(a.LimitSpeed) > (1<<64-1)/125000 || a.LimitDuration <= 0 || int64(a.LimitDuration) > int64((1<<63-1)/time.Minute) || a.WarnTimes < 0) {
 			return fmt.Errorf("node %d: invalid AutoSpeedLimitConfig", i)
 		}
 		if err := defaults.GlobalDeviceLimitConfig.Validate(); err != nil {

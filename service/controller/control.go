@@ -33,10 +33,7 @@ func (c *Controller) removeOutbound(tag string) error {
 	if err != nil {
 		return err // Keep a registered outbound usable until removal succeeds.
 	}
-	if handler != nil {
-		return handler.Close()
-	}
-	return err
+	return handler.Close()
 }
 
 func (c *Controller) addInbound(config *core.InboundHandlerConfig) error {
@@ -46,7 +43,7 @@ func (c *Controller) addInbound(config *core.InboundHandlerConfig) error {
 	}
 	handler, ok := rawHandler.(inbound.Handler)
 	if !ok {
-		return fmt.Errorf("not an InboundHandler: %s", err)
+		return fmt.Errorf("expected inbound handler, got %T", rawHandler)
 	}
 	if err := c.ibm.AddHandler(context.Background(), handler); err != nil {
 		var cleanupErr error
@@ -68,7 +65,7 @@ func (c *Controller) addOutbound(config *core.OutboundHandlerConfig) error {
 	}
 	handler, ok := rawHandler.(outbound.Handler)
 	if !ok {
-		return fmt.Errorf("not an InboundHandler: %s", err)
+		return fmt.Errorf("expected outbound handler, got %T", rawHandler)
 	}
 
 	if err := c.obm.AddHandler(context.Background(), handler); err != nil {
@@ -151,18 +148,15 @@ func (c *Controller) removeUsers(users []string, tag string) error {
 }
 
 func (c *Controller) AddInboundLimiter(tag string, nodeSpeedLimit uint64, userList *[]api.UserInfo, globalDeviceLimitConfig *limiter.GlobalDeviceLimitConfig) error {
-	err := c.dispatcher.Limiter.AddInboundLimiter(tag, nodeSpeedLimit, userList, globalDeviceLimitConfig)
-	return err
+	return c.dispatcher.Limiter.AddInboundLimiter(tag, nodeSpeedLimit, userList, globalDeviceLimitConfig)
 }
 
 func (c *Controller) UpdateInboundLimiter(tag string, updatedUserList *[]api.UserInfo) error {
-	err := c.dispatcher.Limiter.UpdateInboundLimiter(tag, updatedUserList)
-	return err
+	return c.dispatcher.Limiter.UpdateInboundLimiter(tag, updatedUserList)
 }
 
 func (c *Controller) DeleteInboundLimiter(tag string) error {
-	err := c.dispatcher.Limiter.DeleteInboundLimiter(tag)
-	return err
+	return c.dispatcher.Limiter.DeleteInboundLimiter(tag)
 }
 
 func (c *Controller) GetOnlineDevice(tag string) (*[]api.OnlineUser, error) {
@@ -170,6 +164,5 @@ func (c *Controller) GetOnlineDevice(tag string) (*[]api.OnlineUser, error) {
 }
 
 func (c *Controller) UpdateRule(tag string, newRuleList []api.DetectRule) error {
-	err := c.dispatcher.RuleManager.UpdateRule(tag, newRuleList)
-	return err
+	return c.dispatcher.RuleManager.UpdateRule(tag, newRuleList)
 }

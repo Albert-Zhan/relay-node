@@ -98,8 +98,8 @@ func (l *Limiter) AddInboundLimiter(tag string, nodeLimit uint64, users *[]api.U
 		return errors.New("user list is nil")
 	}
 	info := &InboundInfo{
-		users:      make(map[string]UserInfo),
-		buckets:    make(map[string]*rate.Limiter),
+		users:      make(map[string]UserInfo, len(*users)),
+		buckets:    make(map[string]*rate.Limiter, len(*users)),
 		nodeBucket: newBucket(nodeLimit),
 		devices:    make(map[string]map[string]*device),
 	}
@@ -397,7 +397,7 @@ func (info *InboundInfo) lease(parent context.Context, email, ip string, limit i
 	if err != nil {
 		return false, err
 	}
-	result, err := admitIP.Run(ctx, info.redis, []string{key}, ip, info.global.Expiry*1000, limit).Int()
+	result, err := admitIP.Run(ctx, info.redis, []string{key}, ip, int64(info.global.Expiry)*1000, limit).Int()
 	return result == 1, err
 }
 
@@ -469,7 +469,7 @@ func (info *InboundInfo) renewLeases(ctx context.Context, now time.Time) {
 			}
 			// EVAL avoids an ambiguous NOSCRIPT retry if Redis restarted between
 			// batches. Each user's admission remains one atomic Lua operation.
-			commands[i] = pipe.Eval(requestCtx, admitIPSource, []string{key}, lease.ip, info.global.Expiry*1000, lease.limit)
+			commands[i] = pipe.Eval(requestCtx, admitIPSource, []string{key}, lease.ip, int64(info.global.Expiry)*1000, lease.limit)
 		}
 		_, _ = pipe.Exec(requestCtx) // Inspect each command, including partial successes.
 		cancel()

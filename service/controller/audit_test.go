@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"errors"
 	"regexp"
 	"testing"
@@ -91,3 +92,5 @@ func TestUnstagedAuditTransferAndQuotaFailure(t *testing.T) {
 		t.Fatal("quota failure lost memory or error")
 	}
 }
+
+func (c *Controller) flushAudit() error { return c.flushAuditContext(context.Background()) }

@@ -1,8 +1,10 @@
 package panel
 
 import (
+	"io"
 	"net"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -91,4 +93,67 @@ func TestSSPanelNetworkOutageRetainsRunningNode(t *testing.T) {
 	}
 	conn.Close()
 	state.broken.Store(false)
+}
+
+func TestResumeConflictDoesNotRemoveSiblingListener(t *testing.T) {
+	firstPort, secondPort := availablePort(t), availablePort(t)
+	for firstPort == secondPort {
+		secondPort = availablePort(t)
+	}
+	first, state := panelAPI(t, firstPort)
+	second, _ := panelAPI(t, secondPort)
+	cfg := runtimeConfig(first.URL)
+	cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
+	cfg.NodesConfig = append(cfg.NodesConfig, runtimeConfig(second.URL).NodesConfig[0])
+	p := New(cfg)
+	if err := p.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	target := echoServer(t).Addr().(*net.TCPAddr).Port
+	conn, err := dialVLESS(t, secondPort, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	state.disabled.Store(true)
+	eventually(t, func() bool {
+		probe, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(firstPort)), time.Second)
+		if err != nil {
+			return true
+		}
+		probe.Close()
+		return false
+	})
+	state.port.Store(int32(secondPort))
+	before := state.userRequests.Load()
+	state.disabled.Store(false)
+	eventually(t, func() bool { return state.userRequests.Load() >= before+2 })
+	conn.SetDeadline(time.Now().Add(time.Second))
+	if _, err := io.WriteString(conn, "live"); err != nil {
+		t.Fatal(err)
+	}
+	var buf [4]byte
+	if _, err := io.ReadFull(conn, buf[:]); err != nil || string(buf[:]) != "live" {
+		t.Fatal("conflicting resume broke sibling session", err)
+	}
+	probe, err := dialVLESS(t, secondPort, target)
+	if err != nil {
+		t.Fatal("conflicting resume removed sibling listener", err)
+	}
+	probe.Close()
+	state.port.Store(int32(firstPort))
+	waitListening(t, firstPort)
+}
+
+func TestPreflightRejectsDuplicateListenerBeforeActivation(t *testing.T) {
+	port := availablePort(t)
+	a, _ := panelAPI(t, port)
+	b, _ := panelAPI(t, port)
+	cfg := runtimeConfig(a.URL)
+	cfg.NodesConfig = append(cfg.NodesConfig, runtimeConfig(b.URL).NodesConfig[0])
+	t.Setenv("XRAY_LOCATION_ASSET", t.TempDir())
+	if err := New(cfg).Preflight(); err == nil || !strings.Contains(err.Error(), "duplicate listener") {
+		t.Fatalf("preflight missed duplicate tag: %v", err)
+	}
 }
