@@ -170,3 +170,26 @@ func TestFullQueueRestagesAfterAcknowledgement(t *testing.T) {
 		t.Fatal(stats)
 	}
 }
+
+func TestDurableFlushDrainsMoreThanTwentyBatches(t *testing.T) {
+	q, err := trafficqueue.Open(t.TempDir(), 4<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	c, _, client := trafficController(t)
+	c.clientInfo = api.ClientInfo{APIHost: "http://panel.test", NodeID: 1}
+	c.SetTrafficQueue(q)
+	received := 0
+	client.report = func(rows *[]api.UserTraffic) error { received += len(*rows); return nil }
+	for i := 1; i <= 12000; i++ {
+		c.pending[i] = api.UserTraffic{UID: i, Upload: 1}
+	}
+	if err := c.flushTraffic(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := q.Stats(c.Identity())
+	if err != nil || s.Batches != 0 || received != 12000 {
+		t.Fatalf("reported %d rows, pending %d: %v", received, s.Batches, err)
+	}
+}

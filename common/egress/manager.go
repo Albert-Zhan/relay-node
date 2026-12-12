@@ -585,14 +585,17 @@ func prepareAsset(ctx context.Context, asset *Asset) (string, error) {
 	return prepareAssetKind(ctx, asset, "geosite")
 }
 func prepareAssetKind(ctx context.Context, asset *Asset, kind string) (string, error) {
-	assetMu.Lock()
-	defer assetMu.Unlock()
 	if asset == nil {
 		return "", nil
 	}
 	root := assetRoot()
 	rel := filepath.Join("egress-assets", asset.SHA256+".dat")
 	path := filepath.Join(root, rel)
+	release, err := reserveAsset(ctx, path)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	check := func(path string) bool { return checkAsset(path, asset.SHA256) }
 	if check(path) {
 		now := time.Now()

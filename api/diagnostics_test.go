@@ -116,3 +116,13 @@ func TestAdapterTransportFailuresOmitRequestURLs(t *testing.T) {
 		})
 	}
 }
+
+func TestClosedPanelDoesNotLookLikeInvalidJSON(t *testing.T) {
+	s := httptest.NewServer(nil)
+	s.Close()
+	_, err := relaypanel.New(&api.Config{APIHost: s.URL, NodeID: 2, Key: "redact-me"}).GetNodeInfo()
+	var problem *api.PanelError
+	if !errors.As(err, &problem) || problem.Reason != "network request failed" || strings.Contains(err.Error(), s.URL) {
+		t.Fatal(err)
+	}
+}

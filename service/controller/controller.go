@@ -42,6 +42,7 @@ type Controller struct {
 	storageError             string
 	pendingCertificateStatus *api.CertificateStatus
 	waitingCertificate       bool
+	warnedExpiry             time.Time
 	lifecycle                sync.Mutex
 	mu                       sync.Mutex
 	server                   *core.Instance
@@ -204,7 +205,7 @@ func (c *Controller) Start() error {
 			c.logger.WithError(err).Warn("Managed routing activation failed; this node will retry without a listener")
 		}
 	}
-	if err := c.UpdateRule(c.Tag, c.rules); err != nil {
+	if err := c.dispatcher.RuleManager.UpdateRule(c.Tag, c.rules); err != nil {
 		return err
 	}
 	c.running = true
@@ -298,7 +299,7 @@ func (c *Controller) Close() error {
 	c.mu.Unlock()
 	errs = append(errs, c.flushTrafficContext(ctx), c.flushAuditFinalContext(ctx))
 	c.mu.Lock()
-	errs = append(errs, c.DeleteInboundLimiter(c.Tag))
+	errs = append(errs, c.dispatcher.Limiter.DeleteInboundLimiter(c.Tag))
 	c.mu.Unlock()
 	c.reportRuntimeContext(ctx)
 	return errors.Join(errs...)
@@ -328,6 +329,9 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		}
 		c.keepCurrentListener()
 	}
+	if err := c.checkCertificate(time.Now()); err != nil {
+		return err
+	}
 	node, err := withoutStateLock(c, c.apiClient.GetNodeInfo)
 	if err != nil {
 		var unavailable *api.NodeUnavailableError
@@ -355,12 +359,36 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		c.usersError = ""
 	}
 	applyingUsers = true
-	if usersUnchanged {
-		if err := validateNodeInfo(node); err != nil {
+	if !usersUnchanged {
+		if err := validateUserIDs(users); err != nil {
 			return err
 		}
-	} else if err := validateNode(node, users); err != nil {
+	}
+	active := !c.waitingRouting && !c.suspended && c.nodeInfo != nil
+	if err := validateNodeInfo(node); err != nil {
+		// An unsupported candidate must not delay a valid revocation.
+		if active && !usersUnchanged {
+			return errors.Join(err, c.restrictRollbackUsers(users))
+		}
 		return err
+	}
+	if active {
+		// A speed-only change must not close the listener or replace its buckets.
+		if c.nodeInfo.SpeedLimit != node.SpeedLimit {
+			if e := c.dispatcher.Limiter.UpdateNodeLimit(c.Tag, node.SpeedLimit); e != nil {
+				return e
+			}
+			current := *c.nodeInfo
+			current.SpeedLimit = node.SpeedLimit
+			c.nodeInfo = &current
+		}
+		if c.nodeInfo == node || sameNodeSettings(c.nodeInfo, node) {
+			c.nodeInfo = node
+		} else if !usersUnchanged && !certificateOnlyChange(c.nodeInfo, node) {
+			if err := c.restrictRollbackUsers(users); err != nil {
+				return err
+			}
+		}
 	}
 	if c.waitingRouting {
 		// Fresh node/user responses authorize a later routing recovery. Do not
@@ -379,7 +407,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 	} else if !c.certificateCurrent(node) && certificateOnlyChange(c.nodeInfo, node) {
 		// A pending certificate rotation must not delay user revocations on
 		// the still-active listener. The protocol and account format match.
-		if err := c.syncUsers(users); err != nil {
+		if err := c.syncAuthorizedUsers(users); err != nil {
 			return err
 		}
 		applyingUsers = false
@@ -402,7 +430,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		if err := c.replaceNode(node, users); err != nil {
 			return err
 		}
-	} else if err := c.syncUsers(users); err != nil {
+	} else if err := c.syncAuthorizedUsers(users); err != nil {
 		return err
 	}
 	applyingUsers = false
@@ -422,7 +450,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		if rules == nil {
 			return errors.New("panel returned nil rules")
 		}
-		if err := c.UpdateRule(c.Tag, *rules); err != nil {
+		if err := c.dispatcher.RuleManager.UpdateRule(c.Tag, *rules); err != nil {
 			return err
 		}
 		c.rules = *rules // An empty list explicitly removes old rules.
@@ -483,7 +511,7 @@ func (c *Controller) userInfoMonitorContext(ctx context.Context) error {
 		c.mu.Unlock()
 		return errors.Join(trafficErr, auditErr)
 	}
-	online, onlineErr := c.GetOnlineDevice(c.Tag)
+	online, onlineErr := c.dispatcher.Limiter.GetOnlineDevice(c.Tag)
 	c.mu.Unlock()
 	if onlineErr == nil {
 		onlineErr = c.requestClient(ctx).ReportNodeOnlineUsers(online)
@@ -502,6 +530,10 @@ func validateNode(node *api.NodeInfo, users *[]api.UserInfo) error {
 	if err := validateNodeInfo(node); err != nil {
 		return err
 	}
+	return validateUserIDs(users)
+}
+
+func validateUserIDs(users *[]api.UserInfo) error {
 	if users == nil {
 		return errors.New("panel returned nil user list")
 	}
@@ -514,6 +546,9 @@ func validateNode(node *api.NodeInfo, users *[]api.UserInfo) error {
 	}
 	return nil
 }
+
+// AnyTLSEnabled reports whether this binary supports AnyTLS in offline checks.
+func AnyTLSEnabled() bool { return anyTLSAvailable() == nil }
 
 func validateNodeInfo(node *api.NodeInfo) error {
 	if node == nil || node.Port == 0 || node.Port > 65535 {

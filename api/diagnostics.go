@@ -2,10 +2,13 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"regexp/syntax"
@@ -70,6 +73,10 @@ func WrapPanelError(err error, nodeID int, operation string) error {
 	var jsonType *json.SemanticError
 	var regex *syntax.Error
 	var number *strconv.NumError
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var record tls.RecordHeaderError
+	var unknown x509.UnknownAuthorityError
 	var network net.Error
 	var request *url.Error
 	switch {
@@ -91,6 +98,12 @@ func WrapPanelError(err error, nodeID int, operation string) error {
 		e.Reason = "invalid rule expression"
 	case errors.As(err, &number):
 		e.Reason = "invalid numeric field"
+	case errors.As(err, &dns):
+		e.Reason = "panel DNS lookup failed"
+	case errors.As(err, &cert), errors.As(err, &unknown), errors.As(err, &record):
+		e.Reason = "panel TLS handshake failed"
+	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
+		e.Reason = "panel connection interrupted"
 	case errors.As(err, &network):
 		e.Reason = "network request failed"
 		if network.Timeout() {

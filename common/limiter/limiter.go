@@ -25,13 +25,16 @@ type UserInfo struct {
 }
 
 type device struct {
-	uid          int
-	active       int
-	pending      int // Local reservations awaiting global admission.
-	lastSeen     time.Time
-	deniedSince  time.Time
-	revoked      bool
-	reservations map[*reservation]bool
+	uid           int
+	active        int
+	pending       int // Local reservations awaiting global admission.
+	lastSeen      time.Time
+	deniedSince   time.Time
+	revoked       bool
+	verifiedUntil time.Time
+	epoch         uint64
+	checking      chan struct{}
+	reservations  map[*reservation]bool
 }
 
 type reservation struct{ cancel func() }
@@ -135,6 +138,22 @@ func (l *Limiter) AddInboundLimiter(tag string, nodeLimit uint64, users *[]api.U
 	return nil
 }
 
+// UpdateNodeLimit preserves the bucket shared by all active links.
+func (l *Limiter) UpdateNodeLimit(tag string, limit uint64) error {
+	value, ok := l.InboundInfo.Load(tag)
+	if !ok {
+		return errors.New("node limiter unavailable")
+	}
+	info := value.(*InboundInfo)
+	info.mu.Lock()
+	defer info.mu.Unlock()
+	if info.closed {
+		return errors.New("node limiter closed")
+	}
+	setBucket(info.nodeBucket, limit)
+	return nil
+}
+
 func (l *Limiter) UpdateInboundLimiter(tag string, users *[]api.UserInfo) error {
 	value, ok := l.InboundInfo.Load(tag)
 	if !ok {
@@ -145,6 +164,9 @@ func (l *Limiter) UpdateInboundLimiter(tag string, users *[]api.UserInfo) error 
 	defer info.mu.Unlock()
 	for _, u := range *users {
 		key := userKey(tag, u)
+		if old, ok := info.users[key]; !ok || old.DeviceLimit != u.DeviceLimit {
+			info.invalidateLeases(key)
+		}
 		info.users[key] = UserInfo{UID: u.UID, DeviceLimit: u.DeviceLimit}
 		if bucket, ok := info.buckets[key]; ok {
 			setBucket(bucket, u.SpeedLimit)
@@ -161,9 +183,19 @@ func (l *Limiter) RemoveUsers(tag string, keys []string) {
 		info.mu.Lock()
 		defer info.mu.Unlock()
 		for _, key := range keys {
+			info.invalidateLeases(key)
 			delete(info.users, key)
 			info.pruneBucket(key)
 		}
+	}
+}
+
+// Caller holds mu. A late Redis reply must not restore an obsolete grant.
+func (info *InboundInfo) invalidateLeases(key string) {
+	for _, d := range info.devices[key] {
+		d.epoch++
+		d.verifiedUntil = time.Time{}
+		d.deniedSince, d.revoked = time.Time{}, false
 	}
 }
 
@@ -262,6 +294,7 @@ func (l *Limiter) AcquireWithCancel(ctx context.Context, tag, email, ip string, 
 		}
 	}
 	d.pending++
+	epoch := d.epoch
 	buckets := []*rate.Limiter{info.nodeBucket, info.buckets[email]}
 	info.mu.Unlock()
 	admitted := false
@@ -279,35 +312,65 @@ func (l *Limiter) AcquireWithCancel(ctx context.Context, tag, email, ip string, 
 			info.pruneBucket(email)
 		}
 	}()
-	verifiedLease := false
-	if info.global != nil && user.DeviceLimit > 0 {
+	info.mu.Lock()
+	for {
+		if err := ctx.Err(); err != nil {
+			info.mu.Unlock()
+			return nil, nil, err
+		}
+		if current, exists := info.users[email]; !exists || current != user || info.closed || d.epoch != epoch {
+			info.mu.Unlock()
+			return nil, nil, errors.New("device policy changed during admission")
+		}
+		if info.global == nil || user.DeviceLimit == 0 || time.Now().Before(d.verifiedUntil) {
+			break
+		}
+		if wait := d.checking; wait != nil {
+			info.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
+			case <-wait:
+			}
+			info.mu.Lock()
+			continue
+		}
+		// Only one caller checks a given credential and IP. Other devices never
+		// wait for its Redis round trip. Start the local TTL before the request.
+		d.checking = make(chan struct{})
+		started := time.Now()
+		info.mu.Unlock()
 		allowed, err := info.lease(ctx, email, ip, user.DeviceLimit)
+		info.mu.Lock()
+		close(d.checking)
+		d.checking = nil
+		if ctx.Err() != nil || info.closed || d.epoch != epoch {
+			continue
+		}
 		if err != nil {
-			if ctx.Err() != nil || info.global.FailClosed {
+			info.mu.Unlock()
+			if info.global.FailClosed {
 				return nil, nil, fmt.Errorf("global device limit unavailable: %w", err)
 			}
 			log.WithError(err).Warn("Global device limit unavailable; allowing connection")
-		} else if !allowed {
-			return nil, nil, errors.New("global device limit reached")
-		} else {
-			verifiedLease = true
+			info.mu.Lock()
+			if ctx.Err() != nil || info.closed || d.epoch != epoch {
+				continue
+			}
+			break // Fail-open is never evidence for a reusable lease.
 		}
-	}
-	info.mu.Lock()
-	if err := ctx.Err(); err != nil {
-		info.mu.Unlock()
-		return nil, nil, err
-	}
-	if _, exists := info.users[email]; !exists || info.closed {
-		info.mu.Unlock()
-		return nil, nil, errors.New("user is no longer available")
+		if !allowed {
+			d.verifiedUntil = time.Time{}
+			info.mu.Unlock()
+			return nil, nil, errors.New("global device limit reached")
+		}
+		d.deniedSince, d.revoked = time.Time{}, false
+		d.verifiedUntil = info.leaseDeadline(started)
+		break
 	}
 	d.pending--
 	d.active++
 	d.lastSeen = time.Now()
-	if verifiedLease {
-		d.deniedSince, d.revoked = time.Time{}, false
-	}
 	r := &reservation{cancel: cancel}
 	if cancel != nil {
 		if d.reservations == nil {
@@ -426,7 +489,14 @@ func (info *InboundInfo) refreshLeases(ctx context.Context) {
 	}
 }
 
+// Recheck after at most five seconds even if Redis was restarted and
+// discarded all leases. Never reuse a grant for more than one renewal period.
+func (info *InboundInfo) leaseDeadline(start time.Time) time.Time {
+	return start.Add(min(5*time.Second, time.Duration(info.global.Expiry)*time.Second/3))
+}
+
 type leaseRenewal struct {
+	epoch     uint64
 	email, ip string
 	limit     int
 	device    *device
@@ -442,7 +512,7 @@ func (info *InboundInfo) renewLeases(ctx context.Context, now time.Time) {
 		}
 		for ip, d := range ips {
 			if d.active > 0 {
-				active = append(active, leaseRenewal{email, ip, u.DeviceLimit, d})
+				active = append(active, leaseRenewal{d.epoch, email, ip, u.DeviceLimit, d})
 			}
 		}
 	}
@@ -502,13 +572,16 @@ func (info *InboundInfo) applyRenewal(lease leaseRenewal, allowed bool, now time
 	info.mu.Lock()
 	d := info.devices[lease.email][lease.ip]
 	_, exists := info.users[lease.email]
-	if d != lease.device || !exists || info.closed || d.active == 0 {
+	if d != lease.device || !exists || info.closed || d.epoch != lease.epoch || d.active == 0 {
 		info.mu.Unlock()
 		return
 	}
 	if allowed {
 		d.deniedSince, d.revoked = time.Time{}, false
+		d.verifiedUntil = info.leaseDeadline(now)
 	} else {
+		d.epoch++
+		d.verifiedUntil = time.Time{}
 		if d.deniedSince.IsZero() {
 			d.deniedSince = now
 			warn = true

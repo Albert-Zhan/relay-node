@@ -64,7 +64,7 @@ func (c *APIClient) doJSON(method, path string, query url.Values, body, out any,
 		if errors.As(err, &netErr) && netErr.Timeout() {
 			return nil, context.DeadlineExceeded
 		}
-		return nil, errors.New("panel request failed")
+		return nil, api.WrapPanelError(err, c.NodeID, method+" "+path)
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusNotModified && method == http.MethodGet && req.Header.Get("If-None-Match") != "" {
@@ -92,8 +92,14 @@ func (c *APIClient) doJSON(method, path string, query url.Values, body, out any,
 		limit = 16 << 20
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err != nil || int64(len(raw)) > limit {
-		return nil, errors.New("panel response exceeds limit or cannot be read")
+	if err != nil {
+		if req.Context().Err() != nil {
+			return nil, req.Context().Err()
+		}
+		return nil, api.WrapPanelError(err, c.NodeID, method+" "+path)
+	}
+	if int64(len(raw)) > limit {
+		return nil, errors.New("panel response exceeds limit")
 	}
 	if json.Unmarshal(raw, out) != nil {
 		return nil, errors.New("invalid node API response")

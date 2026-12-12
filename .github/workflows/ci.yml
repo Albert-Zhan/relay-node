@@ -105,6 +105,15 @@ jobs:
       - name: Verify release archive
         run: |
           VERSION=ci bash scripts/package.sh
+          VERSION=ci BUILD_TAGS=with_anytls bash scripts/package.sh
+          for flavor in standard anytls; do
+            archive=dist/relay-node-linux-64.zip
+            flag=false
+            if [[ $flavor = anytls ]]; then archive=dist/relay-node-linux-64-anytls.zip; flag=true; fi
+            unzip -p "$archive" relay-node > "$RUNNER_TEMP/node-$flavor"
+            chmod +x "$RUNNER_TEMP/node-$flavor"
+            "$RUNNER_TEMP/node-$flavor" version | grep -F "anytls=$flag"
+          done
           python3 - <<'PYTHON'
           import zipfile
           with zipfile.ZipFile('dist/relay-node-linux-64.zip') as archive:

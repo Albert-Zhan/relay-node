@@ -145,7 +145,7 @@ func recoveryController(t *testing.T) (*Controller, *recoveryUsers) {
 	c.userList, c.nodeInfo = &users, &api.NodeInfo{NodeType: "Vless", TransportProtocol: "tcp", Port: 12345}
 	c.dispatcher = &mydispatcher.DefaultDispatcher{Limiter: limiter.New(), RuleManager: rule.New()}
 	t.Cleanup(func() { c.dispatcher.Limiter.Close() })
-	if err := c.AddInboundLimiter(c.Tag, 0, c.userList, nil); err != nil {
+	if err := c.dispatcher.Limiter.AddInboundLimiter(c.Tag, 0, c.userList, nil); err != nil {
 		t.Fatal(err)
 	}
 	key := c.buildUserTag(&users[0])

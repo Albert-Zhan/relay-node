@@ -11,9 +11,6 @@ import (
 	"github.com/xtls/xray-core/features/inbound"
 	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/proxy"
-
-	"github.com/Albert-Zhan/relay-node/api"
-	"github.com/Albert-Zhan/relay-node/common/limiter"
 )
 
 func (c *Controller) removeInbound(tag string) error {
@@ -145,24 +142,4 @@ func (c *Controller) removeUsers(users []string, tag string) error {
 		}
 	}
 	return nil
-}
-
-func (c *Controller) AddInboundLimiter(tag string, nodeSpeedLimit uint64, userList *[]api.UserInfo, globalDeviceLimitConfig *limiter.GlobalDeviceLimitConfig) error {
-	return c.dispatcher.Limiter.AddInboundLimiter(tag, nodeSpeedLimit, userList, globalDeviceLimitConfig)
-}
-
-func (c *Controller) UpdateInboundLimiter(tag string, updatedUserList *[]api.UserInfo) error {
-	return c.dispatcher.Limiter.UpdateInboundLimiter(tag, updatedUserList)
-}
-
-func (c *Controller) DeleteInboundLimiter(tag string) error {
-	return c.dispatcher.Limiter.DeleteInboundLimiter(tag)
-}
-
-func (c *Controller) GetOnlineDevice(tag string) (*[]api.OnlineUser, error) {
-	return c.dispatcher.Limiter.GetOnlineDevice(tag)
-}
-
-func (c *Controller) UpdateRule(tag string, newRuleList []api.DetectRule) error {
-	return c.dispatcher.RuleManager.UpdateRule(tag, newRuleList)
 }
