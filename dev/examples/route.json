@@ -1,0 +1,6 @@
+{
+  "domainStrategy": "AsIs",
+  "rules": [
+    { "type": "field", "domain": ["full:blocked.example"], "outboundTag": "block" }
+  ]
+}

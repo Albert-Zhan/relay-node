@@ -57,7 +57,7 @@ GOOS=linux GOARCH=arm64 bash scripts/build.sh dist/relay-node-arm64
 VERSION=dev bash scripts/package.sh
 ```
 
-构建注入版本、提交和时间。打包还需 `jq`、`zip`、`sha256sum`，归档包含配置资源和使用文档；`scripts/release-targets.json` 定义文件名。`SOURCE_DATE_EPOCH` 可指定归档时间。
+构建注入版本、提交和时间。打包还需 `jq`、`zip`、`sha256sum`，正式 ZIP 仅发布 Linux amd64、arm64，其他可用平台可按需手动打包。当前 SQLite 依赖不支持 MIPS。归档包含 YAML 模板和使用文档，不附带开发示例或默认离线 Geo 文件；`scripts/release-targets.json` 定义文件名。`SOURCE_DATE_EPOCH` 可指定归档时间。
 
 | 工作流 | 内容 |
 | --- | --- |

@@ -4,7 +4,8 @@ cd "$(dirname "$0")/.."
 
 export GOOS="${GOOS:-$(go env GOOS)}"
 export GOARCH="${GOARCH:-$(go env GOARCH)}"
-key="$GOOS-$GOARCH${GOARM:-}${GOMIPS:-}"
+key="$GOOS-$GOARCH"
+if [[ "$GOARCH" == arm ]]; then key+="${GOARM:-7}"; fi
 name="$(jq -er --arg key "$key" '.[$key].friendlyName' scripts/release-targets.json)"
 stage="$(mktemp -d)"
 archive_work="$(mktemp -d)"
@@ -19,9 +20,11 @@ mkdir -p "$stage/release/config"
 cp release/relay-node.service release/compose.yml "$stage/release/"
 cp release/config/*.yml.example "$stage/release/config/"
 cp release/config/config.yml.example "$stage/config.yml"
-for file in dns.json route.json custom_inbound.json custom_outbound.json rulelist geoip.dat geosite.dat; do
-  cp "release/config/$file" "$stage/$file"
-done
+# Managed routing fetches digest-pinned assets. Offline deployments may
+# explicitly include the repository snapshots without enabling local rules.
+if [[ "${INCLUDE_OFFLINE_GEO:-0}" == 1 ]]; then
+  cp release/config/{geoip,geosite}.dat "$stage/"
+fi
 # Assets come from this commit, avoiding mutable downloads during a release.
 epoch="${SOURCE_DATE_EPOCH:-$(git show -s --format=%ct HEAD)}"
 find "$stage" -exec touch -d "@$epoch" {} +
