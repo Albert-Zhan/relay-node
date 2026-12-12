@@ -8,7 +8,9 @@ AnyTLS 是独立代理协议。节点通过本地 Xray 入站适配复用 `githu
 
 ## 可选构建
 
-AnyTLS 默认不编译到发行二进制。使用构建脚本、直接构建或打包时显式启用：
+Linux 发行包分标准版和 AnyTLS 版。标准版不包含 AnyTLS。amd64 使用 `relay-node-linux-64-anytls.zip`，arm64 使用 `relay-node-linux-arm64-v8a-anytls.zip`。镜像使用对应版本的 `-anytls` 标签。用同一版本的 `SHA256SUMS` 校验下载包，解压后用 `relay-node version` 确认 `anytls=true`。
+
+从源码构建时显式启用该标签。
 
 ```bash
 BUILD_TAGS=with_anytls bash scripts/build.sh
@@ -72,7 +74,7 @@ UDP 使用 sing 的 UoT v2（兼容 v1）封装在 TLS/TCP 会话内，节点只
 
 项目自有文件保持 MPL-2.0。启用 `with_anytls` 会链接 GPL-3.0-or-later 的 sing-anytls 和 sing；分发该组合二进制时需按其 GPL 条款提供许可证及对应源码，不能仅按 MPL-2.0 标注。授权版也不能因为使用 build tag 就免除已链接依赖的条款。
 
-依赖声明及 GPL 全文位于 [licenses/](../licenses/README.md)，发行归档和容器会附带这些文件。对外提供二进制时，应一并提供匹配构建提交的完整源码和依赖获取方式。默认构建不会链接这两个协议依赖，项目未自动修改现有发行版的许可证。
+发布工作流同时提供对应提交的 `relay-node-source.tar.gz`，包含构建脚本及 `go mod vendor` 导出的源码。依赖声明及 GPL 全文位于 [licenses/](../licenses/README.md)，发行归档和容器会附带这些文件。对外提供二进制时，应一并提供匹配构建提交的完整源码和依赖获取方式。默认构建不会链接这两个协议依赖，项目未自动修改现有发行版的许可证。
 
 ## 验证
 

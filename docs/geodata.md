@@ -9,3 +9,5 @@
 在线预检命令、停服要求、自动部署回退和已知 HY2 限制集中在[部署前检查与验收](deployment.md#部署前检查与验收)。GeoIP 仅匹配目标 IP；托管路由保持 `AsIs`，不为 GeoIP 主动解析域名。
 
 面板配置、灰度/回退流程、离线节点确认与旧资源恢复见 [RelayPanel Geo 资源管理](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/geodata.md)。
+
+同一文件的下载和安装串行执行，其他文件可同时处理。轮询时文件标识、大小及修改时间均未变，可复用最近五分钟内的校验结果。激活规则读取资源时仍核对 SHA256。

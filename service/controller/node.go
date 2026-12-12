@@ -59,7 +59,7 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 	if c.dispatcher.Limiter.HasInbound(tag) {
 		return fmt.Errorf("duplicate node listener tag: %s", tag)
 	}
-	if err := c.AddInboundLimiter(tag, node.SpeedLimit, users, c.config.GlobalDeviceLimitConfig); err != nil {
+	if err := c.dispatcher.Limiter.AddInboundLimiter(tag, node.SpeedLimit, users, c.config.GlobalDeviceLimitConfig); err != nil {
 		return err
 	}
 	keys := make([]string, 0, len(*users))
@@ -67,7 +67,7 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 		keys = append(keys, c.buildUserTag(&u))
 	}
 	if err := c.dispatcher.SetUserAccess(tag, keys); err != nil {
-		return errors.Join(err, c.DeleteInboundLimiter(tag))
+		return errors.Join(err, c.dispatcher.Limiter.DeleteInboundLimiter(tag))
 	}
 	c.dispatcher.OpenInbound(tag)
 	var installed handlerPlan
@@ -77,7 +77,7 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 		if removeErr != nil {
 			c.cleanupPlans = append(c.cleanupPlans, installed)
 		}
-		return errors.Join(cause, closeErr, removeErr, c.DeleteInboundLimiter(tag))
+		return errors.Join(cause, closeErr, removeErr, c.dispatcher.Limiter.DeleteInboundLimiter(tag))
 	}
 	if err := c.addOutbound(plan.out); err != nil {
 		return rollback(err)
@@ -95,8 +95,8 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 	if err := c.addNewUser(users, node); err != nil {
 		return rollback(err)
 	}
-	for _, u := range *users {
-		c.trafficUsers[c.buildUserTag(&u)] = u
+	for i, u := range *users {
+		c.trafficUsers[keys[i]] = u
 	}
 	c.stageCertificate(plan)
 	if c.routingConfig != nil {
@@ -133,7 +133,7 @@ func (c *Controller) cleanupHandlers() error {
 // It runs before panel requests, so recovery does not depend on panel uptime.
 func (c *Controller) restoreNode() error {
 	c.nodeDirty = true
-	err := errors.Join(c.cleanupHandlers(), c.DeleteInboundLimiter(c.Tag))
+	err := errors.Join(c.cleanupHandlers(), c.dispatcher.Limiter.DeleteInboundLimiter(c.Tag))
 	if err != nil {
 		return fmt.Errorf("clean up node before recovery: %w", err)
 	}
@@ -141,10 +141,51 @@ func (c *Controller) restoreNode() error {
 	if err := c.installNode(c.nodeInfo, c.userList, c.Tag, c.plan); err != nil {
 		return fmt.Errorf("restore cached node: %w", err)
 	}
-	if err := c.UpdateRule(c.Tag, c.rules); err != nil {
+	if err := c.dispatcher.RuleManager.UpdateRule(c.Tag, c.rules); err != nil {
 		return fmt.Errorf("restore cached rules: %w", err)
 	}
 	c.nodeDirty = false
+	return nil
+}
+
+// If adding a new credential fails, apply removals even after the core rolls
+// back the attempted update. A failed core rollback requires a fresh start.
+func (c *Controller) syncAuthorizedUsers(users *[]api.UserInfo) error {
+	if err := c.syncUsers(users); err != nil {
+		if c.nodeDirty {
+			return errors.Join(err, c.suspendNode())
+		}
+		return errors.Join(err, c.restrictRollbackUsers(users))
+	}
+	return nil
+}
+
+// Keep only the intersection of the old and new credential generations on
+// the running listener. New credentials belong to the candidate configuration.
+// Even a failed bind must roll back to this restricted set.
+func (c *Controller) restrictRollbackUsers(users *[]api.UserInfo) error {
+	if c.userList == users || slices.Equal(*c.userList, *users) {
+		return nil
+	}
+	next := make(map[int]*api.UserInfo, len(*users))
+	for i := range *users {
+		u := &(*users)[i]
+		next[u.UID] = u
+	}
+	kept := make([]api.UserInfo, 0, min(len(*users), len(*c.userList)))
+	for _, old := range *c.userList {
+		if u := next[old.UID]; u != nil && sameUserCredentials(old, *u) {
+			kept = append(kept, *u)
+		}
+	}
+	if slices.Equal(*c.userList, kept) {
+		return nil
+	}
+	// Preserve the last fully acknowledged revision until the whole update succeeds.
+	if err := c.syncUsers(&kept); err != nil {
+		// A partial core update cannot safely serve the former snapshot.
+		return errors.Join(err, c.suspendNode())
+	}
 	return nil
 }
 
@@ -166,7 +207,7 @@ func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) erro
 	if err := c.uninstallNode(oldPlan); err != nil {
 		return errors.Join(fmt.Errorf("remove previous node: %w", err), c.restoreNode())
 	}
-	if err := c.DeleteInboundLimiter(c.Tag); err != nil {
+	if err := c.dispatcher.Limiter.DeleteInboundLimiter(c.Tag); err != nil {
 		return errors.Join(err, c.restoreNode())
 	}
 	c.nodeInfo, c.userList = node, users
@@ -175,7 +216,7 @@ func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) erro
 		return errors.Join(fmt.Errorf("replace node: %w", err), c.restoreNode())
 	}
 	c.plan = plan
-	if err := c.UpdateRule(c.Tag, c.rules); err != nil {
+	if err := c.dispatcher.RuleManager.UpdateRule(c.Tag, c.rules); err != nil {
 		return err
 	}
 	c.nodeDirty = false
@@ -270,7 +311,7 @@ func (c *Controller) syncUsers(users *[]api.UserInfo) error {
 	}
 	c.dispatcher.Limiter.RemoveUsers(c.Tag, keys)
 	changed := append(added, limits...)
-	if err := c.UpdateInboundLimiter(c.Tag, &changed); err != nil {
+	if err := c.dispatcher.Limiter.UpdateInboundLimiter(c.Tag, &changed); err != nil {
 		// Core rollback alone cannot restore removed limiter accounts.
 		c.nodeDirty = true
 		return rollback(err)
@@ -381,7 +422,7 @@ func Restore(server *core.Instance, s Snapshot) *Controller {
 // retain the running node and never call this path.
 func (c *Controller) suspendNode() error {
 	c.suspended = true
-	err := errors.Join(c.cleanupHandlers(), c.DeleteInboundLimiter(c.Tag))
+	err := errors.Join(c.cleanupHandlers(), c.dispatcher.Limiter.DeleteInboundLimiter(c.Tag))
 	c.collectTraffic()
 	c.nodeDirty = err != nil
 	if err == nil {
@@ -406,7 +447,7 @@ func (c *Controller) resumeNode(node *api.NodeInfo, users *[]api.UserInfo) error
 	c.nodeInfo, c.userList, c.plan = node, users, plan
 	err = c.installNode(node, users, c.Tag, plan)
 	if err == nil {
-		err = c.UpdateRule(c.Tag, c.rules)
+		err = c.dispatcher.RuleManager.UpdateRule(c.Tag, c.rules)
 	}
 	if err != nil {
 		cleanupErr := c.suspendNode()

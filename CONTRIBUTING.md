@@ -55,9 +55,11 @@ go test ./common/rule ./common/trafficqueue ./common/limiter ./service/controlle
 VERSION=dev bash scripts/build.sh
 GOOS=linux GOARCH=arm64 bash scripts/build.sh dist/relay-node-arm64
 VERSION=dev bash scripts/package.sh
+VERSION=dev BUILD_TAGS=with_anytls bash scripts/package.sh
+bash scripts/package-source.sh
 ```
 
-构建注入版本、提交和时间。打包还需 `jq`、`zip`、`sha256sum`，正式 ZIP 仅发布 Linux amd64、arm64，其他可用平台可按需手动打包。当前 SQLite 依赖不支持 MIPS。归档包含 YAML 模板和使用文档，不附带开发示例或默认离线 Geo 文件；`scripts/release-targets.json` 定义文件名。`SOURCE_DATE_EPOCH` 可指定归档时间。
+发布时从干净的同一提交构建标准包和 AnyTLS 包。源码归档从 `HEAD` 导出，包含 vendor 依赖，不包含工作区未提交的内容。构建注入版本、提交和时间。打包还需 `jq`、`zip`、`sha256sum`，正式 ZIP 仅发布 Linux amd64、arm64，其他可用平台可按需手动打包。当前 SQLite 依赖不支持 MIPS。归档包含 YAML 模板和使用文档，不附带开发示例或默认离线 Geo 文件；`scripts/release-targets.json` 定义文件名。`SOURCE_DATE_EPOCH` 可指定归档时间。
 
 | 工作流 | 内容 |
 | --- | --- |

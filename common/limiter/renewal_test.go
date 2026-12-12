@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -201,4 +202,76 @@ func TestGlobalIPIdentitySurvivesProtocolCredentialDifferences(t *testing.T) {
 		t.Fatal("same IP across protocols rejected", err)
 	}
 	defer releaseB()
+}
+
+type leaseCounter struct {
+	renewalPipelineHook
+	calls atomic.Int64
+}
+
+func (h *leaseCounter) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if cmd.Name() == "evalsha" {
+			h.calls.Add(1)
+		}
+		return next(ctx, cmd)
+	}
+}
+
+func TestSharedLeaseExpiresAndFollowsPolicy(t *testing.T) {
+	store := miniredis.RunT(t)
+	l := New()
+	defer l.Close()
+	users := []api.UserInfo{{UID: 1, DeviceLimit: 2}}
+	if err := l.AddInboundLimiter("a", 0, &users, &GlobalDeviceLimitConfig{Enable: true, RedisAddr: store.Addr(), Timeout: 1, Expiry: 60, FailClosed: true}); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := l.InboundInfo.Load("a")
+	info := v.(*InboundInfo)
+	hook := new(leaseCounter)
+	info.redis.AddHook(hook)
+	key := userKey("a", users[0])
+	const ip = "192.0.2.1"
+	acquire := func() {
+		_, release, err := l.Acquire(t.Context(), "a", key, ip)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		release()
+	}
+	var wg sync.WaitGroup
+	for range 32 {
+		wg.Go(acquire)
+	}
+	wg.Wait()
+	if got := hook.calls.Load(); got != 1 {
+		t.Fatalf("same IP produced %d requests", got)
+	}
+	info.mu.Lock()
+	info.devices[key][ip].verifiedUntil = time.Now().Add(-time.Second)
+	info.mu.Unlock()
+	acquire()
+	users[0].DeviceLimit = 1
+	if err := l.UpdateInboundLimiter("a", &users); err != nil {
+		t.Fatal(err)
+	}
+	acquire()
+	if got := hook.calls.Load(); got != 3 {
+		t.Fatal("expiry or policy update reused obsolete lease", got)
+	}
+	_, release, err := l.Acquire(t.Context(), "a", key, ip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	store.FlushAll()
+	if ok, e := info.lease(t.Context(), key, "192.0.2.2", 1); !ok || e != nil {
+		t.Fatal(e)
+	}
+	info.renewLeases(t.Context(), time.Now())
+	if _, stop, err := l.Acquire(t.Context(), "a", key, ip); err == nil {
+		stop()
+		t.Fatal("denial did not invalidate cached grant")
+	}
 }

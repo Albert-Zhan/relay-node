@@ -121,3 +121,47 @@ func TestGeoCacheCleanupProtectsLiveBindings(t *testing.T) {
 		t.Fatal("rollback cache removed")
 	}
 }
+
+func TestResourceReservationsAreIndependentAndCancelable(t *testing.T) {
+	t.Setenv("XRAY_LOCATION_ASSET", t.TempDir())
+	raw := []byte("geo test")
+	sum := sha256.Sum256(raw)
+	sha := hex.EncodeToString(sum[:])
+	cfg := testRoutingConfig()
+	cfg.GeoIP = &Asset{SHA256: sha, Managed: true}
+	blocked, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	done := make(chan error, 1)
+	go func() {
+		done <- EnsureResources(t.Context(), cfg, func(context.Context, string) (io.ReadCloser, error) {
+			close(blocked)
+			<-release
+			return io.NopCloser(bytes.NewReader(raw)), nil
+		})
+	}()
+	select {
+	case <-blocked:
+	case e := <-done:
+		t.Fatal(e)
+	case <-time.After(time.Second):
+		t.Fatal("download did not start")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if err := EnsureResources(ctx, testRoutingConfig(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureResources(ctx, cfg, nil); err != context.DeadlineExceeded {
+		t.Fatalf("blocked waiter: %v", err)
+	}
+	release <- struct{}{}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(assetRoot(), "egress-assets", sha+".dat"), []byte("truncated"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureResources(t.Context(), cfg, nil); err == nil {
+		t.Fatal("changed cache entry was trusted")
+	}
+}

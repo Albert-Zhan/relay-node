@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"testing"
+	"time"
 
 	"github.com/Albert-Zhan/relay-node/api"
 )
@@ -53,5 +54,18 @@ func TestTunnelListenerAcknowledgementRequiresReadyInbound(t *testing.T) {
 		if !dirty && (capture.status.ListenIPVersion != 1 || capture.status.ListenIP != "10.200.0.2") {
 			t.Fatal("ready listener was not acknowledged", capture.status)
 		}
+	}
+}
+
+func TestExpiredCertificateNeverAcknowledgesListener(t *testing.T) {
+	c, _, client := trafficController(t)
+	capture := &runtimeCapture{fakeAPI: client}
+	c.apiClient = capture
+	c.nodeInfo = &api.NodeInfo{StatusVersion: 1, Certificate: &api.CertificateReference{ID: 5, Revision: 3}}
+	c.running = true
+	c.plan = &handlerPlan{certificate: &api.CertificateStatus{ID: 5, Revision: 3, ExpiresAt: time.Now().Add(-time.Second)}}
+	c.reportRuntimeContext(t.Context())
+	if capture.status.State != "waiting_certificate" || capture.status.ListenerReady || c.certificateCurrent(c.nodeInfo) {
+		t.Fatal("expired TLS listener acknowledged", capture.status)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
@@ -92,9 +93,19 @@ func (c *Controller) flushDurableTraffic(ctx context.Context, transport api.API)
 		c.storageError = "traffic_queue_write_failed"
 	}
 	sent := 0
-	for range 20 {
+	// The caller budgets three seconds for reports. Keep a second ceiling
+	// for fast local panels and shutdown callers without a deadline.
+	const maxBatchesPerFlush = 256
+	deadline, bounded := ctx.Deadline()
+	var lastBatch time.Duration
+	for range maxBatchesPerFlush {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(stageErr, err)
+		}
+		// Defer the next batch if the previous round trip would no longer fit.
+		started := time.Now()
+		if bounded && sent > 0 && deadline.Sub(started) <= lastBatch {
+			break
 		}
 		batch, err := c.trafficQueue.Peek(c.Identity())
 		if err != nil {
@@ -121,6 +132,7 @@ func (c *Controller) flushDurableTraffic(ctx context.Context, transport api.API)
 			c.storageError = "traffic_queue_ack_failed"
 			return errors.Join(stageErr, err)
 		}
+		lastBatch = time.Since(started)
 		sent++
 	}
 	// Acknowledgements may have freed enough capacity to save the previously
