@@ -21,7 +21,7 @@ REALITY 支持 TCP/RAW、gRPC 和 XHTTP。传统 SS 多端口、TUIC、`h2/http`
 
 ## 快速开始
 
-构建需要 Go 1.27，工具链版本以 [go.mod](go.mod) 为准。运行节点无需安装 Go。
+构建需要 Go 1.27，工具链版本以 [go.mod](https://github.com/Albert-Zhan/relay-node/blob/main/go.mod) 为准。运行节点无需安装 Go。
 
 ```bash
 git clone https://github.com/Albert-Zhan/relay-node.git
@@ -71,7 +71,7 @@ bash scripts/test.sh
 bash scripts/security.sh
 ```
 
-代码结构、验证和发布见[贡献指南](CONTRIBUTING.md)，本地调试见[模拟面板](dev/README.md)。
+代码结构、验证和发布见[贡献指南](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md)，本地调试见[模拟面板](https://github.com/Albert-Zhan/relay-node/blob/main/dev/README.md)。
 
 本项目采用 [MPL-2.0](LICENSE)。感谢 XrayR、Xray-core、SSPanel-UIM 及相关依赖的维护者。
 

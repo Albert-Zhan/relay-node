@@ -4,7 +4,7 @@
 
 AnyTLS 是独立代理协议。节点通过本地 Xray 入站适配复用 `github.com/anytls/sing-anytls v0.0.13` 的会话、协议协商和 padding 实现，逻辑流继续进入现有的路由、用户限速、设备限制、规则审计和流量计量。无需修改 Xray-core，也不需要 CGO。
 
-依赖固定在 [third_party/sing-anytls](../third_party/sing-anytls/)，通过 `replace` 使用保留上游许可证的本地副本；其中包含连接关闭状态、连接池回调及版本协商的同步修复，避免上游 v0.0.13 在并发读写和关闭时的数据竞态。升级时保留回归测试并重新执行 race 检查。
+依赖固定在 [third_party/sing-anytls](https://github.com/Albert-Zhan/relay-node/tree/main/third_party/sing-anytls)，通过 `replace` 使用保留上游许可证的本地副本；其中包含连接关闭状态、连接池回调及版本协商的同步修复，避免上游 v0.0.13 在并发读写和关闭时的数据竞态。升级时保留回归测试并重新执行 race 检查。
 
 ## 可选构建
 
@@ -72,7 +72,7 @@ UDP 使用 sing 的 UoT v2（兼容 v1）封装在 TLS/TCP 会话内，节点只
 
 项目自有文件保持 MPL-2.0。启用 `with_anytls` 会链接 GPL-3.0-or-later 的 sing-anytls 和 sing；分发该组合二进制时需按其 GPL 条款提供许可证及对应源码，不能仅按 MPL-2.0 标注。授权版也不能因为使用 build tag 就免除已链接依赖的条款。
 
-依赖声明及 GPL 全文位于 [licenses/](../licenses/)，发行归档和容器会附带这些文件。对外提供二进制时，应一并提供匹配构建提交的完整源码和依赖获取方式。默认构建不会链接这两个协议依赖，项目未自动修改现有发行版的许可证。
+依赖声明及 GPL 全文位于 [licenses/](../licenses/README.md)，发行归档和容器会附带这些文件。对外提供二进制时，应一并提供匹配构建提交的完整源码和依赖获取方式。默认构建不会链接这两个协议依赖，项目未自动修改现有发行版的许可证。
 
 ## 验证
 

@@ -23,7 +23,7 @@ REALITY supports TCP/RAW, gRPC and XHTTP. Traditional multi-port Shadowsocks, TU
 
 For AnyTLS, build with `BUILD_TAGS=with_anytls bash scripts/build.sh`. This opt-in links GPL-3.0-or-later dependencies; see [AnyTLS integration and distribution](docs/anytls.md).
 
-Build with Go 1.27 and the toolchain declared in [go.mod](go.mod). The node runtime does not require Go.
+Build with Go 1.27 and the toolchain declared in [go.mod](https://github.com/Albert-Zhan/relay-node/blob/main/go.mod). The node runtime does not require Go.
 
 ```bash
 git clone https://github.com/Albert-Zhan/relay-node.git
@@ -75,6 +75,6 @@ bash scripts/test.sh
 bash scripts/security.sh
 ```
 
-See [contributing](CONTRIBUTING.md) for code structure, validation and releases, and the [mock panel](dev/README.md) for local debugging.
+See [contributing](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md) for code structure, validation and releases, and the [mock panel](https://github.com/Albert-Zhan/relay-node/blob/main/dev/README.md) for local debugging.
 
 Licensed under [MPL-2.0](LICENSE). Thanks to the maintainers of XrayR, Xray-core, SSPanel-UIM and their dependencies.
