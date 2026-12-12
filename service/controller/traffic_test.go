@@ -20,9 +20,9 @@ type fakeAPI struct {
 func (*fakeAPI) GetNodeInfo() (*api.NodeInfo, error)           { return nil, nil }
 func (*fakeAPI) GetUserList() (*[]api.UserInfo, error)         { return nil, nil }
 func (*fakeAPI) ReportNodeOnlineUsers(*[]api.OnlineUser) error { return nil }
-func (f *fakeAPI) ReportUserTraffic(b *[]api.UserTraffic) error {
+func (f *fakeAPI) ReportTrafficBatch(_ string, b []api.UserTraffic) error {
 	if f.report != nil {
-		return f.report(b)
+		return f.report(&b)
 	}
 	return nil
 }
@@ -294,3 +294,35 @@ func BenchmarkUserNotModified(b *testing.B) {
 }
 
 func (c *Controller) flushTraffic() error { return c.flushTrafficContext(context.Background()) }
+
+type retryTrafficClient struct {
+	*fakeAPI
+	ids     []string
+	amounts []int64
+}
+
+func (f *retryTrafficClient) ReportTrafficBatch(id string, rows []api.UserTraffic) error {
+	f.ids = append(f.ids, id)
+	f.amounts = append(f.amounts, rows[0].Upload)
+	if len(f.ids) == 1 {
+		return errors.New("lost reply")
+	}
+	return nil
+}
+
+func TestMemoryBatchRetryKeepsIDAndSeparatesNewCounters(t *testing.T) {
+	c, _, f := trafficController(t)
+	retry := &retryTrafficClient{fakeAPI: f}
+	c.apiClient = retry
+	c.pending[1] = api.UserTraffic{UID: 1, Upload: 25}
+	if c.flushTraffic() == nil {
+		t.Fatal("expected failure")
+	}
+	c.AdoptTraffic([]api.UserTraffic{{UID: 1, Upload: 4}})
+	if err := c.flushTraffic(); err != nil || len(c.pending) != 0 {
+		t.Fatal(c.pending, err)
+	}
+	if len(retry.ids) != 3 || retry.ids[0] == "" || retry.ids[0] != retry.ids[1] || retry.ids[1] == retry.ids[2] || retry.amounts[0] != 25 || retry.amounts[1] != 25 || retry.amounts[2] != 4 {
+		t.Fatal(retry.ids, retry.amounts)
+	}
+}

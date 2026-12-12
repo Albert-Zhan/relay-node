@@ -31,6 +31,13 @@ func TestManagedGeoIPCompilationAndDownloadIntegrity(t *testing.T) {
 	sha := hex.EncodeToString(sum[:])
 	cfg := testRoutingConfig()
 	cfg.GeoIP = &Asset{SHA256: sha, Managed: true}
+	// Even an exact root-level file belongs to custom routes, not panel-managed policies.
+	if err := os.WriteFile(filepath.Join(root, "geoip.dat"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prepareAssetKind(t.Context(), cfg.GeoIP, "geoip"); err == nil {
+		t.Fatal("unmanaged root asset used before authorized download")
+	}
 	cfg.Rules[0].MatchType = "geoip"
 	cfg.Rules[0].Value = "cn"
 	var calls atomic.Int32

@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"uuid"
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
@@ -91,7 +92,17 @@ func (c *Controller) flushTrafficContext(ctx context.Context) error {
 	}
 	if c.config.DisableUploadTraffic {
 		clear(c.pending)
+		c.memoryBatch = nil
 		return nil
+	}
+	// Embedded users may omit the SQLite queue. Keep the exact body and ID
+	// across retries even if more counters arrive after an ambiguous response.
+	if batch := c.memoryBatch; batch != nil {
+		if err := sendWithoutStateLock(c, func() error { return client.ReportTrafficBatch(batch.ID, batch.Rows) }); err != nil {
+			return err
+		}
+		c.deductTraffic(batch.Rows)
+		c.memoryBatch = nil
 	}
 	snapshot := c.pendingTraffic()
 	for len(snapshot) > 0 {
@@ -102,7 +113,9 @@ func (c *Controller) flushTrafficContext(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := sendWithoutStateLock(c, func() error { return client.ReportUserTraffic(&batch) }); err != nil {
+		id := uuid.NewV4().String()
+		if err := sendWithoutStateLock(c, func() error { return client.ReportTrafficBatch(id, batch) }); err != nil {
+			c.memoryBatch = &trafficqueue.Batch{ID: id, Rows: batch}
 			return err
 		}
 		snapshot = c.consumeTraffic(snapshot, batch)

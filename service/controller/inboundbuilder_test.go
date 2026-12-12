@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/Albert-Zhan/relay-node/api"
-	"github.com/Albert-Zhan/relay-node/common/mylego"
 	. "github.com/Albert-Zhan/relay-node/service/controller"
 )
 
@@ -19,16 +18,7 @@ func TestBuildVmess(t *testing.T) {
 		Path:              "v2ray",
 		EnableTLS:         false,
 	}
-	certConfig := &mylego.CertConfig{
-		CertMode:   "http",
-		CertDomain: "test.test.tk",
-		Provider:   "alidns",
-		Email:      "test@gmail.com",
-	}
-	config := &Config{
-		CertConfig: certConfig,
-	}
-	_, err := InboundBuilder(config, nodeInfo, "test_tag")
+	_, err := InboundBuilder(&Config{}, nodeInfo, "test_tag")
 	if err != nil {
 		t.Error(err)
 	}
@@ -44,20 +34,7 @@ func TestBuildTrojan(t *testing.T) {
 		Path:              "v2ray",
 		EnableTLS:         false,
 	}
-	DNSEnv := make(map[string]string)
-	DNSEnv["ALICLOUD_ACCESS_KEY"] = "aaa"
-	DNSEnv["ALICLOUD_SECRET_KEY"] = "bbb"
-	certConfig := &mylego.CertConfig{
-		CertMode:   "dns",
-		CertDomain: "trojan.test.tk",
-		Provider:   "alidns",
-		Email:      "test@gmail.com",
-		DNSEnv:     DNSEnv,
-	}
-	config := &Config{
-		CertConfig: certConfig,
-	}
-	_, err := InboundBuilder(config, nodeInfo, "test_tag")
+	_, err := InboundBuilder(&Config{}, nodeInfo, "test_tag")
 	if err != nil {
 		t.Error(err)
 	}
@@ -75,20 +52,7 @@ func TestBuildSS(t *testing.T) {
 		Path:              "v2ray",
 		EnableTLS:         false,
 	}
-	DNSEnv := make(map[string]string)
-	DNSEnv["ALICLOUD_ACCESS_KEY"] = "aaa"
-	DNSEnv["ALICLOUD_SECRET_KEY"] = "bbb"
-	certConfig := &mylego.CertConfig{
-		CertMode:   "dns",
-		CertDomain: "trojan.test.tk",
-		Provider:   "alidns",
-		Email:      "test@me.com",
-		DNSEnv:     DNSEnv,
-	}
-	config := &Config{
-		CertConfig: certConfig,
-	}
-	_, err := InboundBuilder(config, nodeInfo, "test_tag")
+	_, err := InboundBuilder(&Config{}, nodeInfo, "test_tag")
 	if err != nil {
 		t.Error(err)
 	}

@@ -11,7 +11,7 @@ var (
 	commit    = "unknown"
 	buildTime = "unknown"
 	codename  = "RelayNode"
-	intro     = "RelayPanel / SSPanel node backend powered by Xray-core"
+	intro     = "RelayPanel node backend powered by Xray-core"
 )
 
 func init() {

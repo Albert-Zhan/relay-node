@@ -51,16 +51,17 @@ func TestManagedEgressRealProxyPoliciesAndLiveUpdate(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/mod_mu/nodes/1/info":
-			json.MarshalWrite(w, map[string]any{"ret": 1, "data": map[string]any{"sort": 11, "custom_config": map[string]any{"offset_port_node": port, "network": "tcp", "enable_vless": true}, "extensions": map[string]any{"relay_node": map[string]any{"version": 1, "routing_version": 1}}}})
-		case "/mod_mu/users":
-			json.MarshalWrite(w, map[string]any{"ret": 1, "data": []any{map[string]any{"id": 1, "uuid": testUUID, "node_iplimit": 1}}})
+		case "/api/node/v1/nodes/1/info":
+			json.MarshalWrite(w, map[string]any{"ok": true, "data": map[string]any{"sort": 11, "custom_config": map[string]any{"offset_port_node": port, "network": "tcp", "enable_vless": true}, "extensions": map[string]any{"relay_node": map[string]any{"version": 1, "routing_version": 1}}}})
+		case "/api/node/v1/users":
+			json.MarshalWrite(w, map[string]any{"ok": true, "data": []any{map[string]any{"id": 1, "uuid": testUUID, "node_iplimit": 1}}})
 		case "/api/node/v1/routing":
 			cfg := wanted.Load()
 			json.MarshalWrite(w, egress.Bundle{Revision: cfg.Revision(), Config: *cfg})
-		case "/mod_mu/users/traffic":
+		case "/api/node/v1/traffic":
 			var input struct {
-				Data []api.UserTraffic `json:"data"`
+				BatchID string            `json:"batch_id"`
+				Data    []api.UserTraffic `json:"data"`
 			}
 			if err := json.UnmarshalRead(r.Body, &input); err != nil {
 				t.Error(err)
@@ -69,11 +70,13 @@ func TestManagedEgressRealProxyPoliciesAndLiveUpdate(t *testing.T) {
 				uploaded.Add(row.Upload)
 				downloaded.Add(row.Download)
 			}
-			json.MarshalWrite(w, map[string]any{"ret": 1, "data": []any{}})
+
+			json.MarshalWrite(w, map[string]any{"ok": true, "batch_id": input.BatchID})
+			return
 		case "/api/node/v1/probe-jobs":
 			json.MarshalWrite(w, map[string]any{"items": []any{}})
 		default:
-			json.MarshalWrite(w, map[string]any{"ret": 1, "data": []any{}})
+			json.MarshalWrite(w, map[string]any{"ok": true, "data": []any{}})
 		}
 	}))
 	defer server.Close()

@@ -39,7 +39,7 @@ if "${compose[@]}" run --rm --no-deps --entrypoint sh relay-node -c 'touch /usr/
   echo 'container root filesystem was writable' >&2
   exit 1
 fi
-# The test panel exposes loopback-only SSPanel endpoints. Host networking lets the
+# The test panel exposes loopback-only RelayPanel endpoints. Host networking lets the
 # container reach that panel and bind the dynamically configured proxy port.
 go build -o "$work/mockpanel" ./tools/mockpanel
 "$work/mockpanel" -listen 127.0.0.1:19897 -port 18086 >"$work/mockpanel.log" 2>&1 &

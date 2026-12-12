@@ -2,6 +2,7 @@ package panel
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"time"
 
@@ -44,13 +45,16 @@ func (c *Config) Validate() error {
 		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 			return fmt.Errorf("node %d: ApiHost must be an HTTP(S) URL", i)
 		}
+		if u.Scheme == "http" && u.Hostname() != "localhost" && !net.ParseIP(u.Hostname()).IsLoopback() {
+			return fmt.Errorf("node %d: ApiHost requires HTTPS outside loopback", i)
+		}
 		cfg.APIHost = u.Scheme + "://" + u.Host
 		if cfg.NodeID <= 0 || cfg.Key == "" {
 			return fmt.Errorf("node %d: NodeID and ApiKey are required", i)
 		}
 		identity := fmt.Sprintf("%s|%d", cfg.APIHost, cfg.NodeID)
 		if seen[identity] {
-			return fmt.Errorf("node %d: duplicate SSPanel node", i)
+			return fmt.Errorf("node %d: duplicate RelayPanel node", i)
 		}
 		seen[identity] = true
 		defaults := controllerConfigWithDefaults(node.ControllerConfig)

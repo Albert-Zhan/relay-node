@@ -12,7 +12,6 @@ import (
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/common/managedcert"
-	"github.com/Albert-Zhan/relay-node/common/mylego"
 )
 
 func (c *Controller) certificateConfig(node *api.NodeInfo, locked bool) (*Config, *api.CertificateStatus, error) {
@@ -57,10 +56,7 @@ func (c *Controller) certificateConfig(node *api.NodeInfo, locked bool) (*Config
 		c.logger.WithField("reason", material.Warning).Warn("Managed certificate update failed; retaining the previous valid version")
 	}
 	copy := *c.config
-	copy.CertConfig = &mylego.CertConfig{CertMode: "file", CertFile: material.CertFile, KeyFile: material.KeyFile}
-	if c.config.CertConfig != nil {
-		copy.CertConfig.RejectUnknownSni = c.config.CertConfig.RejectUnknownSni
-	}
+	copy.certificate = &material
 	return &copy, &material.Status, nil
 }
 

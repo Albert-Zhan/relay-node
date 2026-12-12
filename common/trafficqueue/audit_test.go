@@ -21,7 +21,7 @@ func TestAuditQuotaIsolationIdentityAndAcknowledgement(t *testing.T) {
 	if err = q.EnqueueAudit("panel|1", []api.DetectResult{event}); err != ErrFull {
 		t.Fatal(err)
 	}
-	if err = q.Enqueue("panel|1", "legacy", []api.UserTraffic{{UID: 1, Upload: 7}}); err != nil {
+	if err = q.Enqueue("panel|1", "v1", []api.UserTraffic{{UID: 1, Upload: 7}}); err != nil {
 		t.Fatal("audit full consumed traffic quota", err)
 	}
 	q.Close()

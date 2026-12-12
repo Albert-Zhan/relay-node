@@ -2,15 +2,16 @@ package controller
 
 import (
 	"github.com/Albert-Zhan/relay-node/common/limiter"
-	"github.com/Albert-Zhan/relay-node/common/mylego"
+	"github.com/Albert-Zhan/relay-node/common/managedcert"
 )
 
 type Config struct {
-	AllowPrivateIP          bool                             `mapstructure:"AllowPrivateIP"`
-	ListenIP                string                           `mapstructure:"ListenIP"`
-	SendIP                  string                           `mapstructure:"SendIP"`
-	UpdatePeriodic          int                              `mapstructure:"UpdatePeriodic"`
-	CertConfig              *mylego.CertConfig               `mapstructure:"CertConfig"`
+	AllowPrivateIP          bool   `mapstructure:"AllowPrivateIP"`
+	ListenIP                string `mapstructure:"ListenIP"`
+	SendIP                  string `mapstructure:"SendIP"`
+	UpdatePeriodic          int    `mapstructure:"UpdatePeriodic"`
+	certificate             *managedcert.Material
+	RejectUnknownSNI        bool                             `mapstructure:"RejectUnknownSni"`
 	DNSType                 string                           `mapstructure:"DNSType"`
 	DisableUploadTraffic    bool                             `mapstructure:"DisableUploadTraffic"`
 	DisableGetRule          bool                             `mapstructure:"DisableGetRule"`

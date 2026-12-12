@@ -2,7 +2,7 @@
 
 [English](README-en.md)
 
-基于 Xray-core 的节点后端，与 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 配套，也支持 SSPanel-UIM WebAPI。节点填写面板地址、API 密钥和节点 ID，协议、端口、用户及限制由面板下发。
+基于 Xray-core 的节点后端，与 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 配套，使用节点 API v1。节点填写面板地址、API 密钥和节点 ID，协议、端口、用户及限制由面板下发。
 
 RelayNode 负责代理转发、用户策略、流量与在线 IP 上报；搭配 RelayPanel 可使用托管证书、访问审计、幂等计量和运行状态确认。
 
@@ -17,11 +17,11 @@ RelayNode 负责代理转发、用户策略、流量与在线 IP 上报；搭配
 | AnyTLS（可选构建） | TCP/RAW + TLS，多用户认证、连接复用、UDP-over-TCP；需 `with_anytls` |
 | SS2022 | AES-128 / AES-256，多用户 TCP / UDP |
 
-REALITY 支持 TCP/RAW、gRPC 和 XHTTP。传统 SS 多端口、TUIC、`h2/http` 传输和 `security: xtls` 不支持。具体组合与面板字段见[面板对接](docs/sspanel.md)，HY2 的已知上游竞态见[部署前验收](docs/deployment.md#hy2-已知限制)。
+REALITY 支持 TCP/RAW、gRPC 和 XHTTP。传统 SS 多端口、TUIC、`h2/http` 传输和 `security: xtls` 不支持。具体组合与面板字段见[面板对接](docs/relaypanel.md)，HY2 的已知上游竞态见[部署前验收](docs/deployment.md#hy2-已知限制)。
 
 ## 快速开始
 
-构建需要 Go 1.27，工具链版本以 [go.mod](go.mod) 为准。运行节点无需安装 Go。
+构建需要 Go 1.27，工具链版本以 [go.mod](https://github.com/Albert-Zhan/relay-node/blob/main/go.mod) 为准。运行节点无需安装 Go。
 
 ```bash
 git clone https://github.com/Albert-Zhan/relay-node.git
@@ -38,7 +38,7 @@ ApiKey: CHANGE_ME
 NodeID: 1
 ```
 
-`ApiKey` 使用 RelayPanel 的节点接入密钥，或 SSPanel WebAPI 的 `muKey`。普通 TLS 节点需要在面板绑定证书，或准备本地证书，见[证书管理](docs/certificates.md)。然后校验并启动：
+`ApiKey` 使用 RelayPanel 为该节点生成的独立接入密钥。普通 TLS 节点需先在面板[绑定证书](docs/certificates.md)。从旧版本迁移时，请先核对[配套升级步骤](docs/deployment.md#升级到节点-api-v1)。校验并启动节点。
 
 ```bash
 ./dist/relay-node -c config.yml --check
@@ -55,9 +55,9 @@ NodeID: 1
 | --- | --- |
 | [部署说明](docs/deployment.md) | systemd、Docker、目录与备份 |
 | [配置参考](docs/configuration.md) | 接入字段、多节点、进程参数、DNS 与路由 |
-| [面板对接](docs/sspanel.md) | RelayPanel、SSPanel-UIM、协议与传输 |
+| [面板对接](docs/relaypanel.md) | RelayPanel 接口、协议与传输 |
 | [使用说明](docs/usage.md) | 命令、配置同步、重载与停止 |
-| [证书管理](docs/certificates.md) | 面板托管、本地文件与 ACME |
+| [证书管理](docs/certificates.md) | 面板绑定、轮换与节点缓存 |
 | [托管出站与分流](docs/egress.md) | 出站、网站分流、发布确认与 HTTPS 检测 |
 | [Geo 资源](docs/geodata.md) | 数据来源、固定版本下载与缓存清理 |
 | [部署前验收](docs/deployment.md#部署前检查与验收) | 配套能力、在线预检与已知限制 |
@@ -71,7 +71,7 @@ bash scripts/test.sh
 bash scripts/security.sh
 ```
 
-代码结构、验证和发布见[贡献指南](CONTRIBUTING.md)，本地调试见[模拟面板](dev/README.md)。
+代码结构、验证和发布见[贡献指南](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md)，本地调试见[模拟面板](https://github.com/Albert-Zhan/relay-node/blob/main/dev/README.md)。
 
 本项目采用 [MPL-2.0](LICENSE)。感谢 XrayR、Xray-core、SSPanel-UIM 及相关依赖的维护者。
 

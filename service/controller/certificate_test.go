@@ -16,15 +16,13 @@ import (
 	ctls "github.com/xtls/xray-core/transport/internet/tls"
 
 	"github.com/Albert-Zhan/relay-node/api"
-	"github.com/Albert-Zhan/relay-node/common/mylego"
+	"github.com/Albert-Zhan/relay-node/common/managedcert"
 )
 
-func TestSuspendedNodeDoesNotRebuildFromCertificateChanges(t *testing.T) {
-	c := &Controller{suspended: true,
-		config:   &Config{CertConfig: &mylego.CertConfig{CertMode: "file", CertFile: filepath.Join(t.TempDir(), "not-installed.pem")}},
-		nodeInfo: &api.NodeInfo{NodeType: "Trojan", Port: 12345, EnableTLS: true, TransportProtocol: "tcp"}}
-	if err := c.certMonitor(); err != nil {
-		t.Fatal("suspended node attempted certificate work:", err)
+func TestTLSWithoutPanelMaterialCannotStart(t *testing.T) {
+	n := &api.NodeInfo{NodeType: "Trojan", Port: 12345, EnableTLS: true, TransportProtocol: "tcp"}
+	if _, err := InboundBuilder(&Config{}, n, "test"); err == nil {
+		t.Fatal("unbound TLS listener accepted")
 	}
 }
 
@@ -54,7 +52,7 @@ func TestCertificateSnapshotsValidateAndDetectRotation(t *testing.T) {
 		}
 	}
 	writePair(1)
-	c := &Controller{config: &Config{ListenIP: "127.0.0.1", CertConfig: &mylego.CertConfig{CertMode: "file", CertFile: certPath, KeyFile: keyPath}}}
+	c := &Controller{config: &Config{ListenIP: "127.0.0.1", certificate: &managedcert.Material{CertFile: certPath, KeyFile: keyPath}}}
 	node := &api.NodeInfo{NodeType: "Trojan", Port: 12345, EnableTLS: true, TransportProtocol: "tcp"}
 	old, err := c.prepareNode(node, "test")
 	if err != nil {
@@ -89,14 +87,5 @@ func TestCertificateSnapshotsValidateAndDetectRotation(t *testing.T) {
 	}
 	if len(certificate.Certificate) == 0 || len(certificate.Key) == 0 {
 		t.Fatal("cached certificate was lost")
-	}
-}
-
-func TestCertificateCheckCannotActivateNodeWaitingForRouting(t *testing.T) {
-	c := &Controller{waitingRouting: true,
-		config:   &Config{CertConfig: &mylego.CertConfig{CertMode: "file", CertFile: filepath.Join(t.TempDir(), "not-installed.pem")}},
-		nodeInfo: &api.NodeInfo{NodeType: "Trojan", Port: 12345, EnableTLS: true, TransportProtocol: "tcp"}}
-	if err := c.certMonitor(); err != nil {
-		t.Fatal("routing recovery must precede certificate work:", err)
 	}
 }

@@ -23,9 +23,6 @@ func TestInitTemplatesUseAutomaticProtocolAndDefaults(t *testing.T) {
 		if node.ApiConfig.NodeID != 1 || node.ControllerConfig.ListenIP != "0.0.0.0" || node.ControllerConfig.UpdatePeriodic != 60 || cfg.ConnectionConfig.ConnIdle != 30 {
 			t.Fatal("configuration lost defaults")
 		}
-		if node.ControllerConfig.CertConfig.CertFile != filepath.Join(filepath.Dir(file), "certs", "1", "fullchain.pem") {
-			t.Fatal("unexpected certificate convention")
-		}
 		if info, err := os.Stat(file); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {
 			t.Fatal("unsafe file permissions")
 		}

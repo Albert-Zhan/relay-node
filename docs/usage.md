@@ -50,6 +50,6 @@ docker compose stop --timeout 90 relay-node
 docker compose logs --tail 100 -f relay-node
 ```
 
-SIGINT / SIGTERM 停止轮询与受控连接，采集计量并尝试最终上报。多节点及 ACME 操作可能延长停止时间。持久队列、重试与数据边界见[计量与运行状态](reliability.md)。
+SIGINT / SIGTERM 停止轮询与受控连接，采集计量并尝试最终上报。多节点的最终上报可能延长停止时间。持久队列、重试与数据边界见[计量与运行状态](reliability.md)。
 
 来源 IP 数不等于物理设备数；Node 采样保留近期来源 IP，面板展示最近 180 秒收到的记录，详见[在线记录](reliability.md#在线记录)。访问审计匹配连接目标，规则和日志在 [RelayPanel](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/detection.md) 管理。普通日志不记录面板正文、API 密钥和用户凭据，`Log.Level: debug` 也不启用 HTTP 抓包。

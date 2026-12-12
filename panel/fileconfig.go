@@ -4,14 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 
 	"github.com/Albert-Zhan/relay-node/api"
-	"github.com/Albert-Zhan/relay-node/common/mylego"
 	"github.com/Albert-Zhan/relay-node/service/controller"
 )
 
-// Connection is everything a node needs to discover its SSPanel configuration.
+// Connection is everything a node needs to discover its RelayPanel configuration.
 type Connection struct {
 	APIHost string `mapstructure:"ApiHost"`
 	Key     string `mapstructure:"ApiKey"`
@@ -73,14 +71,6 @@ func (f *FileConfig) RuntimeConfig(directory string) (*Config, error) {
 		if f.Backend != nil {
 			*backend = f.Backend.Controller
 			client.Timeout, client.RuleListPath = f.Backend.RequestTimeout, resolve(f.Backend.RuleListPath)
-		}
-		if backend.CertConfig == nil {
-			certDir := filepath.Join(directory, "certs", strconv.Itoa(node.NodeID))
-			backend.CertConfig = &mylego.CertConfig{CertMode: "file", CertFile: filepath.Join(certDir, "fullchain.pem"), KeyFile: filepath.Join(certDir, "privkey.pem")}
-		} else {
-			certificate := *backend.CertConfig
-			certificate.CertFile, certificate.KeyFile = resolve(certificate.CertFile), resolve(certificate.KeyFile)
-			backend.CertConfig = &certificate
 		}
 		c.NodesConfig = append(c.NodesConfig, &NodesConfig{ApiConfig: client, ControllerConfig: backend})
 	}
