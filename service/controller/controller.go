@@ -11,7 +11,6 @@ import (
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
 	"github.com/Albert-Zhan/relay-node/common/egress"
-	"github.com/Albert-Zhan/relay-node/common/mylego"
 	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
 	log "github.com/sirupsen/logrus"
 	"github.com/xtls/xray-core/core"
@@ -229,7 +228,6 @@ func (c *Controller) run() {
 	defer c.wg.Done()
 	schedule := newPollSchedule(time.Duration(c.config.UpdatePeriodic)*time.Second, c.Identity()+"|configuration")
 	defer schedule.Stop()
-	lastCert := time.Now()
 	for schedule.Wait(c.ctx) {
 		err := c.nodeInfoMonitor()
 		if err == nil || !c.RoutingPending() {
@@ -244,12 +242,7 @@ func (c *Controller) run() {
 		if err != nil {
 			c.logger.WithError(err).Warn("Configuration sync failed; will retry")
 		}
-		if c.ctx.Err() == nil && time.Since(lastCert) >= time.Duration(c.config.UpdatePeriodic)*time.Minute {
-			if err := c.certMonitor(); err != nil {
-				c.logger.WithError(err).Warn("Certificate renewal failed")
-			}
-			lastCert = time.Now()
-		}
+
 	}
 }
 func (c *Controller) runReports() {
@@ -495,53 +488,6 @@ func (c *Controller) userInfoMonitorContext(ctx context.Context) error {
 		onlineErr = c.requestClient(ctx).ReportNodeOnlineUsers(online)
 	}
 	return errors.Join(trafficErr, auditErr, onlineErr)
-}
-
-func (c *Controller) certMonitor() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	// Only routing recovery may install a listener while its policy is pending.
-	if c.suspended || c.waitingRouting || c.nodeDirty {
-		return nil
-	}
-	if !c.nodeInfo.EnableTLS || c.nodeInfo.EnableREALITY {
-		return nil
-	}
-	if c.nodeInfo.Certificate != nil {
-		plan, err := c.prepareNodeLocked(c.nodeInfo, c.Tag)
-		if err != nil {
-			return err
-		}
-		if listenerSettingsChanged(c.plan, plan) {
-			return c.replaceNode(c.nodeInfo, c.userList)
-		}
-		return nil
-	}
-	if c.config.CertConfig == nil {
-		return nil
-	}
-	switch c.config.CertConfig.CertMode {
-	case "dns", "http", "tls":
-		lego, err := mylego.New(c.config.CertConfig)
-		if err != nil {
-			return err
-		}
-		err = sendWithoutStateLock(c, func() error { _, _, _, err := lego.RenewCert(); return err })
-		if err != nil {
-			return err
-		}
-	case "file":
-	default:
-		return nil
-	}
-	plan, err := c.prepareNodeLocked(c.nodeInfo, c.Tag)
-	if err != nil {
-		return err
-	}
-	if listenerSettingsChanged(c.plan, plan) {
-		return c.replaceNode(c.nodeInfo, c.userList)
-	}
-	return nil
 }
 
 func listenerSettingsChanged(old, next *handlerPlan) bool {

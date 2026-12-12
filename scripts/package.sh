@@ -20,12 +20,6 @@ mkdir -p "$stage/release/config"
 cp release/relay-node.service release/compose.yml "$stage/release/"
 cp release/config/*.yml.example "$stage/release/config/"
 cp release/config/config.yml.example "$stage/config.yml"
-# Managed routing fetches digest-pinned assets. Offline deployments may
-# explicitly include the repository snapshots without enabling local rules.
-if [[ "${INCLUDE_OFFLINE_GEO:-0}" == 1 ]]; then
-  cp release/config/{geoip,geosite}.dat "$stage/"
-fi
-# Assets come from this commit, avoiding mutable downloads during a release.
 epoch="${SOURCE_DATE_EPOCH:-$(git show -s --format=%ct HEAD)}"
 find "$stage" -exec touch -d "@$epoch" {} +
 mkdir -p dist

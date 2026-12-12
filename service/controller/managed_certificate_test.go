@@ -3,11 +3,9 @@ package controller
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 
 	"github.com/Albert-Zhan/relay-node/api"
-	"github.com/Albert-Zhan/relay-node/common/mylego"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -32,7 +30,7 @@ func (c *pendingCertificateAPI) ReportCertificateStatus(status api.CertificateSt
 func TestPendingManagedCertificatePreparesWithoutListener(t *testing.T) {
 	t.Setenv("XRAY_LOCATION_CONFIG", t.TempDir())
 	client := &pendingCertificateAPI{node: &api.NodeInfo{NodeType: "Vless", EnableTLS: true, TransportProtocol: "tcp", Port: 443, Certificate: &api.CertificateReference{Source: "panel", ID: 1, Revision: 0, ServerName: "node.example.test"}}}
-	cfg := &Config{ListenIP: "127.0.0.1", UpdatePeriodic: 1, DisableGetRule: true, CertConfig: &mylego.CertConfig{CertMode: "file", CertFile: filepath.Join(t.TempDir(), "missing.pem"), KeyFile: "missing.key"}}
+	cfg := &Config{ListenIP: "127.0.0.1", UpdatePeriodic: 1, DisableGetRule: true}
 	makeController := func() *Controller {
 		return &Controller{apiClient: client, config: cfg, logger: log.NewEntry(log.New()), clientInfo: api.ClientInfo{NodeID: 1, APIHost: "https://panel.example.test"}}
 	}

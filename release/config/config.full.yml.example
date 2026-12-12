@@ -21,7 +21,8 @@ Backend:
   RuleListPath: ""
   DisableGetRule: false
   DisableUploadTraffic: false
-  # 无面板证书扩展时，TLS 默认读取配置文件旁 certs/<NodeID>/fullchain.pem 和 privkey.pem。
+  # 普通 TLS 节点须在 RelayPanel 绑定证书。
+  RejectUnknownSni: false
   # RelayPanel 托管与自动续期见 docs/certificates.md；本地路径 / ACME 见 docs/configuration.md。
 
 # 多节点时删除顶部三个连接字段，改用：

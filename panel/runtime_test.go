@@ -26,6 +26,7 @@ import (
 const testUUID = "11111111-1111-4111-8111-111111111111"
 
 type mockState struct {
+	bundle            atomic.Pointer[api.CertificateBundle]
 	port              atomic.Int32
 	userRequests      atomic.Int32
 	breakAfterPrepare atomic.Bool
@@ -73,10 +74,20 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 				custom["flow"] = "xtls-rprx-vision"
 			}
 			data = map[string]any{"sort": sort, "type": "arbitrary-panel-name", "version": "2026.11", "custom_config": custom}
+			if state.bundle.Load() != nil {
+				custom["host"] = "example.com"
+				data.(map[string]any)["extensions"] = map[string]any{"relay_node": map[string]any{"version": 1, "certificate": api.CertificateReference{ID: 1, Revision: 1, Source: "panel", ServerName: "example.com"}}}
+			}
 			if ext, ok := custom["extensions"]; ok {
 				data.(map[string]any)["extensions"] = ext
 				delete(custom, "extensions")
 			}
+		case "/api/node/v1/certificate":
+			json.MarshalWrite(w, state.bundle.Load())
+			return
+		case "/api/node/v1/certificate/status":
+			json.MarshalWrite(w, map[string]bool{"ok": true})
+			return
 		case "/mod_mu/users":
 			user := map[string]any{"id": 1, "uuid": testUUID, "node_iplimit": 1}
 			overrides := state.overrides.Load().(map[string]any)

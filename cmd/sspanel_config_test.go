@@ -21,13 +21,11 @@ func TestThreeFieldConfigurationAndMultipleNodes(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, node := range cfg.NodesConfig {
-			if node.ApiConfig.APIHost != "https://panel.example.com" || node.ApiConfig.Key != "secret" || node.ControllerConfig.CertConfig.CertFile == "" {
+			if node.ApiConfig.APIHost != "https://panel.example.com" || node.ApiConfig.Key != "secret" {
 				t.Fatal("connection or defaults lost")
 			}
 		}
-		if len(cfg.NodesConfig) == 2 && cfg.NodesConfig[0].ControllerConfig.CertConfig.CertFile == cfg.NodesConfig[1].ControllerConfig.CertConfig.CertFile {
-			t.Fatal("nodes unexpectedly share the default certificate")
-		}
+
 	}
 }
 
@@ -41,6 +39,8 @@ func TestConfigurationRejectsConflictsAndObsoleteOverrides(t *testing.T) {
 		"ApiHost: https://panel.example.com\nApiKey: secret\nNodeID: true\n",
 		base + "ConnectionConfig:\n  Handshake: -1\n",
 		base + "ConnectionConfig:\n  Handshake: 4294967296\n",
+		base + "Backend:\n  CertConfig:\n    CertMode: file\n    CertFile: cert.pem\n    KeyFile: key.pem\n",
+		base + "Backend:\n  CertConfig:\n    CertMode: dns\n",
 		base + "PanelType: NewV2board\n",
 		base + "ApiConfig: {}\n",
 		base + "Backend:\n  EnableREALITY: true\n",
@@ -56,7 +56,7 @@ func TestConfigurationRejectsConflictsAndObsoleteOverrides(t *testing.T) {
 			t.Fatalf("invalid configuration accepted: %s", data)
 		}
 	}
-	for _, host := range []string{"ftp://panel.example.com", "https://panel.example.com/admin", "https://user:secret@panel.example.com", "https://panel.example.com/?key=secret", "https://panel.example.com/#fragment", "://broken"} {
+	for _, host := range []string{"http://panel.example.com", "ftp://panel.example.com", "https://panel.example.com/admin", "https://user:secret@panel.example.com", "https://panel.example.com/?key=secret", "https://panel.example.com/#fragment", "://broken"} {
 		file := filepath.Join(t.TempDir(), "node.yml")
 		if err := os.WriteFile(file, []byte("ApiHost: "+host+"\nApiKey: secret\nNodeID: 1\n"), 0600); err != nil {
 			t.Fatal(err)
@@ -70,7 +70,7 @@ func TestConfigurationRejectsConflictsAndObsoleteOverrides(t *testing.T) {
 func TestBackendPathsResolveBesideConfiguration(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "node.yml")
-	data := "ApiHost: https://panel.example.com\nApiKey: secret\nNodeID: 1\nDnsConfigPath: dns.json\nBackend:\n  RuleListPath: rules.txt\n  CertConfig:\n    CertMode: file\n    CertFile: cert.pem\n    KeyFile: key.pem\n"
+	data := "ApiHost: https://panel.example.com\nApiKey: secret\nNodeID: 1\nDnsConfigPath: dns.json\nBackend:\n  RuleListPath: rules.txt\n"
 	if err := os.WriteFile(file, []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestBackendPathsResolveBesideConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	node := cfg.NodesConfig[0]
-	if cfg.DnsConfigPath != filepath.Join(dir, "dns.json") || node.ApiConfig.RuleListPath != filepath.Join(dir, "rules.txt") || node.ControllerConfig.CertConfig.KeyFile != filepath.Join(dir, "key.pem") {
+	if cfg.DnsConfigPath != filepath.Join(dir, "dns.json") || node.ApiConfig.RuleListPath != filepath.Join(dir, "rules.txt") {
 		t.Fatal("paths depend on the current working directory")
 	}
 }

@@ -7,12 +7,10 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/pem"
+
 	"io"
 	"net"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
+
 	"regexp"
 	"strconv"
 	"sync/atomic"
@@ -20,7 +18,7 @@ import (
 	"time"
 
 	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
-	"github.com/Albert-Zhan/relay-node/common/mylego"
+
 	anytls "github.com/anytls/sing-anytls"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
@@ -34,24 +32,9 @@ func anyTLSPanel(t *testing.T, udp bool) (*Panel, *mockState, *Config, func(stri
 	port := availablePort(t)
 	server, state := panelAPI(t, port)
 	state.overrides.Store(map[string]any{"sort": 18, "enable_vless": false, "network": "tcp", "security": "tls", "udp": udp})
-	https := httptest.NewTLSServer(nil)
-	t.Cleanup(https.Close)
-	cert := https.TLS.Certificates[0]
-	key, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	certFile, keyFile := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
-	if err := os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0600); err != nil {
-		t.Fatal(err)
-	}
+	leaf := serveTestCertificate(t, state)
 	cfg := runtimeConfig(server.URL)
 	cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
-	cfg.NodesConfig[0].ControllerConfig.CertConfig = &mylego.CertConfig{CertMode: "file", CertFile: certFile, KeyFile: keyFile}
 	p := New(cfg)
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
@@ -62,10 +45,6 @@ func anyTLSPanel(t *testing.T, udp bool) (*Panel, *mockState, *Config, func(stri
 		}
 	})
 	roots := x509.NewCertPool()
-	leaf, err := x509.ParseCertificate(cert.Certificate[0])
-	if err != nil {
-		t.Fatal(err)
-	}
 	roots.AddCert(leaf)
 	dials := new(atomic.Int32)
 	client := func(password string) *anytls.Client {
