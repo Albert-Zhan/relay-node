@@ -105,3 +105,26 @@ func TestPendingAndRejectedMaterial(t *testing.T) {
 		}
 	}
 }
+
+func TestCacheRetainsCurrentAndPreviousGeneration(t *testing.T) {
+	dir := t.TempDir()
+	ref := &api.CertificateReference{ID: 1, ServerName: "node.example.test"}
+	for i := uint64(1); i <= 4; i++ {
+		ref.Revision = i
+		b := fixtureBundle(t, i, time.Now().Add(time.Hour))
+		m, err := Resolve(dir, ref, &fixtureClient{bundle: b})
+		if err != nil || !m.Status.ExpiresAt.Equal(b.NotAfter) {
+			t.Fatal(err)
+		}
+		stamp := time.Unix(int64(i), 0)
+		if err := os.Chtimes(filepath.Dir(m.KeyFile), stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, n := range []string{"1-1", "1-2", "1-3", "1-4"} {
+		_, err := os.Stat(filepath.Join(dir, n, "privkey.pem"))
+		if (err == nil) != (n == "1-3" || n == "1-4") {
+			t.Fatal("unexpected retention", n, err)
+		}
+	}
+}

@@ -16,10 +16,6 @@ ApiKey: test-key
 NodeID: 7
 Backend:
   ListenIP: 127.0.0.1
-  AutoSpeedLimitConfig:
-    Limit: 10
-    LimitSpeed: 2
-    LimitDuration: 5
   GlobalDeviceLimitConfig:
     Enable: true
     RedisAddr: localhost:6379
@@ -34,11 +30,11 @@ Backend:
 		t.Fatal(err)
 	}
 	node := cfg.NodesConfig[0]
-	if node.ApiConfig.NodeID != 7 || node.ControllerConfig.UpdatePeriodic != 60 || node.ControllerConfig.ListenIP != "127.0.0.1" || node.ControllerConfig.AutoSpeedLimitConfig.LimitSpeed != 2 || node.ControllerConfig.GlobalDeviceLimitConfig.Expiry != 60 {
+	if node.ApiConfig.NodeID != 7 || node.ControllerConfig.UpdatePeriodic != 60 || node.ControllerConfig.ListenIP != "127.0.0.1" || node.ControllerConfig.GlobalDeviceLimitConfig.Expiry != 60 {
 		t.Fatal("nested values or defaults changed")
 	}
 	// Each reload starts with a fresh config; removed options must disappear.
-	next := strings.Split(base, "  AutoSpeedLimitConfig:")[0]
+	next := strings.Split(base, "  GlobalDeviceLimitConfig:")[0]
 	if err := os.WriteFile(path, []byte(testLicenseConfig+next), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +42,7 @@ Backend:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.NodesConfig[0].ControllerConfig.AutoSpeedLimitConfig != nil || cfg.NodesConfig[0].ControllerConfig.GlobalDeviceLimitConfig != nil {
+	if cfg.NodesConfig[0].ControllerConfig.GlobalDeviceLimitConfig != nil {
 		t.Fatal("removed options survived reload")
 	}
 	if err := os.WriteFile(path, []byte(testLicenseConfig+next+"  MisspelledOption: true\n"), 0600); err != nil {
@@ -87,6 +83,17 @@ func TestReadConfigConnectionDefaultsAndExplicitZeros(t *testing.T) {
 	}
 }
 
+func TestReadConfigRejectsRemovedAutoSpeedLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yml")
+	content := "ApiHost: https://example.invalid\nApiKey: test-key\nNodeID: 7\nBackend:\n  AutoSpeedLimitConfig:\n    Limit: 20\n    LimitSpeed: 10\n    LimitDuration: 15\n"
+	if err := os.WriteFile(path, []byte(testLicenseConfig+content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readConfig(path); err == nil {
+		t.Fatal("removed automatic speed policy silently accepted")
+	}
+}
+
 func TestReadConfigRejectsUnusedIVCheckOption(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yml")
 	for _, value := range []string{"true", "false"} {
@@ -109,6 +116,21 @@ func TestReadConfigRejectsRemovedDNSFlagAndInvalidStrategy(t *testing.T) {
 		}
 		if _, err := readConfig(path); err == nil {
 			t.Fatal("invalid DNS configuration accepted", setting)
+		}
+	}
+}
+
+func TestReadConfigRejectsOverflowingDurations(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yml")
+	for _, backend := range []string{
+		"  RequestTimeout: 9223372037",
+		"  GlobalDeviceLimitConfig:\n    Enable: true\n    RedisAddr: localhost:6379\n    Timeout: 2\n    Expiry: 9223372037",
+	} {
+		if err := os.WriteFile(path, []byte(testLicenseConfig+"ApiHost: https://example.invalid\nApiKey: test\nNodeID: 1\nBackend:\n"+backend+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readConfig(path); err == nil {
+			t.Fatal("overflowing setting accepted", backend)
 		}
 	}
 }

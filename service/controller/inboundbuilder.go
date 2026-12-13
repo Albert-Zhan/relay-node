@@ -15,7 +15,6 @@ import (
 	"github.com/xtls/xray-core/infra/conf"
 
 	"github.com/Albert-Zhan/relay-node/api"
-	"github.com/Albert-Zhan/relay-node/common/mylego"
 )
 
 // InboundBuilder build Inbound config for different protocol
@@ -35,10 +34,7 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 	}
 	inboundDetourConfig := &conf.InboundDetourConfig{}
 	// Build Listen IP address
-	listenIP := config.ListenIP
-	if nodeInfo.ListenIP != "" {
-		listenIP = nodeInfo.ListenIP
-	}
+	listenIP := listenAddress(config, nodeInfo)
 	if listenIP != "" {
 		ipAddress := net.ParseAddress(listenIP)
 		inboundDetourConfig.ListenOn = &conf.Address{Address: ipAddress}
@@ -75,7 +71,7 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 		}
 		if !nodeInfo.EnableTLS || nodeInfo.EnableREALITY ||
 			(nodeInfo.TransportProtocol != "tcp" && nodeInfo.TransportProtocol != "raw") ||
-			config.CertConfig == nil || config.CertConfig.CertMode == "none" || config.EnableFallback ||
+			config.certificate == nil || config.EnableFallback ||
 			len(nodeInfo.Header) > 0 {
 			return nil, fmt.Errorf("AnyTLS requires TCP/RAW with a TLS certificate; fallback and transport headers are not supported")
 		}
@@ -126,7 +122,7 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 		}
 	case "Hysteria2":
 		if nodeInfo.Hysteria2 == nil || nodeInfo.TransportProtocol != "hysteria" || !nodeInfo.EnableTLS ||
-			nodeInfo.EnableREALITY || nodeInfo.DisableUDP || config.CertConfig == nil || config.CertConfig.CertMode == "none" {
+			nodeInfo.EnableREALITY || nodeInfo.DisableUDP || config.certificate == nil {
 			return nil, fmt.Errorf("Hysteria2 requires a QUIC/UDP listener and a TLS certificate")
 		}
 		if config.EnableProxyProtocol {
@@ -262,18 +258,13 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 		}
 	}
 
-	if !isREALITY && nodeInfo.EnableTLS && config.CertConfig == nil {
-		return nil, fmt.Errorf("TLS node requires CertConfig")
+	if !isREALITY && nodeInfo.EnableTLS && config.certificate == nil {
+		return nil, fmt.Errorf("TLS requires a certificate bound in RelayPanel")
 	}
-	if !isREALITY && nodeInfo.EnableTLS && config.CertConfig.CertMode != "none" {
+	if !isREALITY && nodeInfo.EnableTLS {
 		streamSetting.Security = "tls"
-		certFile, keyFile, err := getCertFile(config.CertConfig)
-		if err != nil {
-			return nil, err
-		}
-		tlsSettings := &conf.TLSConfig{
-			RejectUnknownSNI: config.CertConfig.RejectUnknownSni,
-		}
+		certFile, keyFile := config.certificate.CertFile, config.certificate.KeyFile
+		tlsSettings := &conf.TLSConfig{RejectUnknownSNI: config.RejectUnknownSNI}
 		certificate, err := os.ReadFile(certFile)
 		if err != nil {
 			return nil, fmt.Errorf("read TLS certificate: %w", err)
@@ -286,7 +277,7 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 			return nil, fmt.Errorf("invalid TLS certificate/key pair: %w", err)
 		}
 		// The pinned core's background certificate/OCSP updater races with TLS
-		// handshakes. Keep each listener immutable; certMonitor owns rotation.
+		// handshakes. Keep each listener immutable; panel revisions trigger rotation.
 		tlsSettings.Certs = append(tlsSettings.Certs, &conf.TLSCertConfig{
 			CertStr: strings.Split(string(certificate), "\n"), KeyStr: strings.Split(string(key), "\n"), OneTimeLoading: true,
 		})
@@ -306,38 +297,6 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 		return buildAnyTLSInbound(nodeInfo, inboundDetourConfig)
 	}
 	return inboundDetourConfig.Build()
-}
-
-func getCertFile(certConfig *mylego.CertConfig) (certFile string, keyFile string, err error) {
-	switch certConfig.CertMode {
-	case "file":
-		if certConfig.CertFile == "" || certConfig.KeyFile == "" {
-			return "", "", fmt.Errorf("cert file path or key file path not exist")
-		}
-		return certConfig.CertFile, certConfig.KeyFile, nil
-	case "dns":
-		lego, err := mylego.New(certConfig)
-		if err != nil {
-			return "", "", err
-		}
-		certPath, keyPath, err := lego.DNSCert()
-		if err != nil {
-			return "", "", err
-		}
-		return certPath, keyPath, err
-	case "http", "tls":
-		lego, err := mylego.New(certConfig)
-		if err != nil {
-			return "", "", err
-		}
-		certPath, keyPath, err := lego.HTTPCert()
-		if err != nil {
-			return "", "", err
-		}
-		return certPath, keyPath, err
-	default:
-		return "", "", fmt.Errorf("unsupported certmode: %s", certConfig.CertMode)
-	}
 }
 
 func buildVlessFallbacks(fallbackConfigs []*FallBackConfig) ([]*conf.VLessInboundFallback, error) {

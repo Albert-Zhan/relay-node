@@ -15,7 +15,6 @@ import (
 type resultKey struct {
 	uid, rule                   int
 	destination, action, reason string
-	legacy                      bool
 }
 type Manager struct {
 	mu      sync.Mutex
@@ -44,37 +43,16 @@ func (m *Manager) UpdateRule(tag string, rules []api.DetectRule) error {
 	m.rules[tag] = append([]api.DetectRule{}, rules...)
 	return nil
 }
-func (m *Manager) Delete(tag string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.rules, tag)
-	delete(m.results, tag)
-	delete(m.dropped, tag)
-}
-func (m *Manager) GetDetectResult(tag string) (*[]api.DetectResult, error) {
-	return m.GetDetectResultMode(tag, true)
-}
 
-// Fast persistence leaves legacy per-interval groups intact until report time.
-func (m *Manager) GetDetectResultMode(tag string, includeLegacy bool) (*[]api.DetectResult, error) {
+func (m *Manager) GetDetectResult(tag string) (*[]api.DetectResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rows := make([]api.DetectResult, 0, len(m.results[tag]))
-	for key, r := range m.results[tag] {
-		if key.legacy && !includeLegacy {
-			continue
-		}
+	for _, r := range m.results[tag] {
 		rows = append(rows, r)
-		delete(m.results[tag], key)
 	}
-	if len(m.results[tag]) == 0 {
-		delete(m.results, tag)
-	}
+	delete(m.results, tag)
 	return &rows, nil
-}
-
-func (m *Manager) Detect(tag, destination, email string) bool {
-	return m.DetectConnection(tag, destination, destination, email, "")
 }
 
 // DetectConnection receives both routing and original targets after core sniffing.
@@ -126,13 +104,7 @@ func (m *Manager) DetectConnection(tag, destination, original, email, protocol s
 			m.mu.Unlock()
 			continue
 		}
-		keyDestination := matchedDestination
-		// Preserve legacy SSPanel's one record per user/rule per interval.
-		// Structured extensions retain destination-specific aggregation.
-		if r.Matcher == nil && r.Action == "" {
-			keyDestination = ""
-		}
-		key := resultKey{uid, r.ID, keyDestination, action, reason, r.Matcher == nil && r.Action == ""}
+		key := resultKey{uid, r.ID, matchedDestination, action, reason}
 		now := time.Now().Unix()
 		m.mu.Lock()
 		if m.results[tag] == nil {

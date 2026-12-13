@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"testing"
 	"time"
 
@@ -84,5 +85,69 @@ func TestProcessLifetimeCancellationStopsActiveProxy(t *testing.T) {
 	}
 	if state.requests.Load() != requests {
 		t.Fatal("panel received requests during license shutdown")
+	}
+}
+
+// A restored node must still obey the original grant. Revocation stops HTTP
+// reporting but must leave unsent usage available to the next authorized run.
+func TestLicenseRevocationAfterRollbackPreservesTraffic(t *testing.T) {
+	echo := echoServer(t)
+	port := availablePort(t)
+	srv, state := panelAPI(t, port)
+	cfg := runtimeConfig(srv.URL)
+	cfg.StateDir = t.TempDir()
+	active, revoke := context.WithCancelCause(t.Context())
+	defer revoke(nil)
+	p := NewWithContext(active, cfg)
+	if err := p.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	occupied := echo.Addr().(*net.TCPAddr).Port
+	state.port.Store(int32(occupied))
+	if err := p.Reload(cfg); err == nil || !p.Running {
+		t.Fatal("failed activation did not restore the original listener")
+	}
+	conn, err := dialVLESS(t, port, occupied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	revoke(errors.New("license expired"))
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := conn.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal("restored listener did not stop forwarding on grant expiry", err)
+	}
+	// Use a distinct UID so startup traffic cannot satisfy the assertion.
+	p.controllers[0].AdoptTraffic([]api.UserTraffic{{UID: 42, Upload: 1024}})
+	if err := p.Close(); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	reported := func() int64 {
+		state.mu.Lock()
+		defer state.mu.Unlock()
+		var total int64
+		for _, row := range state.reports {
+			if row.UID == 42 {
+				total += row.Upload
+			}
+		}
+		return total
+	}
+	if reported() != 0 {
+		t.Fatal("revoked node reported pending traffic")
+	}
+	state.port.Store(int32(port))
+	next := NewWithContext(t.Context(), cfg)
+	if err := next.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	eventually(t, func() bool { return reported() == 1024 })
+	if err := next.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if reported() != 1024 {
+		t.Fatal("pending traffic reported more than once")
 	}
 }

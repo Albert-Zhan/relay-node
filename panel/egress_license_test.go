@@ -42,16 +42,16 @@ func TestLicenseCancellationStopsManagedEgressConnection(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/mod_mu/nodes/1/info":
-			json.MarshalWrite(w, map[string]any{"ret": 1, "data": map[string]any{"sort": 11, "custom_config": map[string]any{"offset_port_node": port, "network": "tcp", "enable_vless": true}, "extensions": map[string]any{"relay_node": map[string]any{"version": 1, "routing_version": 1}}}})
-		case "/mod_mu/users":
-			json.MarshalWrite(w, map[string]any{"ret": 1, "data": []any{map[string]any{"id": 1, "uuid": testUUID}}})
+		case "/api/node/v1/nodes/1/info":
+			json.MarshalWrite(w, map[string]any{"ok": true, "data": map[string]any{"sort": 11, "custom_config": map[string]any{"offset_port_node": port, "network": "tcp", "enable_vless": true}, "extensions": map[string]any{"relay_node": map[string]any{"version": 1, "routing_version": 1}}}})
+		case "/api/node/v1/users":
+			json.MarshalWrite(w, map[string]any{"ok": true, "data": []any{map[string]any{"id": 1, "uuid": testUUID}}})
 		case "/api/node/v1/routing":
 			json.MarshalWrite(w, egress.Bundle{Revision: routing.Revision(), Config: routing})
 		case "/api/node/v1/probe-jobs":
 			json.MarshalWrite(w, map[string]any{"items": []any{}})
 		default:
-			json.MarshalWrite(w, map[string]any{"ret": 1, "data": []any{}})
+			json.MarshalWrite(w, map[string]any{"ok": true, "data": []any{}})
 		}
 	}))
 	defer server.Close()

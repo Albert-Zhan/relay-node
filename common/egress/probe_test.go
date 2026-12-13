@@ -137,12 +137,11 @@ func TestProbeUsesSelectedProxyAndValidatesHTTPS(t *testing.T) {
 	defer server.Close()
 	port, count := socksBridge(t, server.Listener.Addr().String())
 	m := testManager(t)
-	pool := x509.NewCertPool()
 	parsed, e := x509.ParseCertificate(der)
 	if e != nil {
 		t.Fatal(e)
 	}
-	pool = x509.NewCertPool()
+	pool := x509.NewCertPool()
 	pool.AddCert(parsed)
 	m.probeTLSConfig = &tls.Config{RootCAs: pool}
 	job := ProbeJob{ID: strings.Repeat("a", 64), URL: "https://9.9.9.9/", Outbound: Outbound{ID: 1, Protocol: "socks", Address: "127.0.0.1", Port: port}}

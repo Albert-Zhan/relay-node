@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"time"
 
 	"github.com/Albert-Zhan/relay-node/api"
@@ -140,7 +142,7 @@ func Resolve(directory string, ref *api.CertificateReference, client api.Certifi
 			return empty, err
 		}
 	}
-	material := Material{Warning: warning, CertFile: certPath, KeyFile: keyPath, Status: api.CertificateStatus{ID: bundle.ID, Revision: bundle.Revision, Fingerprint: bundle.Fingerprint, Status: "applied"}}
+	material := Material{Warning: warning, CertFile: certPath, KeyFile: keyPath, Status: api.CertificateStatus{ExpiresAt: bundle.NotAfter, ID: bundle.ID, Revision: bundle.Revision, Fingerprint: bundle.Fingerprint, Status: "applied"}}
 	if cached != nil && *cached == *bundle {
 		return material, nil
 	}
@@ -169,5 +171,44 @@ func Resolve(directory string, ref *api.CertificateReference, client api.Certifi
 	if err = os.Rename(name, filepath.Join(directory, "current.json")); err != nil {
 		return empty, err
 	}
+	// There is no live dependency on the files after the core loads the pair.
+	// Keep the current generation and the most recent rollback copy.
+	if err := pruneGenerations(directory, filepath.Base(generation)); err != nil {
+		material.Warning = "could not remove an obsolete managed certificate generation"
+	}
 	return material, nil
+}
+
+var generationName = regexp.MustCompile(`^[1-9][0-9]*-[1-9][0-9]*$`)
+
+func pruneGenerations(directory, current string) error {
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return err
+	}
+	var old []os.FileInfo
+	for _, entry := range entries {
+		if !entry.IsDir() || entry.Name() == current || !generationName.MatchString(entry.Name()) {
+			continue
+		}
+		info, e := entry.Info()
+		if e != nil {
+			return e
+		}
+		old = append(old, info)
+	}
+	slices.SortFunc(old, func(a, b os.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+	for i, item := range old {
+		if i == 0 {
+			continue
+		}
+		dir := filepath.Join(directory, item.Name())
+		// Only delete files owned by the cache. Never recursively delete a directory.
+		for _, file := range []string{"privkey.pem", "fullchain.pem", ""} {
+			if e := os.Remove(filepath.Join(dir, file)); e != nil && !os.IsNotExist(e) {
+				return e
+			}
+		}
+	}
+	return nil
 }

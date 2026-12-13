@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"errors"
 	"regexp"
 	"testing"
@@ -34,7 +35,7 @@ func TestAuditFailureRecoveryAndRuntimeMetrics(t *testing.T) {
 	}
 	c := auditController(t, q)
 	c.dispatcher.RuleManager.UpdateRule(c.Tag, []api.DetectRule{{ID: 1, Pattern: regexp.MustCompile("example"), Action: "block"}})
-	c.dispatcher.RuleManager.Detect(c.Tag, "tcp:example.com:443", "node|42")
+	c.dispatcher.RuleManager.DetectConnection(c.Tag, "tcp:example.com:443", "tcp:example.com:443", "node|42", "")
 	var firstID string
 	c.apiClient.(*auditFake).reportAudit = func(rows *[]api.DetectResult) error { firstID = (*rows)[0].EventID; return errors.New("response lost") }
 	if c.flushAudit() == nil || len(c.pendingDetect) != 0 {
@@ -75,7 +76,7 @@ func TestUnstagedAuditTransferAndQuotaFailure(t *testing.T) {
 	defer q.Close()
 	c := auditController(t, q)
 	c.dispatcher.RuleManager.UpdateRule(c.Tag, []api.DetectRule{{ID: 1, Pattern: regexp.MustCompile("example"), Action: "log"}})
-	c.dispatcher.RuleManager.Detect(c.Tag, "tcp:example.com:443", "node|42")
+	c.dispatcher.RuleManager.DetectConnection(c.Tag, "tcp:example.com:443", "tcp:example.com:443", "node|42", "")
 	if err = c.persistAudit(); !errors.Is(err, trafficqueue.ErrFull) {
 		t.Fatal(err)
 	}
@@ -91,3 +92,5 @@ func TestUnstagedAuditTransferAndQuotaFailure(t *testing.T) {
 		t.Fatal("quota failure lost memory or error")
 	}
 }
+
+func (c *Controller) flushAudit() error { return c.flushAuditContext(context.Background()) }

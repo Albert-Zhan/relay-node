@@ -25,7 +25,7 @@ func (c *Controller) buildVmessUser(userInfo *[]api.UserInfo) (users []*protocol
 		}
 		users[i] = &protocol.User{
 			Level:   0,
-			Email:   c.buildUserTag(&user), // Email: InboundTag|email|uid
+			Email:   c.buildUserTag(&user),
 			Account: serial.ToTypedMessage(vmessAccount.Build()),
 		}
 	}

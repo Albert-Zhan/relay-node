@@ -41,24 +41,6 @@
   "linux-arm7": {
     "friendlyName": "linux-arm32-v7a"
   },
-  "linux-mips64le": {
-    "friendlyName": "linux-mips64le"
-  },
-  "linux-mips64": {
-    "friendlyName": "linux-mips64"
-  },
-  "linux-mipslesoftfloat": {
-    "friendlyName": "linux-mips32le-softfloat"
-  },
-  "linux-mipsle": {
-    "friendlyName": "linux-mips32le"
-  },
-  "linux-mipssoftfloat": {
-    "friendlyName": "linux-mips32-softfloat"
-  },
-  "linux-mips": {
-    "friendlyName": "linux-mips32"
-  },
   "linux-ppc64le": {
     "friendlyName": "linux-ppc64le"
   },

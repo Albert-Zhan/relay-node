@@ -7,7 +7,7 @@ import "embed"
 var templates embed.FS
 
 // ReadTemplate returns the same minimal or backend reference example shipped
-// in release archives. Protocol-specific profiles are unnecessary with SSPanel.
+// in release archives. Protocol-specific profiles are unnecessary with RelayPanel.
 func ReadTemplate(full bool) ([]byte, error) {
 	filename := "config.yml.example"
 	if full {

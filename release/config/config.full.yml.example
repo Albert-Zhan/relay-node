@@ -1,4 +1,4 @@
-# 日常配置只需要这三个字段。协议、端口和传输由面板下发。
+# 授权版单节点需要以下四个字段。协议、端口和传输由面板下发。
 LicenseCode: ""
 ApiHost: https://panel.example.com
 ApiKey: CHANGE_ME
@@ -13,7 +13,7 @@ Log:
 Backend:
   ListenIP: 0.0.0.0
   SendIP: 0.0.0.0
-  UpdatePeriodic: 60       # 面板同步 / 上报：秒；证书检查：分钟
+  UpdatePeriodic: 60       # 面板同步、上报和托管证书版本检查，单位为秒
   RequestTimeout: 5       # 单次面板请求超时，秒
   AllowPrivateIP: false
   DNSType: AsIs
@@ -22,10 +22,11 @@ Backend:
   RuleListPath: ""
   DisableGetRule: false
   DisableUploadTraffic: false
-  # 无面板证书扩展时，TLS 默认读取配置文件旁 certs/<NodeID>/fullchain.pem 和 privkey.pem。
-  # RelayPanel 托管与自动续期见 docs/certificates.md；本地路径 / ACME 见 docs/configuration.md。
+  # 普通 TLS 节点须在 RelayPanel 绑定证书。
+  RejectUnknownSni: false
+  # 证书绑定和续期见 docs/certificates.md。
 
-# 多节点时删除顶部三个连接字段，改用：
+# 多节点时保留顶层 LicenseCode，用 Nodes 替换 ApiHost、ApiKey 和 NodeID：
 # Nodes:
 #   - ApiHost: https://panel.example.com
 #     ApiKey: CHANGE_ME
@@ -33,4 +34,4 @@ Backend:
 #   - ApiHost: https://panel.example.com
 #     ApiKey: CHANGE_ME
 #     NodeID: 2
-# Backend 对所有节点生效；默认文件证书按 NodeID 分目录。
+# Backend 对所有节点生效。各 TLS 节点在面板独立绑定证书。

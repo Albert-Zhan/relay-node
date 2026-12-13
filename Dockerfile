@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY third_party/sing-anytls/go.mod third_party/sing-anytls/go.sum ./third_party/sing-anytls/

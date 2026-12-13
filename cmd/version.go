@@ -3,6 +3,8 @@ package cmd
 import (
 	"fmt"
 
+	"github.com/Albert-Zhan/relay-node/service/controller"
+
 	"github.com/spf13/cobra"
 )
 
@@ -11,7 +13,7 @@ var (
 	commit    = "unknown"
 	buildTime = "unknown"
 	codename  = "RelayNode"
-	intro     = "RelayPanel / SSPanel node backend powered by Xray-core"
+	intro     = "RelayPanel node backend powered by Xray-core"
 )
 
 func init() {
@@ -25,5 +27,5 @@ func init() {
 }
 
 func showVersion() {
-	fmt.Printf("%s %s (%s) commit=%s built=%s\n", codename, version, intro, commit, buildTime)
+	fmt.Printf("%s %s (%s) commit=%s built=%s anytls=%t\n", codename, version, intro, commit, buildTime, controller.AnyTLSEnabled())
 }

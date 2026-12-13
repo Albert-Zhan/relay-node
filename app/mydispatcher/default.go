@@ -35,6 +35,7 @@ type DefaultDispatcher struct {
 	active      map[*activeLink]bool
 	blocked     map[string]bool
 	admitted    map[string]map[string]bool
+	listeners   map[Listener]string
 }
 
 func init() {
@@ -81,6 +82,11 @@ func (d *DefaultDispatcher) CloseInbound(tag string) error {
 		d.blocked = make(map[string]bool)
 	}
 	d.blocked[tag] = true
+	// Keep the admission fence for late requests, without retaining every
+	// credential from a retired port. SetUserAccess repopulates it on reopen.
+	if _, managed := d.admitted[tag]; managed {
+		d.admitted[tag] = nil
+	}
 	var links []*activeLink
 	for link := range d.active {
 		if tag == "" || link.tag == tag {

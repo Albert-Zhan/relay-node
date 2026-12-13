@@ -39,7 +39,6 @@ type NodeInfo struct {
 	DisableUDP         bool
 	Authority          string
 	NodeType           string // Normalized protocol discovered from the panel.
-	NodeID             int
 	Port               uint32
 	SpeedLimit         uint64 // Bps
 	TransportProtocol  string
@@ -72,7 +71,6 @@ type Hysteria2Config struct {
 
 type UserInfo struct {
 	UID         int
-	Email       string
 	UUID        string
 	Passwd      string
 	SpeedLimit  uint64 // Bps
@@ -80,8 +78,8 @@ type UserInfo struct {
 }
 
 type OnlineUser struct {
-	UID int
-	IP  string
+	UID int    `json:"user_id"`
+	IP  string `json:"ip"`
 }
 
 type UserTraffic struct {

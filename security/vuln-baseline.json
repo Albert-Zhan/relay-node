@@ -1,12 +1,5 @@
 {
   "schema": 1,
   "scope": "Known linked-symbol matches, not proof of runtime reachability; see security/README.md.",
-  "findings": [
-    {
-      "id": "GO-2026-5932",
-      "module": "golang.org/x/crypto",
-      "version": "v0.58.0",
-      "review": "2026-11-07: govulncheck emits OpenPGP wildcard findings; go mod why reports that this project does not need golang.org/x/crypto/openpgp. Retained conservatively pending scanner/package reachability review."
-    }
-  ]
+  "findings": []
 }

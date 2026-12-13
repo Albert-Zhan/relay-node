@@ -1,4 +1,4 @@
-// Package api defines the SSPanel data boundary and controller test contracts.
+// Package api defines the RelayPanel data boundary and controller test contracts.
 
 package api
 
@@ -13,14 +13,13 @@ type ContextView interface{ WithContext(context.Context) API }
 // CacheInvalidator retries fetched state when applying it to the core failed.
 type CacheInvalidator interface{ InvalidateCache() }
 
-// API separates SSPanel requests from node lifecycle and accounting.
+// API separates RelayPanel requests from node lifecycle and accounting.
 type API interface {
 	GetNodeInfo() (nodeInfo *NodeInfo, err error)
 	GetUserList() (userList *[]UserInfo, err error)
 	ReportNodeOnlineUsers(onlineUser *[]OnlineUser) (err error)
-	ReportUserTraffic(userTraffic *[]UserTraffic) (err error)
+	ReportTrafficBatch(string, []UserTraffic) error
 	Describe() ClientInfo
 	GetNodeRule() (ruleList *[]DetectRule, err error)
 	ReportIllegal(detectResultList *[]DetectResult) (err error)
-	Debug()
 }

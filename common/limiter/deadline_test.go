@@ -33,7 +33,7 @@ func TestRedisHandshakeHonorsAdmissionDeadline(t *testing.T) {
 	t.Cleanup(func() { listener.Close(); close(stop); wg.Wait() })
 	l := New()
 	defer l.Close()
-	users := []api.UserInfo{{UID: 1, Email: "user", DeviceLimit: 1}}
+	users := []api.UserInfo{{UID: 1, DeviceLimit: 1}}
 	config := &GlobalDeviceLimitConfig{Enable: true, RedisAddr: listener.Addr().String(), Timeout: 2, Expiry: 60, FailClosed: true}
 	if err := l.AddInboundLimiter("node", 0, &users, config); err != nil {
 		t.Fatal(err)

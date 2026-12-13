@@ -18,38 +18,18 @@ jobs:
           go-version-file: go.mod
       - run: bash scripts/test.sh
       - run: bash scripts/security.sh
+      - run: BUILD_TAGS=with_anytls bash scripts/test.sh
+      - run: bash scripts/security.sh
   build:
     needs: verify
     strategy:
       matrix:
-        include:
-          - { goos: freebsd, goarch: amd64 }
-          - { goos: freebsd, goarch: 386 }
-          - { goos: openbsd, goarch: amd64 }
-          - { goos: linux, goarch: amd64 }
-          - { goos: linux, goarch: 386 }
-          - { goos: darwin, goarch: amd64 }
-          - { goos: darwin, goarch: arm64 }
-          - { goos: linux, goarch: arm, goarm: 7 }
-          - { goos: linux, goarch: arm, goarm: 6 }
-          - { goos: linux, goarch: arm, goarm: 5 }
-          - { goos: android, goarch: arm64 }
-          - { goos: linux, goarch: arm64 }
-          - { goos: linux, goarch: riscv64 }
-          - { goos: linux, goarch: mips64 }
-          - { goos: linux, goarch: mips64le }
-          - { goos: linux, goarch: mipsle }
-          - { goos: linux, goarch: mips }
-          - { goos: linux, goarch: ppc64le }
-          - { goos: freebsd, goarch: arm64 }
-          - { goos: freebsd, goarch: arm, goarm: 7 }
-          - { goos: linux, goarch: s390x }
+        goarch: [amd64, arm64]
       fail-fast: false
     runs-on: ubuntu-24.04
     env:
-      GOOS: ${{ matrix.goos }}
+      GOOS: linux
       GOARCH: ${{ matrix.goarch }}
-      GOARM: ${{ matrix.goarm }}
       VERSION: ${{ github.event.release.tag_name || 'dev' }}
       CGO_ENABLED: 0
     steps:
@@ -58,12 +38,12 @@ jobs:
         with:
           go-version-file: go.mod
       - run: bash scripts/package.sh
-      - name: Build MIPS softfloat variant
-        if: matrix.goarch == 'mips' || matrix.goarch == 'mipsle'
-        run: GOMIPS=softfloat bash scripts/package.sh
+      - run: BUILD_TAGS=with_anytls bash scripts/package.sh
+      - if: matrix.goarch == 'amd64'
+        run: bash scripts/package-source.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: binary-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.goarm }}
+          name: binary-linux-${{ matrix.goarch }}
           path: dist/*
           retention-days: 7
           if-no-files-found: error
@@ -82,7 +62,7 @@ jobs:
       - run: |
           cat ./*.sha256 | sort > SHA256SUMS
           sha256sum --check SHA256SUMS
-          gh release upload "$VERSION" ./*.zip SHA256SUMS --repo "$REPOSITORY" --clobber
+          gh release upload "$VERSION" ./*.zip ./*.tar.gz SHA256SUMS --repo "$REPOSITORY" --clobber
         working-directory: dist
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -94,4 +74,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+    strategy:
+      matrix:
+        variant: [standard, anytls]
     uses: ./.github/workflows/docker.yml
+    with:
+      variant: ${{ matrix.variant }}

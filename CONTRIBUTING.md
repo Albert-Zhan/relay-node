@@ -10,13 +10,13 @@
 | --- | --- |
 | `cmd/` | CLI、配置读取、文件监听和退出信号 |
 | `panel/` | 面板接入、核心组装、实例启动与重载 |
-| `api/` | SSPanel WebAPI、数据转换和诊断 |
+| `api/` | RelayPanel 节点 API v1、数据转换和诊断 |
 | `service/controller/` | 用户同步、计量、证书及节点生命周期 |
 | `app/mydispatcher/` | 出站管理器上的用户策略 |
 | `proxy/anytls/` | 可选 AnyTLS 入站、会话和 UoT 到 Xray 的适配 |
 | `common/limiter/` / `common/rule/` | 限速、来源 IP 租约和目标规则 |
 | `common/trafficqueue/` | 流量与审计事件持久化 |
-| `common/mylego/` | ACME 与 DNS 服务商 |
+| `common/managedcert/` | 面板证书校验与缓存 |
 | `release/` | 配置模板、服务文件和发行资源 |
 | `tools/mockpanel/` | 本地模拟面板 |
 | `tools/mocklicense/` | 仅供测试的回环授权端点 |
@@ -34,7 +34,7 @@ bash scripts/security.sh
 
 `test.sh` 检查格式、模块、vet、普通测试和 race，构建后验证 CLI 初始化与配置校验。race 需要支持的本机目标与 C 编译器；必要时可用 `RELAY_NODE_RACE=0` 跳过，并在 PR 中注明。HY2 的已知上游 race 和升级要求见[部署说明](docs/deployment.md#hy2-已知限制)，遇到该竞态不可将测试标为全部通过。漏洞扫描说明见 [security/README.md](security/README.md)。
 
-默认测试使用本地 HTTP/TCP、内存 Redis 和临时证书。`integration` 标签中的证书演示可能访问真实 CA，只在专用测试环境运行。交互调试见[模拟面板](dev/README.md)；与实际节点、客户端的联调由 [RelayPanel 贡献指南](https://github.com/Albert-Zhan/relay-panel/blob/main/CONTRIBUTING.md)说明。
+默认测试使用本地 HTTP/TCP、内存 Redis 和临时证书。证书缓存测试使用临时目录，不申请真实证书。交互调试见[模拟面板](dev/README.md)；与实际节点、客户端的联调由 [RelayPanel 贡献指南](https://github.com/Albert-Zhan/relay-panel/blob/main/CONTRIBUTING.md)说明。
 
 在 Linux Docker 主机使用本地测试授权端点验证容器：
 
@@ -62,13 +62,17 @@ go test ./common/rule ./common/trafficqueue ./common/limiter ./service/controlle
 
 ## 构建与发布
 
+在授权版中，先按[快速开始](README.md#快速开始)获取授权服务地址和公钥，通过环境变量 `RELAY_NODE_LICENSE_URL`、`RELAY_NODE_LICENSE_PUBLIC_KEY` 传入构建脚本。Release 工作流读取同名仓库变量。私钥和用户授权码不参与构建。
+
 ```bash
 VERSION=dev bash scripts/build.sh
 GOOS=linux GOARCH=arm64 bash scripts/build.sh dist/relay-node-arm64
 VERSION=dev bash scripts/package.sh
+VERSION=dev BUILD_TAGS=with_anytls bash scripts/package.sh
+bash scripts/package-source.sh
 ```
 
-构建注入版本、提交和时间。打包还需 `jq`、`zip`、`sha256sum`，归档包含配置资源和使用文档；`scripts/release-targets.json` 定义文件名。`SOURCE_DATE_EPOCH` 可指定归档时间。
+发布时从干净的同一提交构建标准包和 AnyTLS 包。源码归档从 `HEAD` 导出，包含 vendor 依赖，不包含工作区未提交的内容。构建注入版本、提交和时间。打包还需 `jq`、`zip`、`sha256sum`，正式 ZIP 仅发布 Linux amd64、arm64，其他可用平台可按需手动打包。当前 SQLite 依赖不支持 MIPS。归档包含 YAML 模板和使用文档，不附带开发示例或默认离线 Geo 文件；`scripts/release-targets.json` 定义文件名。`SOURCE_DATE_EPOCH` 可指定归档时间。
 
 | 工作流 | 内容 |
 | --- | --- |
@@ -84,6 +88,6 @@ VERSION=dev bash scripts/package.sh
 - 自有 JSON 使用 `encoding/json/v2`，原始 JSON 使用 `encoding/json/jsontext.Value`；传给 Xray 核心的 nil 集合保持 `null` 语义。
 - UUID 使用标准库 `uuid`；流量批次和审计事件使用 UUID v4，重试保留原 ID 与正文。
 - 配置字段以 `release/config` 模板和[配置参考](docs/configuration.md)为准；协议、端口及用户限制由面板提供。
-- 面板扩展使用 `extensions.relay_node`，节点版本字段为 `relay_node_version`。接口变更同步验证 RelayPanel；SSPanel 适配基线见[面板对接](docs/sspanel.md)。
-- 协议、策略和生命周期变更需覆盖实际转发、计量、撤权、暂停恢复与重载。依赖更新要核对核心 API、DNS 服务商和目标架构。
+- 面板扩展使用 `extensions.relay_node`，节点版本字段为 `relay_node_version`。接口变更同步验证 RelayPanel；接口与协议见[面板对接](docs/relaypanel.md)。
+- 协议、策略和生命周期变更需覆盖实际转发、计量、撤权、暂停恢复与重载。依赖更新要核对核心 API 和目标架构。
 - 文档按使用场景维护，首页提供快速开始，字段定义和详细行为集中在对应页面。发行包附带 `docs/`，新增相对链接需检查归档内目标。
