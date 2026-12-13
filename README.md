@@ -1,78 +1,81 @@
 # RelayNode
 
-[English](README-en.md)
+[English](README-en.md) · [快速开始](#快速开始) · [协议支持](#协议支持) · [部署与运维](#部署与运维) · [文档目录](docs/README.md) · [授权版](https://github.com/Albert-Zhan/relay-node/blob/licensed/README.md)
 
-基于 Xray-core 的节点后端，与 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 配套，使用节点 API v1。节点填写面板地址、API 密钥和节点 ID，协议、端口、用户及限制由面板下发。
+RelayNode 是 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 的节点服务。它通过节点 API v1 获取协议、端口、用户权限与路由规则，基于 Xray-core 处理连接，执行限速和访问审计，并向面板上报流量、在线 IP 和实际运行状态。
 
-RelayNode 负责代理转发、用户策略、流量与在线 IP 上报；搭配 RelayPanel 可使用托管证书、访问审计、幂等计量和运行状态确认。
-
-## 协议支持
-
-| 协议 | 传输与安全 |
-| --- | --- |
-| VLESS | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；TLS / REALITY、Vision、VLESS Encryption |
-| VMess | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；可选 TLS |
-| Trojan | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP；TLS |
-| Hysteria2 | QUIC / UDP + TLS，多用户认证，可选 Salamander |
-| AnyTLS（可选构建） | TCP/RAW + TLS，多用户认证、连接复用、UDP-over-TCP；需 `with_anytls` |
-| SS2022 | AES-128 / AES-256，多用户 TCP / UDP |
-
-REALITY 支持 TCP/RAW、gRPC 和 XHTTP。传统 SS 多端口、TUIC、`h2/http` 传输和 `security: xtls` 不支持。具体组合与面板字段见[面板对接](docs/relaypanel.md)，HY2 的已知上游竞态见[部署前验收](docs/deployment.md#hy2-已知限制)。
+**普通版（`main`）** 只需面板地址、节点密钥和节点 ID。配置中请省略 `LicenseCode`。两种版本均提供可选的 [AnyTLS 构建](docs/anytls.md)。
 
 ## 快速开始
 
-构建需要 Go 1.27，工具链版本以 [go.mod](https://github.com/Albert-Zhan/relay-node/blob/main/go.mod) 为准。运行节点无需安装 Go。
+在 [RelayPanel 创建节点](https://github.com/Albert-Zhan/relay-panel/blob/main/README.md#节点接入)。Trojan、Hysteria2、AnyTLS 以及开启普通 TLS 的 VMess / VLESS 需要在面板[绑定证书](docs/certificates.md)。REALITY 和 SS2022 无需绑定。
+
+### 1. 准备 Linux 二进制文件
+
+**已有发行包时**，选择普通版对应的架构，amd64 使用 `relay-node-linux-64.zip`，arm64 使用 `relay-node-linux-arm64-v8a.zip`。AnyTLS 包以 `-anytls.zip` 结尾。校验文件摘要后解压，进入包含 `relay-node` 和 `config.yml` 的目录，直接前往第 2 步。
+
+**从源码构建时**，需要 Git、Bash 和 [Go 1.27](https://github.com/Albert-Zhan/relay-node/blob/main/go.mod)。运行已编译的节点无需安装 Go。要启用 AnyTLS，将构建命令换成 `BUILD_TAGS=with_anytls bash scripts/build.sh`。
 
 ```bash
-git clone https://github.com/Albert-Zhan/relay-node.git
+git clone --branch main https://github.com/Albert-Zhan/relay-node.git
 cd relay-node
 bash scripts/build.sh
-./dist/relay-node init
+cd dist
+./relay-node init
 ```
 
-在面板创建节点，编辑生成的 `config.yml`：
+`init` 在当前目录生成最小配置，已有文件不会被覆盖。后续命令均在二进制文件所在目录执行。
+
+### 2. 填写接入配置
+
+运行 `./relay-node version` 核对版本。部署 AnyTLS 时，确认输出包含 `anytls=true`。编辑 `config.yml`，用实际接入信息替换示例值。
 
 ```yaml
-ApiHost: https://panel.example.com
+ApiHost: https://node.example.com
 ApiKey: CHANGE_ME
 NodeID: 1
 ```
 
-`ApiKey` 使用 RelayPanel 为该节点生成的独立接入密钥。普通 TLS 节点需先在面板[绑定证书](docs/certificates.md)。从旧版本迁移时，请先核对[配套升级步骤](docs/deployment.md#升级到节点-api-v1)。校验并启动节点。
+- `ApiHost` 填面板节点 API 的 HTTPS 根地址，不附加 `/api/node/v1`。仅本机回环地址允许使用 HTTP。
+- `ApiKey` 和 `NodeID` 从面板同一条节点记录复制。请用 `chmod 600 config.yml` 限制文件读取权限，确保运行账户是文件所有者。接入多个节点时使用 [`Nodes` 列表](docs/configuration.md#多节点)。
+
+### 3. 校验、预检并启动
+
+按顺序执行，每一步成功后再继续。**在线预检前，先停止使用同一 `StateDir` 的实例。** 使用实际运行账户和持久目录执行预检。
 
 ```bash
-./dist/relay-node -c config.yml --check
-./dist/relay-node -c config.yml
+./relay-node -c config.yml --check &&
+  ./relay-node -c config.yml --preflight &&
+  ./relay-node -c config.yml
 ```
 
-`--check` 仅校验本地配置。在线预检与真实转发验证见[部署前验收](docs/deployment.md#部署前检查与验收)；正常启动需要面板可访问。多节点与可选后端参数见[配置参考](docs/configuration.md)。
-
-## 文档
-
-与 RelayPanel、RelayForward 一起部署时，参见[节点部署](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/deployment.md#4-部署-relaynode)和[中转网络](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/forward.md)。
-
-| 文档 | 内容 |
+| 阶段 | 检查内容 |
 | --- | --- |
-| [部署说明](docs/deployment.md) | systemd、Docker、目录与备份 |
-| [配置参考](docs/configuration.md) | 接入字段、多节点、进程参数、DNS 与路由 |
-| [面板对接](docs/relaypanel.md) | RelayPanel 接口、协议与传输 |
-| [使用说明](docs/usage.md) | 命令、配置同步、重载与停止 |
-| [证书管理](docs/certificates.md) | 面板绑定、轮换与节点缓存 |
-| [托管出站与分流](docs/egress.md) | 出站、网站分流、发布确认与 HTTPS 检测 |
-| [Geo 资源](docs/geodata.md) | 数据来源、固定版本下载与缓存清理 |
-| [部署前验收](docs/deployment.md#部署前检查与验收) | 配套能力、在线预检与已知限制 |
-| [计量与运行状态](docs/reliability.md) | SQLite 队列、重试、状态确认与故障边界 |
-| [故障排查](docs/troubleshooting.md) | 连接、监听、证书与计量问题 |
+| `--check` | 离线校验配置，无需连接外部服务 |
+| `--preflight` | 检查面板鉴权、下发配置、证书、规则、Geo 资源和 SQLite 队列。会写入本地目录，不监听业务端口 |
+| 前台运行 | 在面板核对监听状态和已应用的用户权限。用有权限的客户端实际连接，再核对流量入账和待报批次 |
 
-## 开发
+## 协议支持
 
-```bash
-bash scripts/test.sh
-bash scripts/security.sh
-```
+| 协议 | 传输 | 安全与功能 |
+| --- | --- | --- |
+| VLESS | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP | TLS、REALITY、Vision、VLESS Encryption，具体组合见[配置说明](docs/relaypanel.md#relaypanel-的-vless-扩展) |
+| VMess | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP | 可选 TLS |
+| Trojan | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP | 必须使用 TLS |
+| Hysteria2 | QUIC / UDP | TLS、多用户认证、可选 Salamander |
+| AnyTLS | TCP/RAW | TLS、连接复用、UDP-over-TCP，需 `with_anytls` 构建 |
+| SS2022 | TCP / UDP | AES-128 或 AES-256，多用户 |
 
-代码结构、验证和发布见[贡献指南](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md)，本地调试见[模拟面板](https://github.com/Albert-Zhan/relay-node/blob/main/dev/README.md)。
+REALITY 仅支持 TCP/RAW、gRPC 和 XHTTP。当前不支持传统多端口 Shadowsocks、TUIC、`h2/http` 传输和 `security: xtls`。使用 Hysteria2 前请查看[上游 UDP 并发关闭的已知问题](docs/deployment.md#hy2-已知限制)。
 
-本项目采用 [MPL-2.0](LICENSE)。感谢 XrayR、Xray-core、SSPanel-UIM 及相关依赖的维护者。
+## 部署与运维
 
-AnyTLS 使用 GPL-3.0-or-later 的 sing-anytls / sing，仅在显式启用时链接。构建、面板字段和该构建的分发说明见 [AnyTLS](docs/anytls.md)。
+- **长期运行**可选 [systemd](docs/deployment.md#systemd) 或 [Docker Compose](docs/deployment.md#docker-compose)。持久保存[队列、证书和 Geo 缓存](docs/deployment.md#持久化与备份)。默认队列目录为配置文件旁的 `data/`。
+- **升级旧节点**前，先确认待报流量和审计已清空，保留配置与 SQLite 状态。旧版 `/mod_mu` 和本地 `Backend.CertConfig` 已移除，按[节点 API v1 升级步骤](docs/deployment.md#升级到节点-api-v1)同步更新面板与节点。
+- **排查连接问题**时，先核对[运行状态与应用确认](docs/reliability.md#状态与应用确认)，再按[故障排查](docs/troubleshooting.md)检查面板连接、证书和监听。搭配中转入口时参见 [RelayForward 部署](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/forward.md)。
+
+## 开发与许可
+
+在源码根目录运行 `bash scripts/test.sh` 和 `bash scripts/security.sh`。参见[贡献指南](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md)和[模拟面板](https://github.com/Albert-Zhan/relay-node/blob/main/dev/README.md)。
+
+项目采用 [MPL-2.0](LICENSE)。感谢 XrayR、Xray-core 和 SSPanel-UIM 的维护者。启用 AnyTLS 时会链接 GPL-3.0-or-later 的 sing-anytls 和 sing，发布前请查看[依赖许可](licenses/README.md)和[分发说明](docs/anytls.md#依赖与分发)。
