@@ -17,10 +17,11 @@ type CertificateBundle struct {
 	PrivateKey  string    `json:"private_key"`
 }
 type CertificateStatus struct {
-	ID          uint64 `json:"id"`
-	Revision    uint64 `json:"revision"`
-	Fingerprint string `json:"fingerprint"`
-	Status      string `json:"status"`
+	ExpiresAt   time.Time `json:"-"` // Local readiness only. Never send to the panel.
+	ID          uint64    `json:"id"`
+	Revision    uint64    `json:"revision"`
+	Fingerprint string    `json:"fingerprint"`
+	Status      string    `json:"status"`
 }
 type CertificateClient interface {
 	GetCertificate(*CertificateReference) (*CertificateBundle, error)

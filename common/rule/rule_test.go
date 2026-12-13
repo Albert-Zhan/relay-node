@@ -95,14 +95,14 @@ func TestRulesRetainLastGoodAndAggregateActions(t *testing.T) {
 	}
 }
 
-func TestLegacyRuleDeduplicatesDifferentDestinations(t *testing.T) {
+func TestAuditKeepsDifferentDestinations(t *testing.T) {
 	m := New()
 	m.UpdateRule("node", []api.DetectRule{{ID: 1, Pattern: regexp.MustCompile("example")}})
 	m.Detect("node", "tcp:a.example.com:443", "node|42")
 	m.Detect("node", "tcp:b.example.com:443", "node|42")
 	rows, _ := m.GetDetectResult("node")
-	if len(*rows) != 1 {
-		t.Fatal("legacy per-interval deduplication changed")
+	if len(*rows) != 2 {
+		t.Fatal("distinct destinations were merged")
 	}
 }
 
@@ -131,24 +131,11 @@ func TestOmittedHitsCountedAndBlockingUnaffected(t *testing.T) {
 	if m.Dropped("node") != 2 {
 		t.Fatal("drain reset drop counter")
 	}
-	m.Delete("node")
-	if m.Dropped("node") != 0 {
-		t.Fatal("deleted tag retained metrics")
+	if err := m.UpdateRule("node", nil); err != nil || m.Dropped("node") != 2 {
+		t.Fatal("replacing rules reset the stable node's drop count", err)
 	}
 }
 
-func TestFastPersistencePreservesLegacyInterval(t *testing.T) {
-	m := New()
-	m.UpdateRule("node", []api.DetectRule{{ID: 1, Pattern: regexp.MustCompile("example")}, {ID: 2, Pattern: regexp.MustCompile("example"), Action: "log"}})
-	for range 3 {
-		m.Detect("node", "tcp:example.com:443", "node|42")
-		rows, _ := m.GetDetectResultMode("node", false)
-		if len(*rows) != 1 || (*rows)[0].RuleID != 2 {
-			t.Fatal("fast persistence drained legacy interval", rows)
-		}
-	}
-	rows, _ := m.GetDetectResult("node")
-	if len(*rows) != 1 || (*rows)[0].RuleID != 1 || (*rows)[0].Count != 3 {
-		t.Fatal(rows)
-	}
+func (m *Manager) Detect(tag, destination, email string) bool {
+	return m.DetectConnection(tag, destination, destination, email, "")
 }

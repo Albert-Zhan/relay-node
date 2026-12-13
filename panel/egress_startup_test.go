@@ -55,24 +55,25 @@ func TestManagedRoutingColdStartIsolationRecoveryAndReload(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				key := r.Header.Get("Authorization")
 				switch r.URL.Path {
-				case "/mod_mu/nodes/1/info", "/mod_mu/nodes/2/info":
+				case "/api/node/v1/nodes/1/info", "/api/node/v1/nodes/2/info":
 					if disabled.Load() && strings.Contains(r.URL.Path, "/1/") {
-						json.MarshalWrite(w, map[string]any{"ret": 0, "msg": "Node is not enabled."})
+						w.WriteHeader(http.StatusForbidden)
+						json.MarshalWrite(w, map[string]any{"code": "node_unavailable"})
 						return
 					}
 					listen := port
 					if strings.Contains(r.URL.Path, "/2/") {
 						listen = other
 					}
-					json.MarshalWrite(w, map[string]any{"ret": 1, "data": map[string]any{"sort": 11, "custom_config": map[string]any{"offset_port_node": listen, "network": "tcp", "enable_vless": true}, "extensions": map[string]any{"relay_node": map[string]any{"version": 1, "routing_version": 1, "status_version": 1}}}})
-				case "/mod_mu/users":
+					json.MarshalWrite(w, map[string]any{"ok": true, "data": map[string]any{"sort": 11, "custom_config": map[string]any{"offset_port_node": listen, "network": "tcp", "enable_vless": true}, "extensions": map[string]any{"relay_node": map[string]any{"version": 1, "routing_version": 1, "status_version": 1}}}})
+				case "/api/node/v1/users":
 					users := []any{map[string]any{"id": 1, "uuid": testUUID}}
 					if r.URL.Query().Get("node_id") == "1" && !userEnabled.Load() {
 						users = []any{}
 					}
-					json.MarshalWrite(w, map[string]any{"ret": 1, "data": users})
+					json.MarshalWrite(w, map[string]any{"ok": true, "data": users})
 				case "/api/node/v1/routing":
-					cfg := egress.Empty()
+					cfg := egress.Config{Version: egress.Version, FailurePolicy: "block", Outbounds: []egress.Outbound{}, Rules: []egress.Rule{}}
 					if key == "Bearer test" {
 						if reloadBroken.Load() {
 							cfg = good.Clone()
@@ -100,7 +101,7 @@ func TestManagedRoutingColdStartIsolationRecoveryAndReload(t *testing.T) {
 				case "/api/node/v1/probe-jobs":
 					json.MarshalWrite(w, map[string]any{"items": []any{}})
 				default:
-					json.MarshalWrite(w, map[string]any{"ret": 1, "data": []any{}})
+					json.MarshalWrite(w, map[string]any{"ok": true, "data": []any{}})
 				}
 			}))
 			defer server.Close()

@@ -11,7 +11,6 @@ import (
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
 	"github.com/Albert-Zhan/relay-node/common/egress"
-	"github.com/Albert-Zhan/relay-node/common/mylego"
 	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
 	log "github.com/sirupsen/logrus"
 	"github.com/xtls/xray-core/core"
@@ -20,10 +19,6 @@ import (
 	"github.com/xtls/xray-core/features/stats"
 	"google.golang.org/protobuf/proto"
 )
-
-type LimitInfo struct {
-	end int64
-}
 
 // Controller owns independent configuration, reporting and audit persistence
 // workers. mu protects state; panel requests release it while in flight.
@@ -36,7 +31,7 @@ type Controller struct {
 	auditError               string
 	auditStorageError        string
 	auditDropPending         int64
-	auditDropSeen            map[string]int64
+	auditDropSeen            int64
 	trafficQueue             *trafficqueue.Queue
 	appliedUsersRevision     string
 	usersError               string
@@ -47,6 +42,7 @@ type Controller struct {
 	storageError             string
 	pendingCertificateStatus *api.CertificateStatus
 	waitingCertificate       bool
+	warnedExpiry             time.Time
 	lifecycle                sync.Mutex
 	mu                       sync.Mutex
 	server                   *core.Instance
@@ -56,25 +52,24 @@ type Controller struct {
 	nodeInfo                 *api.NodeInfo
 	Tag                      string
 	userList                 *[]api.UserInfo
-	plans                    []handlerPlan
+	plan                     *handlerPlan
 	cleanupPlans             []handlerPlan // Owned handlers left by an unsuccessful install.
 	nodeDirty                bool          // Cached node needs cleanup and reinstallation.
 	suspended                bool          // Explicitly disabled by the panel; keep polling.
 	rules                    []api.DetectRule
-	limitedUsers             map[api.UserInfo]LimitInfo
-	warnedUsers              map[api.UserInfo]int
 	trafficUsers             map[string]api.UserInfo
 	trafficIndex             map[int]*api.UserInfo
 	trafficIndexSource       *[]api.UserInfo
 	trafficCounters          map[string]trafficCounterNames
-	trafficSample            time.Time
 	pending                  map[int]api.UserTraffic
+	memoryBatch              *trafficqueue.Batch
 	pendingDetect            map[api.DetectResult]bool
 	ibm                      inbound.Manager
 	obm                      outbound.Manager
 	stm                      stats.Manager
 	dispatcher               *mydispatcher.DefaultDispatcher
 	logger                   *log.Entry
+	lifetime                 context.Context
 	ctx                      context.Context
 	cancel                   context.CancelFunc
 	wg                       sync.WaitGroup
@@ -101,8 +96,6 @@ func New(server *core.Instance, client api.API, config *Config) *Controller {
 		stm:           server.GetFeature(stats.ManagerType()).(stats.Manager),
 		dispatcher:    server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher),
 		logger:        log.WithFields(log.Fields{"Host": api.SafeHost(info.APIHost), "Type": info.NodeType, "ID": info.NodeID}),
-		limitedUsers:  make(map[api.UserInfo]LimitInfo),
-		warnedUsers:   make(map[api.UserInfo]int),
 		trafficUsers:  make(map[string]api.UserInfo),
 		pending:       make(map[int]api.UserTraffic),
 		pendingDetect: make(map[api.DetectResult]bool),
@@ -147,12 +140,12 @@ func (c *Controller) PrepareContext(parent context.Context) error {
 		return err
 	}
 	c.nodeInfo, c.userList = node, users
-	c.Tag = c.buildNodeTag()
+	c.Tag = c.nodeTag()
 	if err := c.fetchRouting(); err != nil {
 		c.waitingRouting = true
 		c.logger.WithError(err).Warn("Managed routing is unavailable; this node will retry without a listener")
 	}
-	c.plans, err = c.prepareNode(node, c.Tag)
+	c.plan, err = c.prepareNode(node, c.Tag)
 	if err != nil {
 		var pending *api.CertificatePendingError
 		if !errors.As(err, &pending) {
@@ -192,13 +185,17 @@ func (c *Controller) StartContext(parent context.Context) error {
 	if c.running {
 		return nil
 	}
+	if err := c.ReserveListener(); err != nil {
+		return err
+	}
+	c.lifetime = parent
 	if c.ctx == nil || c.ctx.Err() != nil {
 		c.ctx, c.cancel = context.WithCancel(parent)
 		c.bindContext(c.ctx)
 	}
 	if c.waitingRouting {
 		// Keep the configuration and reporting workers alive, without a listener.
-	} else if c.suspended && c.waitingCertificate && len(c.plans) == 0 {
+	} else if c.suspended && c.waitingCertificate && c.plan == nil {
 		// Start the polling worker while issuance is pending, without opening TLS.
 	} else if c.suspended {
 		if err := c.suspendNode(); err != nil {
@@ -209,7 +206,7 @@ func (c *Controller) StartContext(parent context.Context) error {
 			return err
 		}
 	} else {
-		if err := c.installNode(c.nodeInfo, c.userList, c.Tag, c.plans); err != nil {
+		if err := c.installNode(c.nodeInfo, c.userList, c.Tag, c.plan); err != nil {
 			var routing *routingActivationError
 			if !errors.As(err, &routing) {
 				return err
@@ -220,7 +217,7 @@ func (c *Controller) StartContext(parent context.Context) error {
 			c.logger.WithError(err).Warn("Managed routing activation failed; this node will retry without a listener")
 		}
 	}
-	if err := c.UpdateRule(c.Tag, c.rules); err != nil {
+	if err := c.dispatcher.RuleManager.UpdateRule(c.Tag, c.rules); err != nil {
 		return err
 	}
 	c.running = true
@@ -233,7 +230,6 @@ func (c *Controller) StartContext(parent context.Context) error {
 	if revision := c.fetchedRulesRevision(); revision != "" {
 		c.appliedRulesRevision = revision
 	}
-	c.trafficSample = time.Now()
 	c.wg.Add(4)
 	go c.run()
 	go c.runReports()
@@ -246,7 +242,6 @@ func (c *Controller) run() {
 	defer c.wg.Done()
 	schedule := newPollSchedule(time.Duration(c.config.UpdatePeriodic)*time.Second, c.Identity()+"|configuration")
 	defer schedule.Stop()
-	lastCert := time.Now()
 	for schedule.Wait(c.ctx) {
 		err := c.nodeInfoMonitor()
 		if err == nil || !c.RoutingPending() {
@@ -261,12 +256,7 @@ func (c *Controller) run() {
 		if err != nil {
 			c.logger.WithError(err).Warn("Configuration sync failed; will retry")
 		}
-		if c.ctx.Err() == nil && time.Since(lastCert) >= time.Duration(c.config.UpdatePeriodic)*time.Minute {
-			if err := c.certMonitor(); err != nil {
-				c.logger.WithError(err).Warn("Certificate renewal failed")
-			}
-			lastCert = time.Now()
-		}
+
 	}
 }
 func (c *Controller) runReports() {
@@ -290,7 +280,7 @@ func (c *Controller) runAudit() {
 			return
 		case <-ticker.C:
 			c.mu.Lock()
-			err := c.persistAuditMode(false)
+			err := c.persistAudit()
 			c.mu.Unlock()
 			if err != nil {
 				c.logger.Warn("Audit persistence failed; buffered events retained")
@@ -312,20 +302,21 @@ func (c *Controller) Close() error {
 	}
 	c.running = false
 	var errs []error
-	errs = append(errs, c.uninstallNode(c.cleanupPlans), c.uninstallNode(c.plans))
+	errs = append(errs, c.cleanupHandlers())
 	// Allow final reports on normal shutdown. A failed lifetime, including
 	// license denial or expiry, can persist queued data but cannot send it.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if cause := context.Cause(c.ctx); cause != nil && !errors.Is(cause, context.Canceled) {
-		ctx = c.ctx
+	parent := c.lifetime
+	if parent == nil || errors.Is(context.Cause(parent), context.Canceled) {
+		parent = context.Background()
 	}
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
 	c.bindContext(ctx)
 	c.collectTraffic()
 	c.mu.Unlock()
 	errs = append(errs, c.flushTrafficContext(ctx), c.flushAuditFinalContext(ctx))
 	c.mu.Lock()
-	errs = append(errs, c.DeleteInboundLimiter(c.Tag))
+	errs = append(errs, c.dispatcher.Limiter.DeleteInboundLimiter(c.Tag))
 	c.mu.Unlock()
 	c.reportRuntimeContext(ctx)
 	return errors.Join(errs...)
@@ -353,6 +344,10 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		if err := repair(); err != nil {
 			return err
 		}
+		c.keepCurrentListener()
+	}
+	if err := c.checkCertificate(time.Now()); err != nil {
+		return err
 	}
 	node, err := withoutStateLock(c, c.apiClient.GetNodeInfo)
 	if err != nil {
@@ -381,51 +376,78 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		c.usersError = ""
 	}
 	applyingUsers = true
-	if usersUnchanged {
-		if err := validateNodeInfo(node); err != nil {
+	if !usersUnchanged {
+		if err := validateUserIDs(users); err != nil {
 			return err
 		}
-	} else if err := validateNode(node, users); err != nil {
+	}
+	active := !c.waitingRouting && !c.suspended && c.nodeInfo != nil
+	if err := validateNodeInfo(node); err != nil {
+		// An unsupported candidate must not delay a valid revocation.
+		if active && !usersUnchanged {
+			return errors.Join(err, c.restrictRollbackUsers(users))
+		}
 		return err
+	}
+	if active {
+		// A speed-only change must not close the listener or replace its buckets.
+		if c.nodeInfo.SpeedLimit != node.SpeedLimit {
+			if e := c.dispatcher.Limiter.UpdateNodeLimit(c.Tag, node.SpeedLimit); e != nil {
+				return e
+			}
+			current := *c.nodeInfo
+			current.SpeedLimit = node.SpeedLimit
+			c.nodeInfo = &current
+		}
+		if c.nodeInfo == node || sameNodeSettings(c.nodeInfo, node) {
+			c.nodeInfo = node
+		} else if !usersUnchanged && !certificateOnlyChange(c.nodeInfo, node) {
+			if err := c.restrictRollbackUsers(users); err != nil {
+				return err
+			}
+		}
 	}
 	if c.waitingRouting {
 		// Fresh node/user responses authorize a later routing recovery. Do not
 		// install users or a listener until syncRouting validates the candidate.
+		if err := c.dispatcher.ClaimListener(c.Tag, c.listener(node)); err != nil {
+			return err
+		}
+		defer c.keepCurrentListener()
+		c.plan = nil
 		c.nodeInfo, c.userList = node, users
-		c.Tag = c.buildNodeTag()
 		c.suspended = false
 	} else if c.suspended {
 		if err := c.resumeNode(node, users); err != nil {
 			return err
 		}
-	} else if certificateOnlyChange(c.nodeInfo, node) {
-		plans, e := c.prepareNodeLocked(node, c.Tag)
+	} else if !c.certificateCurrent(node) && certificateOnlyChange(c.nodeInfo, node) {
+		// A pending certificate rotation must not delay user revocations on
+		// the still-active listener. The protocol and account format match.
+		if err := c.syncAuthorizedUsers(users); err != nil {
+			return err
+		}
+		applyingUsers = false
+		c.appliedUsersRevision = c.fetchedUsersRevision()
+		c.usersError = ""
+		plan, e := c.prepareNodeLocked(node, c.Tag)
 		if e != nil {
 			return e
 		}
-		if listenerSettingsChanged(c.plans, plans) {
+		if listenerSettingsChanged(c.plan, plan) {
 			if e = c.replaceNode(node, users); e != nil {
 				return e
 			}
 		} else {
 			c.nodeInfo = node
-			c.plans = plans
-			for _, p := range plans {
-				if p.certificate != nil {
-					status := *p.certificate
-					c.pendingCertificateStatus = &status
-					break
-				}
-			}
-			if e = c.syncUsers(users); e != nil {
-				return e
-			}
+			c.plan = plan
+			c.stageCertificate(plan)
 		}
 	} else if !reflect.DeepEqual(c.nodeInfo, node) {
 		if err := c.replaceNode(node, users); err != nil {
 			return err
 		}
-	} else if err := c.syncUsers(users); err != nil {
+	} else if err := c.syncAuthorizedUsers(users); err != nil {
 		return err
 	}
 	applyingUsers = false
@@ -445,7 +467,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		if rules == nil {
 			return errors.New("panel returned nil rules")
 		}
-		if err := c.UpdateRule(c.Tag, *rules); err != nil {
+		if err := c.dispatcher.RuleManager.UpdateRule(c.Tag, *rules); err != nil {
 			return err
 		}
 		c.rules = *rules // An empty list explicitly removes old rules.
@@ -502,84 +524,33 @@ func (c *Controller) userInfoMonitorContext(ctx context.Context) error {
 	auditErr := c.flushAuditContext(auditCtx)
 	cancel()
 	c.mu.Lock()
-	suspended := c.suspended
-	online, onlineErr := c.GetOnlineDevice(c.Tag)
-	c.mu.Unlock()
-	if !suspended && onlineErr == nil {
-		onlineErr = c.requestClient(ctx).ReportNodeOnlineUsers(online)
+	if c.suspended || c.waitingRouting || c.nodeDirty {
+		c.mu.Unlock()
+		return errors.Join(trafficErr, auditErr)
 	}
-	if suspended {
-		onlineErr = nil
+	online, onlineErr := c.dispatcher.Limiter.GetOnlineDevice(c.Tag)
+	c.mu.Unlock()
+	if onlineErr == nil {
+		onlineErr = c.requestClient(ctx).ReportNodeOnlineUsers(online)
 	}
 	return errors.Join(trafficErr, auditErr, onlineErr)
 }
 
-func (c *Controller) buildNodeTag() string {
-	return fmt.Sprintf("%s_%s_%d", c.nodeInfo.NodeType, c.config.ListenIP, c.nodeInfo.Port)
-}
-
-func (c *Controller) certMonitor() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.suspended {
-		return nil
+func listenerSettingsChanged(old, next *handlerPlan) bool {
+	if old == nil || next == nil {
+		return old != next
 	}
-	if !c.nodeInfo.EnableTLS || c.nodeInfo.EnableREALITY {
-		return nil
-	}
-	if c.nodeInfo.Certificate != nil {
-		plans, err := c.prepareNodeLocked(c.nodeInfo, c.Tag)
-		if err != nil {
-			return err
-		}
-		if listenerSettingsChanged(c.plans, plans) {
-			return c.replaceNode(c.nodeInfo, c.userList)
-		}
-		return nil
-	}
-	if c.config.CertConfig == nil {
-		return nil
-	}
-	switch c.config.CertConfig.CertMode {
-	case "dns", "http", "tls":
-		lego, err := mylego.New(c.config.CertConfig)
-		if err != nil {
-			return err
-		}
-		err = sendWithoutStateLock(c, func() error { _, _, _, err := lego.RenewCert(); return err })
-		if err != nil {
-			return err
-		}
-	case "file":
-	default:
-		return nil
-	}
-	plans, err := c.prepareNodeLocked(c.nodeInfo, c.Tag)
-	if err != nil {
-		return err
-	}
-	if listenerSettingsChanged(c.plans, plans) {
-		return c.replaceNode(c.nodeInfo, c.userList)
-	}
-	return nil
-}
-
-func listenerSettingsChanged(old, next []handlerPlan) bool {
-	if len(old) != len(next) {
-		return true
-	}
-	for i := range next {
-		if !proto.Equal(old[i].in.ReceiverSettings, next[i].in.ReceiverSettings) {
-			return true
-		}
-	}
-	return false
+	return !proto.Equal(old.in.ReceiverSettings, next.in.ReceiverSettings)
 }
 
 func validateNode(node *api.NodeInfo, users *[]api.UserInfo) error {
 	if err := validateNodeInfo(node); err != nil {
 		return err
 	}
+	return validateUserIDs(users)
+}
+
+func validateUserIDs(users *[]api.UserInfo) error {
 	if users == nil {
 		return errors.New("panel returned nil user list")
 	}
@@ -592,6 +563,9 @@ func validateNode(node *api.NodeInfo, users *[]api.UserInfo) error {
 	}
 	return nil
 }
+
+// AnyTLSEnabled reports whether this binary supports AnyTLS in offline checks.
+func AnyTLSEnabled() bool { return anyTLSAvailable() == nil }
 
 func validateNodeInfo(node *api.NodeInfo) error {
 	if node == nil || node.Port == 0 || node.Port > 65535 {

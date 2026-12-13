@@ -7,22 +7,18 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/pem"
-	"fmt"
+
 	"io"
 	"net"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
+
 	"regexp"
 	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
-	"github.com/Albert-Zhan/relay-node/common/mylego"
+
 	anytls "github.com/anytls/sing-anytls"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
@@ -36,24 +32,9 @@ func anyTLSPanel(t *testing.T, udp bool) (*Panel, *mockState, *Config, func(stri
 	port := availablePort(t)
 	server, state := panelAPI(t, port)
 	state.overrides.Store(map[string]any{"sort": 18, "enable_vless": false, "network": "tcp", "security": "tls", "udp": udp})
-	https := httptest.NewTLSServer(nil)
-	t.Cleanup(https.Close)
-	cert := https.TLS.Certificates[0]
-	key, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	certFile, keyFile := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
-	if err := os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0600); err != nil {
-		t.Fatal(err)
-	}
+	leaf := serveTestCertificate(t, state)
 	cfg := runtimeConfig(server.URL)
 	cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
-	cfg.NodesConfig[0].ControllerConfig.CertConfig = &mylego.CertConfig{CertMode: "file", CertFile: certFile, KeyFile: keyFile}
 	p := New(cfg)
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
@@ -64,10 +45,6 @@ func anyTLSPanel(t *testing.T, udp bool) (*Panel, *mockState, *Config, func(stri
 		}
 	})
 	roots := x509.NewCertPool()
-	leaf, err := x509.ParseCertificate(cert.Certificate[0])
-	if err != nil {
-		t.Fatal(err)
-	}
 	roots.AddCert(leaf)
 	dials := new(atomic.Int32)
 	client := func(password string) *anytls.Client {
@@ -108,6 +85,18 @@ func anyTLSRoundTrip(t *testing.T, client *anytls.Client, destination M.Socksadd
 	return conn
 }
 
+// Publish the rule through the panel so subsequent polls cannot clear it.
+// An empty account probes readiness without recording a detection.
+func waitForPanelBlock(t *testing.T, p *Panel, state *mockState, pattern, target string) {
+	t.Helper()
+	manager := p.Server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher)
+	tag := p.controllers[0].Tag
+	state.rulePattern.Store(&pattern)
+	eventually(t, func() bool {
+		return manager.RuleManager.DetectConnection(tag, target, target, "", "")
+	})
+}
+
 func TestAnyTLSTCPReuseRulesAndAccounting(t *testing.T) {
 	p, state, _, newClient, dials := anyTLSPanel(t, true)
 	echo := echoServer(t)
@@ -120,10 +109,7 @@ func TestAnyTLSTCPReuseRulesAndAccounting(t *testing.T) {
 	if dials.Load() != 1 {
 		t.Fatalf("TLS session was not reused: %d dials", dials.Load())
 	}
-	manager := p.Server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher)
-	if err := manager.RuleManager.UpdateRule(p.controllers[0].Tag, []api.DetectRule{{ID: 7, Pattern: regexp.MustCompile(`127\.0\.0\.1`)}}); err != nil {
-		t.Fatal(err)
-	}
+	waitForPanelBlock(t, p, state, `127\.0\.0\.1`, "tcp:"+echo.Addr().String())
 	blocked, err := client.CreateProxy(t.Context(), destination)
 	if err == nil {
 		blocked.SetDeadline(time.Now().Add(time.Second))
@@ -133,6 +119,8 @@ func TestAnyTLSTCPReuseRulesAndAccounting(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("AnyTLS bypassed node destination rules")
+	} else if e, ok := err.(net.Error); ok && e.Timeout() {
+		t.Fatal("blocked destination timed out instead of being rejected")
 	}
 	if err := p.Close(); err != nil {
 		t.Fatal(err)
@@ -234,18 +222,15 @@ func TestAnyTLSRejectsWrongPasswordAndDisabledUDP(t *testing.T) {
 }
 
 func TestAnyTLSUOTCannotBypassRulesWithSecondDestination(t *testing.T) {
-	p, _, _, newClient, _ := anyTLSPanel(t, true)
+	p, state, _, newClient, _ := anyTLSPanel(t, true)
 	first := anyTLSUDPEcho(t)
 	forbidden, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer forbidden.Close()
-	manager := p.Server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher)
-	pattern := regexp.MustCompile(fmt.Sprintf(`127\.0\.0\.1:%d`, forbidden.LocalAddr().(*net.UDPAddr).Port))
-	if err := manager.RuleManager.UpdateRule(p.controllers[0].Tag, []api.DetectRule{{ID: 9, Pattern: pattern}}); err != nil {
-		t.Fatal(err)
-	}
+	addr := forbidden.LocalAddr().String()
+	waitForPanelBlock(t, p, state, regexp.QuoteMeta(addr)+"$", "udp:"+addr)
 	stream, err := newClient(testUUID).CreateProxy(t.Context(), uot.RequestDestination(uot.Version))
 	if err != nil {
 		t.Fatal(err)

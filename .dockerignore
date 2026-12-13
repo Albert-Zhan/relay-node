@@ -25,8 +25,7 @@ certs
 *.log
 *.test
 *.out
-release/config/geoip.dat
-release/config/geosite.dat
+**/*.dat
 
 **/data
 **/*.db

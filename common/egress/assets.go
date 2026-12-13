@@ -14,9 +14,68 @@ import (
 	"time"
 )
 
-// Serializing resource mutations also prevents duplicate downloads for several
-// panel nodes sharing a core. Traffic readers never acquire this lock.
+// The shared lock only protects bookkeeping and cleanup. HTTP and hashing
+// run under a per-file reservation, including manual asset installation.
 var assetMu sync.Mutex
+var reservations = make(map[string]chan struct{})
+
+type assetStamp struct {
+	info    os.FileInfo
+	checked time.Time
+}
+
+var verifiedFiles = make(map[string]assetStamp)
+
+func reserveAsset(ctx context.Context, path string) (func(), error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		assetMu.Lock()
+		wait := reservations[path]
+		if wait == nil {
+			reservations[path] = make(chan struct{})
+			assetMu.Unlock()
+			return func() {
+				assetMu.Lock()
+				close(reservations[path])
+				delete(reservations, path)
+				assetMu.Unlock()
+			}, nil
+		}
+		assetMu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// Only skip repeated polling work. Activation still verifies the full digest.
+func recentlyVerified(path string) bool {
+	assetMu.Lock()
+	stamp, ok := verifiedFiles[path]
+	assetMu.Unlock()
+	if !ok || time.Since(stamp.checked) >= 5*time.Minute {
+		return false
+	}
+	cur, err := os.Lstat(path)
+	return err == nil && cur.Mode().IsRegular() && cur.Size() == stamp.info.Size() && cur.ModTime().Equal(stamp.info.ModTime()) && os.SameFile(cur, stamp.info)
+}
+
+func recordVerified(path string) {
+	now := time.Now()
+	_ = os.Chtimes(path, now, now)
+	if fi, err := os.Lstat(path); err == nil {
+		assetMu.Lock()
+		if len(verifiedFiles) >= 128 {
+			clear(verifiedFiles)
+		}
+		verifiedFiles[path] = assetStamp{fi, now}
+		assetMu.Unlock()
+	}
+}
 
 func assetRoot() string {
 	root := os.Getenv("XRAY_LOCATION_ASSET")
@@ -47,58 +106,58 @@ func EnsureResources(ctx context.Context, cfg Config, open func(context.Context,
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	assetMu.Lock()
-	defer assetMu.Unlock()
 	for _, a := range cfg.ManagedAssets() {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		path := filepath.Join(assetRoot(), "egress-assets", a.SHA256+".dat")
-		if checkAsset(path, a.SHA256) {
-			now := time.Now()
-			_ = os.Chtimes(path, now, now)
-			continue
-		}
-		// A packaged offline file can be reused only with the exact managed digest.
-		kind := "geosite"
-		if cfg.GeoIP != nil && cfg.GeoIP.SHA256 == a.SHA256 {
-			kind = "geoip"
-		}
-		var src io.ReadCloser
-		var err error
-		if checkAsset(filepath.Join(assetRoot(), kind+".dat"), a.SHA256) {
-			src, err = os.Open(filepath.Join(assetRoot(), kind+".dat"))
-		} else if open != nil {
-			src, err = open(ctx, a.SHA256)
-		} else {
-			err = errors.New("managed Geo downloader unavailable")
-		}
-		if err != nil {
+		if err := ensureOne(ctx, a, open); err != nil {
 			return err
 		}
-		if err = os.MkdirAll(filepath.Dir(path), 0750); err != nil {
-			src.Close()
-			return errors.New("cannot create Geo cache")
-		}
-		f, err := os.CreateTemp(filepath.Dir(path), "asset-*")
-		if err != nil {
-			src.Close()
-			return errors.New("cannot create Geo temporary file")
-		}
-		name := f.Name()
-		n, copyErr := io.Copy(f, io.LimitReader(src, (16<<20)+1))
-		src.Close()
-		syncErr := f.Sync()
-		closeErr := f.Close()
-		if ctx.Err() != nil || copyErr != nil || syncErr != nil || closeErr != nil || n > 16<<20 || !checkAsset(name, a.SHA256) {
-			os.Remove(name)
-			return errors.New("Geo resource size or checksum rejected")
-		}
-		if err = os.Rename(name, path); err != nil {
-			os.Remove(name)
-			return errors.New("cannot activate Geo cache file")
-		}
 	}
+	return ctx.Err()
+}
+
+func ensureOne(ctx context.Context, a *Asset, open func(context.Context, string) (io.ReadCloser, error)) error {
+	path := filepath.Join(assetRoot(), "egress-assets", a.SHA256+".dat")
+	release, err := reserveAsset(ctx, path)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if recentlyVerified(path) {
+		return nil
+	}
+	if checkAsset(path, a.SHA256) {
+		recordVerified(path)
+		return nil
+	}
+	if open == nil {
+		return errors.New("managed Geo downloader unavailable")
+	}
+	src, err := open(ctx, a.SHA256)
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Dir(path), 0750); err != nil {
+		src.Close()
+		return errors.New("cannot create Geo cache")
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "asset-*")
+	if err != nil {
+		src.Close()
+		return errors.New("cannot create Geo temporary file")
+	}
+	name := f.Name()
+	n, copyErr := io.Copy(f, io.LimitReader(src, (16<<20)+1))
+	src.Close()
+	syncErr := f.Sync()
+	closeErr := f.Close()
+	if ctx.Err() != nil || copyErr != nil || syncErr != nil || closeErr != nil || n > 16<<20 || !checkAsset(name, a.SHA256) {
+		os.Remove(name)
+		return errors.New("Geo resource size or checksum rejected")
+	}
+	if err = os.Rename(name, path); err != nil {
+		os.Remove(name)
+		return errors.New("cannot activate Geo cache file")
+	}
+	recordVerified(path)
 	return nil
 }
 
@@ -154,7 +213,7 @@ func (m *Manager) CleanupAssets(now time.Time) error {
 	slices.SortFunc(files, func(a, b entry) int { return b.at.Compare(a.at) })
 	unreferenced := 0
 	for _, f := range files {
-		if keep[f.name] {
+		if keep[f.name] || reservations[filepath.Join(dir, f.name)] != nil {
 			continue
 		}
 		unreferenced++

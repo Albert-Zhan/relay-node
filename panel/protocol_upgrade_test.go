@@ -2,6 +2,9 @@ package panel
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -9,11 +12,10 @@ import (
 	"encoding/json/v2"
 	"encoding/pem"
 	"fmt"
+	"github.com/Albert-Zhan/relay-node/api"
 	"io"
+	"math/big"
 	"net"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -67,32 +69,8 @@ func TestUpgradedCoreProtocolsAndMux(t *testing.T) {
 			cfg := runtimeConfig(server.URL)
 			var pinnedCertificate string
 			if tc.protocol == "trojan" || tc.protocol == "hysteria" {
-				https := httptest.NewTLSServer(nil)
-				defer https.Close()
-				cert := https.TLS.Certificates[0]
-				digest := sha256.Sum256(cert.Certificate[0])
-				pinnedCertificate = hex.EncodeToString(digest[:])
-				key, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
-				if err != nil {
-					t.Fatal(err)
-				}
-				dir := t.TempDir()
-				defaultConfig, err := (&FileConfig{Connection: Connection{APIHost: server.URL, Key: "test", NodeID: 1}, Backend: &BackendConfig{Controller: *cfg.NodesConfig[0].ControllerConfig}}).RuntimeConfig(dir)
-				if err != nil {
-					t.Fatal(err)
-				}
-				cfg = defaultConfig
-				certDir := filepath.Join(dir, "certs", "1")
-				if err := os.MkdirAll(certDir, 0700); err != nil {
-					t.Fatal(err)
-				}
-				certFile, keyFile := filepath.Join(certDir, "fullchain.pem"), filepath.Join(certDir, "privkey.pem")
-				if err := os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}), 0600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0600); err != nil {
-					t.Fatal(err)
-				}
+				serveTestCertificate(t, state)
+				pinnedCertificate = state.bundle.Load().Fingerprint
 			}
 			p := New(cfg)
 			if err := p.Start(); err != nil {
@@ -222,4 +200,29 @@ func TestUpgradedCoreProtocolsAndMux(t *testing.T) {
 			}
 		})
 	}
+}
+
+func serveTestCertificate(t *testing.T, state *mockState) *x509.Certificate {
+	t.Helper()
+	t.Setenv("XRAY_LOCATION_CONFIG", t.TempDir())
+	secret, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(2), DNSNames: []string{"example.com"}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &secret.PublicKey, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := x509.MarshalPKCS8PrivateKey(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp := sha256.Sum256(der)
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.bundle.Store(&api.CertificateBundle{ID: 1, Revision: 1, Fingerprint: hex.EncodeToString(fp[:]), NotAfter: leaf.NotAfter, Fullchain: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), PrivateKey: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}))})
+	return leaf
 }

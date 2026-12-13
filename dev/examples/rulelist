@@ -1,0 +1,2 @@
+# Example only. Uncomment to match the reserved demonstration host.
+# (^|:)blocked\.example(:[0-9]+)?$

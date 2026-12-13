@@ -15,7 +15,7 @@ func TestRemovingNeverConnectedUsersReclaimsBuckets(t *testing.T) {
 	users := make([]api.UserInfo, 1000)
 	keys := make([]string, len(users))
 	for i := range users {
-		users[i] = api.UserInfo{UID: i + 1, Email: fmt.Sprint(i)}
+		users[i] = api.UserInfo{UID: i + 1, UUID: fmt.Sprint(i)}
 		keys[i] = userKey("node", users[i])
 	}
 	if err := l.AddInboundLimiter("node", 0, &users, nil); err != nil {
@@ -33,7 +33,7 @@ func TestRemovingNeverConnectedUsersReclaimsBuckets(t *testing.T) {
 func TestRemovedActiveBucketIsSharedUntilRelease(t *testing.T) {
 	l := New()
 	defer l.Close()
-	users := []api.UserInfo{{UID: 1, Email: "user", SpeedLimit: 1000}}
+	users := []api.UserInfo{{UID: 1, SpeedLimit: 1000}}
 	if err := l.AddInboundLimiter("node", 0, &users, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestRemovingPendingUserDefersBucketCleanup(t *testing.T) {
 	store := miniredis.RunT(t)
 	l := New()
 	defer l.Close()
-	users := []api.UserInfo{{UID: 1, Email: "user", DeviceLimit: 1}}
+	users := []api.UserInfo{{UID: 1, DeviceLimit: 1}}
 	cfg := &GlobalDeviceLimitConfig{Enable: true, RedisAddr: store.Addr(), Timeout: 5, Expiry: 60}
 	if err := l.AddInboundLimiter("node", 0, &users, cfg); err != nil {
 		t.Fatal(err)

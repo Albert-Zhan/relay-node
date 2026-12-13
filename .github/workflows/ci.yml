@@ -106,11 +106,22 @@ jobs:
       - name: Verify release archive
         run: |
           VERSION=ci bash scripts/package.sh
+          VERSION=ci BUILD_TAGS=with_anytls bash scripts/package.sh
+          for flavor in standard anytls; do
+            archive=dist/relay-node-linux-64.zip
+            flag=false
+            if [[ $flavor = anytls ]]; then archive=dist/relay-node-linux-64-anytls.zip; flag=true; fi
+            unzip -p "$archive" relay-node > "$RUNNER_TEMP/node-$flavor"
+            chmod +x "$RUNNER_TEMP/node-$flavor"
+            "$RUNNER_TEMP/node-$flavor" version | grep -F "anytls=$flag"
+          done
           python3 - <<'PYTHON'
           import zipfile
           with zipfile.ZipFile('dist/relay-node-linux-64.zip') as archive:
               names = {name.removeprefix('./') for name in archive.namelist()}
-              assert {'relay-node', 'release/relay-node.service', 'README.md', 'README-en.md', 'config.yml', 'geoip.dat', 'geosite.dat', 'docs/configuration.md'} <= names
+              assert {'relay-node', 'release/relay-node.service', 'README.md', 'README-en.md', 'config.yml', 'docs/configuration.md', 'release/config/config.full.yml.example'} <= names
+              assert names.isdisjoint({'geoip.dat', 'geosite.dat', 'route.json', 'dns.json', 'rulelist', 'custom_inbound.json', 'custom_outbound.json'})
+              assert archive.testzip() is None
               assert not any('xrayr' in name.lower() or name.startswith('license-server/') for name in names)
               assert {name for name in names if '/' not in name and name.startswith('README')} == {'README.md', 'README-en.md'}
           PYTHON

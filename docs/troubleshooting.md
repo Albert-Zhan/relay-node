@@ -1,8 +1,8 @@
 # 故障排查
 
-[文档目录](README.md) · [使用说明](usage.md) · [面板对接](sspanel.md)
+[文档目录](README.md) · [使用说明](usage.md) · [面板对接](relaypanel.md)
 
-排查时记录 `relay-node version`、面板版本、部署方式和相关错误。分享配置或日志前移除 API 密钥、用户凭据、REALITY 私钥及 DNS 凭据。
+排查时记录 `relay-node version`、面板版本、部署方式和相关错误。分享配置或日志前移除授权码、API 密钥、用户凭据、REALITY 私钥及 DNS 凭据。
 
 ## 配置与启动
 
@@ -12,6 +12,7 @@ sudo journalctl -u relay-node -n 100 --no-pager
 ss -lntup
 ```
 
+- 授权失败时，核对构建时的授权服务地址与签名公钥、配置中的 `LicenseCode` 和[面板 IP 绑定](configuration.md#面板地址与授权)。`--check` 只校验格式，停服后用 `--preflight` 检查在线授权。
 - `decode configuration`：核对 YAML 缩进、字段拼写和[配置参考](configuration.md)。
 - 文件读取失败：确认绝对路径和运行账户权限；Docker 中使用容器内路径。
 - 核心配置失败：检查 JSON、出站 tag 与路由引用。
@@ -23,8 +24,8 @@ ss -lntup
 
 | 现象 | 检查项 |
 | --- | --- |
-| HTTP 401 / 403 | `ApiHost`、API 密钥、WebAPI 开关、出口 IP 白名单与反向代理 |
-| HTTP 404 | 接口路径与 WebAPI 是否启用；`ApiHost` 应为面板根地址 |
+| HTTP 401 / 403 | `ApiHost`、API 密钥、节点启用状态、出口 IP 白名单与反向代理 |
+| HTTP 404 | 确认双方支持 `/api/node/v1`，`ApiHost` 只填节点 API 根地址 |
 | `invalid panel data` | 返回格式、用户资格及面板错误日志 |
 | `invalid JSON field type` | 数字、字符串、布尔值是否符合接口定义 |
 | 面板显示离线 | 节点同步请求、心跳与运行状态上报 |
@@ -33,20 +34,20 @@ ss -lntup
 
 ## 客户端连接
 
-核对监听端口与对外端口、用户凭据、SS2022 密钥、WS 路径 / Host、gRPC 服务名及 TLS 域名。REALITY 还需核对密钥、Short ID、serverName、flow 和目标连通性。协议组合见[面板对接](sspanel.md#协议范围)。
+核对监听端口与对外端口、用户凭据、SS2022 密钥、WS 路径 / Host、gRPC 服务名及 TLS 域名。REALITY 还需核对密钥、Short ID、serverName、flow 和目标连通性。协议组合见[面板对接](relaypanel.md#协议范围)。
 
 访问私网失败时检查 `Backend.AllowPrivateIP`、routing 和出站规则。开启 PROXY protocol 时，前置服务需发送匹配的协议信息。
 
 ## 证书
 
-面板托管模式查看签发状态、绑定、SNI、期望与实际版本；检查 HTTPS、节点鉴权、反向代理和缓存写权限。本地模式检查 PEM 配对、有效期、文件路径与权限。ACME 检查 DNS 凭据、域名解析和验证端口。
+节点配置返回 409 时，检查普通 TLS 节点是否已绑定托管证书。下载证书返回 409 时，检查面板签发状态及 worker 是否正常。核对 SNI、期望版本与实际应用版本、HTTPS 反代、节点密钥及 `cert/managed/` 缓存权限。
 
-文件证书按 `Backend.UpdatePeriodic` 分钟检测。自定义 TLS 入站使用 `oneTimeLoading: true`，换证后重载主配置。详细配置及失败行为见[证书管理](certificates.md)。
+节点按 `Backend.UpdatePeriodic` 秒检查托管证书版本。自定义 TLS 入站使用 `oneTimeLoading: true`，换证后重载主配置。详见[证书管理](certificates.md)。
 
 ## 限速、来源 IP 与计量
 
-核对面板实际返回的节点和用户限制。自动限速以实际采样时长计算，`WarnTimes: 0` 在首次超限时触发。来源 IP 数受 NAT、IPv4/IPv6 和移动网络影响；在线记录与 Redis 租约会保留到过期。
+核对面板下发的用户带宽和节点总带宽，检查同一用户的并发连接以及其他用户占用的节点带宽。来源 IP 数受 NAT、IPv4/IPv6 和移动网络影响；在线记录与 Redis 租约会保留到过期。
 
-Redis 故障时，`FailClosed` 控制新连接准入，`LeaseLossPolicy: disconnect` 在续租被明确拒绝且宽限期结束后取消相应连接。字段说明见[配置参考](configuration.md#redis-与自动限速)。
+Redis 故障时，`FailClosed` 控制新连接准入，`LeaseLossPolicy: disconnect` 在续租被明确拒绝且宽限期结束后取消相应连接。字段说明见[配置参考](configuration.md#面板限速与来源-ip-限制)。
 
 流量异常时检查 `Backend.DisableUploadTraffic`、磁盘空间、目录权限和队列积压，至少等待一个同步周期。倍率由面板计算；重试和数据保留行为见[计量说明](reliability.md)。

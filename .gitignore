@@ -17,6 +17,9 @@ access.log
 error.log
 .lego
 cert
+certs/
+egress-assets/
+/release/config/*.dat
 config.yml
 
 /dist/

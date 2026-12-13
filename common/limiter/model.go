@@ -1,6 +1,9 @@
 package limiter
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 type GlobalDeviceLimitConfig struct {
 	Namespace       string `mapstructure:"Namespace"`
@@ -23,6 +26,10 @@ func (c *GlobalDeviceLimitConfig) Validate() error {
 	}
 	if c.RedisAddr == "" || c.Timeout <= 0 || c.Expiry < 3 {
 		return errors.New("global device limit requires RedisAddr, Timeout > 0, Expiry >= 3")
+	}
+	const maxSeconds = int64((1<<63 - 1) / time.Second)
+	if int64(c.Expiry) > maxSeconds || int64(c.Timeout) > maxSeconds || int64(c.LeaseLossGrace) > maxSeconds {
+		return errors.New("global device limit duration exceeds the supported range")
 	}
 	if c.LeaseLossPolicy != "" && c.LeaseLossPolicy != "allow" && c.LeaseLossPolicy != "disconnect" {
 		return errors.New("LeaseLossPolicy must be allow or disconnect")

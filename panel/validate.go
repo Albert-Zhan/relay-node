@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/xtls/xray-core/infra/conf"
@@ -47,6 +48,9 @@ func (c *Config) Validate() error {
 		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 			return fmt.Errorf("node %d: ApiHost must be an HTTP(S) URL", i)
 		}
+		if u.Scheme == "http" && u.Hostname() != "localhost" && !net.ParseIP(u.Hostname()).IsLoopback() {
+			return fmt.Errorf("node %d: ApiHost requires HTTPS outside loopback", i)
+		}
 		host := u.Hostname()
 		if strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) {
 			asciiHost, err := idna.Lookup.ToASCII(host)
@@ -65,7 +69,7 @@ func (c *Config) Validate() error {
 		}
 		identity := fmt.Sprintf("%s|%d", cfg.APIHost, cfg.NodeID)
 		if seen[identity] {
-			return fmt.Errorf("node %d: duplicate SSPanel node", i)
+			return fmt.Errorf("node %d: duplicate RelayPanel node", i)
 		}
 		seen[identity] = true
 		defaults := controllerConfigWithDefaults(node.ControllerConfig)
@@ -76,11 +80,8 @@ func (c *Config) Validate() error {
 		if defaults.UpdatePeriodic <= 0 || defaults.UpdatePeriodic > 86400 {
 			return fmt.Errorf("node %d: UpdatePeriodic must be between 1 and 86400 seconds", i)
 		}
-		if cfg.Timeout < 0 {
-			return fmt.Errorf("node %d: request timeout cannot be negative", i)
-		}
-		if a := defaults.AutoSpeedLimitConfig; a != nil && a.Limit > 0 && (a.LimitSpeed <= 0 || a.LimitDuration <= 0 || a.WarnTimes < 0) {
-			return fmt.Errorf("node %d: invalid AutoSpeedLimitConfig", i)
+		if cfg.Timeout < 0 || int64(cfg.Timeout) > int64((1<<63-1)/time.Second) {
+			return fmt.Errorf("node %d: request timeout out of range", i)
 		}
 		if err := defaults.GlobalDeviceLimitConfig.Validate(); err != nil {
 			return fmt.Errorf("node %d: %w", i, err)

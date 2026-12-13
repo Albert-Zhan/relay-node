@@ -1,8 +1,8 @@
 # 配置参考
 
-[文档目录](README.md) · [面板对接](sspanel.md)
+[文档目录](README.md) · [面板对接](relaypanel.md)
 
-主配置使用 `.yml` 或 `.yaml`，接入 RelayPanel 或 SSPanel-UIM WebAPI；未知字段会报错。协议和端口由面板下发，本地填写连接信息及可选的进程设置。
+主配置使用 `.yml` 或 `.yaml`，接入 RelayPanel 节点 API v1；未知字段会报错。协议和端口由面板下发，本地填写连接信息及可选的进程设置。
 
 ## 最小配置
 
@@ -16,15 +16,15 @@ NodeID: 1
 | 字段      | 要求                                                                                     |
 | --------- | ---------------------------------------------------------------------------------------- |
 | `LicenseCode` | 必填，由[授权服务](https://github.com/Albert-Zhan/license-server)签发，应用于当前进程的所有节点 |
-| `ApiHost` | 必填 HTTP(S) 根地址；允许端口和尾部 `/`，不接受路径、查询参数、URL 用户名密码或 fragment |
-| `ApiKey`  | 必填，RelayPanel 节点独立接入密钥或 SSPanel WebAPI 的 `muKey`                           |
+| `ApiHost` | 必填 HTTPS 根地址，本机回环允许 HTTP；允许端口和尾部 `/`，不接受路径、查询参数、URL 用户名密码或 fragment |
+| `ApiKey`  | 必填，RelayPanel 节点独立接入密钥                           |
 | `NodeID`  | 必填正整数，面板后台节点 ID                                                              |
 
 授权码和面板接入密钥分别填写。续期沿用原授权码，更换授权码后重启进程。
 
-用户密码、UUID、SS2022 用户密钥及限制由用户接口提供。面板字段见[面板对接](sspanel.md)。
+用户密码、UUID、SS2022 用户密钥及限制由用户接口提供。面板字段见[面板对接](relaypanel.md)。
 
-RelayPanel 中转线路可通过 `extensions.relay_node.listen_ip_version=1` 与 `listen_ip` 下发该节点的私网 IPv4 监听地址。该地址优先于本地 `Backend.ListenIP`，只覆盖相应节点入站，不改变 WAN 出站来源。接口和回程由独立的 [RelayForward](https://github.com/Albert-Zhan/relay-forward) Agent 管理；隧道地址未就绪时节点会等待/重试。移除线路后恢复本地监听设置，普通 SSPanel 节点不受影响。
+RelayPanel 中转线路可通过 `extensions.relay_node.listen_ip_version=1` 与 `listen_ip` 下发该节点的私网 IPv4 监听地址。该地址优先于本地 `Backend.ListenIP`，只覆盖相应节点入站，不改变 WAN 出站来源。接口和回程由独立的 [RelayForward](https://github.com/Albert-Zhan/relay-forward) Agent 管理；隧道地址未就绪时节点会等待/重试。移除线路后恢复本地监听设置。
 
 ## 面板地址与授权
 
@@ -34,7 +34,7 @@ RelayPanel 中转线路可通过 `extensions.relay_node.listen_ip_version=1` 与
 
 ## 多节点
 
-用 `Nodes` 列表替代顶部三个字段，两种写法不能混用。同一面板和节点 ID 不允许重复：
+保留顶层 `LicenseCode`，用 `Nodes` 列表替换 `ApiHost`、`ApiKey` 和 `NodeID`。两种连接写法不能混用。同一面板和节点 ID 不允许重复：
 
 ```yaml
 LicenseCode: ""
@@ -49,7 +49,9 @@ Backend:
   UpdatePeriodic: 60
 ```
 
-`Backend` 是进程级设置，对所有节点生效。端口必须避免冲突；默认文件证书按各自 NodeID 分目录。
+`Backend` 是进程级设置，对所有节点生效。同一地址、端口和网络（TCP 或 UDP）不能重复占用，通配监听会覆盖对应端口的具体地址。不同隧道 IP 可以复用端口。SS2022 默认同时占用 TCP 和 UDP，HY2 只占用 UDP。每个普通 TLS 节点独立绑定面板证书。
+
+内部入站和默认出站标签按面板地址与 NodeID 生成，协议、监听地址、端口和密钥变更不会改变标签。升级前若本地路由使用了旧的“协议_IP_端口”标签，请先调整。新标签为 `relay-node-` 加上 `ApiHost|NodeID` 的 SHA-256 前 16 字节的小写十六进制，ApiHost 不含末尾斜杠。面板托管分流自动使用新标签，无需调整。
 
 ## 后端参数
 
@@ -60,7 +62,7 @@ Backend:
 | `ListenIP`                           | `0.0.0.0`，节点监听地址                                                                       |
 | `SendIP`                             | `0.0.0.0`，默认出站源地址                                                                     |
 | `RequestTimeout`                     | `5` 秒，单次面板请求超时                                                                      |
-| `UpdatePeriodic`                     | `60`；面板同步、上报与托管证书版本检查按秒，本地证书检查按分钟；省略或 `0` 用默认值，范围 1–86400，负数无效 |
+| `UpdatePeriodic` | 面板同步、上报与托管证书版本检查间隔，单位为秒。省略或 0 时使用 60，范围 1–86400 |
 | `AllowPrivateIP`                     | `false`，是否允许默认出站访问私网和回环；本地演示需显式开启                                   |
 | `DNSType`                            | `AsIs`，默认出站 DNS 策略；可选 `UseIP`、`UseIPv4`、`UseIPv6` 等核心支持的策略                |
 | `DisableSniffing`                    | `false`，关闭核心嗅探                                                                         |
@@ -68,9 +70,8 @@ Backend:
 | `RuleListPath`                       | 空；逐行 Go 正则；空行与 `#` 注释忽略，本地规则不上传为面板违规记录                           |
 | `DisableGetRule`                     | `false`；开启后同时跳过面板和本地规则安装                                                     |
 | `DisableUploadTraffic`               | `false`；开启后丢弃待报流量，不是暂停后补报                                                   |
-| `CertConfig`                         | 证书策略，见下文                                                                              |
+| `RejectUnknownSni` | 默认 `false`，开启后拒绝未知 SNI |
 | `GlobalDeviceLimitConfig`            | 可选 Redis 跨节点来源 IP 限制                                                                 |
-| `AutoSpeedLimitConfig`               | 可选流量阈值自动限速                                                                          |
 | `EnableFallback` / `FallBackConfigs` | 可选 VLESS / Trojan 回落，需要匹配传输与核心限制                                              |
 
 `Log`、`ConnectionConfig` 和核心 JSON 文件路径放在顶层：
@@ -82,51 +83,25 @@ ApiKey: CHANGE_ME
 NodeID: 1
 Log:
   Level: warning
-DnsConfigPath: dns.json
-RouteConfigPath: route.json
+# 使用面板托管分流时无需填写以下路径。
+# DnsConfigPath: dns.json
+# RouteConfigPath: route.json
+# OutboundConfigPath: custom_outbound.json
 ```
 
 核心日志默认 `warning`；`AccessPath` / `ErrorPath` 默认空。`ConnectionConfig` 默认 `Handshake: 4`、`ConnIdle: 30`、`UplinkOnly: 2`、`DownlinkOnly: 4`（秒），`BufferSize: 64`（KiB）。未填写的字段使用默认值，明确填写的 `0` 原样传给核心。`InboundConfigPath` / `OutboundConfigPath` 可读取 Xray 入站 / 出站数组，它们由运维者管理，不是面板节点的覆盖配置。
 
 ## TLS 证书
 
-RelayPanel 托管证书优先于 `Backend.CertConfig`，绑定与更新见[证书管理](certificates.md)。以下为本地证书参数。
+普通 TLS 节点必须在 RelayPanel 绑定覆盖 SNI 的证书。旧配置中的 `Backend.CertConfig` 会被拒绝。证书下载、缓存和更新见[证书管理](certificates.md)。
 
-未下发证书扩展的 TLS 节点默认读取主配置旁：
+## 面板限速与来源 IP 限制
 
-- `certs/<NodeID>/fullchain.pem`
-- `certs/<NodeID>/privkey.pem`
+节点总带宽和用户带宽上限由面板分别下发，单位为 Mbps。节点总带宽由该节点的用户共享，同一用户在该节点的连接共享用户上限。某一项为 0 表示该项不限速。流量采集和上报不会改变这些上限。
 
-例如 `/etc/relay-node/config.yml` 的节点 `1` 使用 `/etc/relay-node/certs/1/`。证书与私钥需有效、配对且可由运行账户读取。
+升级前请删除旧配置中的 `Backend.AutoSpeedLimitConfig` 整段，再运行 `relay-node -c config.yml --check`。保留旧字段会导致配置校验失败。仅使用面板限速的节点无需改动。
 
-自定义位置：
-
-```yaml
-Backend:
-  CertConfig:
-    CertMode: file
-    CertFile: certs/custom/fullchain.pem
-    KeyFile: certs/custom/privkey.pem
-```
-
-Backend 片段需与连接字段合并。显式 `CertConfig` 对所有节点生效；独立证书使用默认分目录约定。
-
-支持 `dns`、`http`、`tls` 三种 ACME 验证模式。例如 DNS-01：
-
-```yaml
-Backend:
-  CertConfig:
-    CertMode: dns
-    CertDomain: node.example.com
-    Provider: cloudflare
-    Email: admin@example.com
-    DNSEnv:
-      CLOUDFLARE_DNS_API_TOKEN: CHANGE_ME
-```
-
-DNS 验证仅支持阿里云 `alidns`、Cloudflare `cloudflare`、DNSPod `dnspod`，凭据按 Lego 服务商要求填写。自动签发要求域名和验证条件可用；HTTP-01 使用 TCP 80，TLS-ALPN-01 使用 TCP 443，已有监听可能冲突。ACME 账户和产物保留在配置目录下的 `cert/`。`RejectUnknownSni` 默认 false。仅当 TLS 确实由前置代理终止、后端接收明文时，才显式配置 `CertMode: none`。
-
-## Redis 与自动限速
+跨节点限制来源 IP 数时，各节点需使用同一 Redis 和命名空间。
 
 ```yaml
 Backend:
@@ -139,20 +114,13 @@ Backend:
     FailClosed: false
     LeaseLossPolicy: allow
     LeaseLossGrace: 0
-  AutoSpeedLimitConfig:
-    Limit: 100
-    WarnTimes: 2
-    LimitSpeed: 10
-    LimitDuration: 15
 ```
 
-Redis 的 `Timeout` 为秒且必须 >0，`Expiry` 至少 3 秒。还可设置 `RedisNetwork`（默认 tcp）、`RedisUsername`、`RedisPassword`、`RedisDB`。命名空间为空时使用面板根地址；跨节点应一致。`FailClosed` 控制 Redis 出错时的新连接；`LeaseLossPolicy: disconnect` 只在明确拒绝续租后中断相应 IP 的连接，`LeaseLossGrace` 为宽限秒数。
-
-限制依赖接口实际返回的用户 IP 上限；SSPanel-UIM 会在面板侧筛选用户，后端不能凭空恢复被省略的字段。自动限速 `Limit` / `LimitSpeed` 为 Mbps，`LimitDuration` 为分钟；连续 `WarnTimes + 1` 次超过阈值后生效，`Limit <= 0` 关闭。
+Redis 的 `Timeout` 为秒且必须 >0，`Expiry` 至少 3 秒。还可设置 `RedisNetwork`（默认 tcp）、`RedisUsername`、`RedisPassword`、`RedisDB`。命名空间为空时使用面板根地址。`FailClosed` 控制 Redis 出错时的新连接；`LeaseLossPolicy: disconnect` 只在明确拒绝续租后中断相应 IP 的连接，`LeaseLossGrace` 为宽限秒数。
 
 ## 文件路径
 
-显式的相对 DNS、路由、自定义出入站、日志、本地规则及文件证书路径都相对于主配置目录，不依赖启动工作目录。默认文件证书也遵循该规则。ACME 存储使用配置目录的 `cert/`。核心 GeoIP / GeoSite 资源也从主配置目录读取；路由引用 `geoip:` / `geosite:` 时，将匹配规则的 `geoip.dat` / `geosite.dat` 放在这里，Docker 部署对应宿主机挂载的配置目录。
+相对 DNS、路由、自定义出入站、日志及本地规则路径以主配置目录为基准。自定义 Xray 路由显式引用 `geoip:` 或 `geosite:` 时需自行提供对应文件。面板托管分流按需下载固定版本，详见[托管 Geo 资源](geodata.md)。
 
 文件更新与重载见[使用说明](usage.md#配置更新)。
 

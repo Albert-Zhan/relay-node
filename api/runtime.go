@@ -5,11 +5,6 @@ import (
 	"time"
 )
 
-// ManagedTrafficClient is used only when the panel advertises version 1.
-type ManagedTrafficClient interface {
-	ReportTrafficBatch(string, []UserTraffic) error
-}
-
 // ManagedTimedTrafficClient preserves the durable sample time when supported by the panel.
 type ManagedTimedTrafficClient interface {
 	ReportTrafficBatchAt(string, []UserTraffic, time.Time) error
