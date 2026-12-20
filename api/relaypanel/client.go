@@ -18,6 +18,7 @@ import (
 
 // APIClient talks to one RelayPanel node using its own credential.
 type APIClient struct {
+	link          *ControlLink
 	MachineID     int
 	requestScope  context.Context
 	state         *clientState
@@ -31,6 +32,8 @@ type APIClient struct {
 }
 
 type clientState struct {
+	snapshots    map[string]controlSnapshot
+	checked      map[string]time.Time
 	onlineMu     sync.Mutex
 	onlineAfter  *api.OnlineUser
 	mu           sync.RWMutex
@@ -51,6 +54,7 @@ func New(apiConfig *api.Config) *APIClient {
 
 	return &APIClient{
 		initErr:       localRuleErr,
+		link:          new(ControlLink),
 		MachineID:     apiConfig.MachineID,
 		state:         &clientState{},
 		client:        client,
@@ -82,7 +86,11 @@ func (c *APIClient) fetch(path, resource, unchanged string, query url.Values) (*
 	if !response.OK || len(response.Data) == 0 || string(response.Data) == "null" {
 		return nil, "", errors.New("missing panel response data")
 	}
-	return &response, respHeaders.Get("ETag"), nil
+	tag := respHeaders.Get("ETag")
+	if resource == "node" || resource == "users" {
+		c.remember(path, tag, response.Data)
+	}
+	return &response, tag, nil
 }
 
 func (c *APIClient) report(path string, rows any) error {
@@ -282,6 +290,7 @@ func (c *APIClient) InvalidateCache() {
 	c.state.mu.Lock()
 	defer c.state.mu.Unlock()
 	clear(c.eTags)
+	clear(c.state.snapshots)
 }
 func (c *APIClient) etag(key string) string {
 	c.state.mu.RLock()

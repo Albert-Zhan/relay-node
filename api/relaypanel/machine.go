@@ -45,9 +45,11 @@ func (c *APIClient) Discover(ctx context.Context) (Assignment, error) {
 	return a, nil
 }
 
-// Watch never applies configuration received on the socket. The normal
-// authenticated REST worker remains authoritative, including after reconnect.
+// Watch owns the socket. Only the normal configuration worker applies changes.
 func (c *APIClient) Watch(ctx context.Context, wake func()) {
+	if c.link == nil {
+		return
+	}
 	delay := time.Second
 	for ctx.Err() == nil {
 		started := time.Now()
@@ -77,7 +79,7 @@ func (c *APIClient) listen(ctx context.Context, wake func()) {
 	} else {
 		req.URL.Scheme = "ws"
 	}
-	dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second, Proxy: http.ProxyFromEnvironment}
+	dialer := websocket.Dialer{Subprotocols: []string{controlProtocol}, HandshakeTimeout: 5 * time.Second, Proxy: http.ProxyFromEnvironment}
 	ws, resp, err := dialer.DialContext(ctx, req.URL.String(), req.Header)
 	if resp != nil && resp.Body != nil {
 		resp.Body.Close()
@@ -92,6 +94,21 @@ func (c *APIClient) listen(ctx context.Context, wake func()) {
 	ws.SetReadDeadline(time.Now().Add(time.Minute))
 	pong := ws.PingHandler()
 	ws.SetPingHandler(func(data string) error { ws.SetReadDeadline(time.Now().Add(time.Minute)); return pong(data) })
+	if ws.Subprotocol() == controlProtocol {
+		ws.SetReadLimit(maxControlFrame)
+		session := &controlSession{ws: ws, done: make(chan struct{}), write: make(chan struct{}, 1), pending: make(map[uint64]chan controlAck)}
+		c.link.active.Store(session)
+		defer func() {
+			c.link.active.CompareAndSwap(session, nil)
+			close(session.done)
+			if ctx.Err() == nil {
+				wake()
+			}
+		}()
+		wake()
+		session.read(wake)
+		return
+	}
 	wake()
 	for {
 		typ, msg, err := ws.ReadMessage()

@@ -18,12 +18,18 @@ import (
 	"github.com/xtls/xray-core/transport/internet"
 )
 
-func newClient(node *NodesConfig) api.API {
+func (p *Panel) newClient(node *NodesConfig) api.API {
 	cfg := *node.ApiConfig
 	if node.ControllerConfig.DisableGetRule {
 		cfg.RuleListPath = ""
 	}
-	return relaypanel.New(&cfg)
+	client := relaypanel.New(&cfg)
+	if cfg.MachineID != 0 && (p.panelConfig.WebSocket == nil || *p.panelConfig.WebSocket) {
+		client.UseControl(p.control)
+	} else if !node.ControllerConfig.PushEnabled {
+		client.UseControl(nil)
+	}
+	return client
 }
 
 func (p *Panel) Prepare() error {
@@ -88,7 +94,7 @@ func (p *Panel) prepare(snapshots []controller.Snapshot) error {
 			}
 		}
 		for i, node := range nodes {
-			client := newClient(node)
+			client := p.newClient(node)
 			c := controller.New(server, client, node.ControllerConfig)
 			p.controllers = append(p.controllers, c)
 			if err := c.Prepare(); err != nil {
@@ -249,6 +255,7 @@ func (p *Panel) Reload(config *Config) error {
 			snapshots = append(snapshots, s.Snapshot())
 		}
 		rollback := New(oldConfig)
+		rollback.control = p.control
 		rollback.pending = candidate.pending
 		rollback.pendingAudits = candidate.pendingAudits
 		rollback.pendingAuditDrops = candidate.pendingAuditDrops
@@ -278,6 +285,7 @@ func (p *Panel) activateDialer() {
 
 func (p *Panel) adopt(other *Panel) {
 	p.panelConfig, p.Server, p.controllers = other.panelConfig, other.Server, other.controllers
+	p.control = other.control
 	p.trafficQueue = other.trafficQueue
 	p.pendingAudits = other.pendingAudits
 	p.pendingAuditDrops = other.pendingAuditDrops

@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/api/relaypanel"
 	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
 	_ "github.com/Albert-Zhan/relay-node/cmd/distro/all"
 	"github.com/Albert-Zhan/relay-node/common/egress"
@@ -23,6 +24,7 @@ import (
 
 // Panel Structure
 type Panel struct {
+	control           *relaypanel.ControlLink
 	listeners         atomic.Pointer[listenerSet]
 	stopEvents        func()
 	pendingAudits     map[string][]api.DetectResult
@@ -38,7 +40,7 @@ type Panel struct {
 }
 
 func New(panelConfig *Config) *Panel {
-	p := &Panel{panelConfig: panelConfig}
+	p := &Panel{panelConfig: panelConfig, control: new(relaypanel.ControlLink)}
 	return p
 }
 

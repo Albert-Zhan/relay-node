@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/Albert-Zhan/relay-node/api"
 )
@@ -62,7 +63,18 @@ func (c *APIClient) doJSON(method, path string, query url.Values, body, out any,
 	if tag := headers.Get("If-None-Match"); tag != "" {
 		req.Header.Set("If-None-Match", tag)
 	}
-	res, err := c.client.Do(req)
+	res := c.tryControl(req, data)
+	if res == nil {
+		res, err = c.client.Do(req)
+		if c.link != nil && err == nil && method == http.MethodGet && (res.StatusCode == 200 || res.StatusCode == 304) && controlKind(req) != "" {
+			c.state.mu.Lock()
+			if c.state.checked == nil {
+				c.state.checked = map[string]time.Time{}
+			}
+			c.state.checked[path] = time.Now()
+			c.state.mu.Unlock()
+		}
+	}
 	if err != nil {
 		if req.Context().Err() != nil {
 			return nil, req.Context().Err()

@@ -24,7 +24,9 @@ func (p *Panel) machineClient() *relaypanel.APIClient {
 	cfg := *p.panelConfig.Machine.ApiConfig
 	// Only the assigned controllers read the local rule file.
 	cfg.RuleListPath = ""
-	return relaypanel.New(&cfg)
+	client := relaypanel.New(&cfg)
+	client.UseControl(p.control)
+	return client
 }
 
 func (p *Panel) watchMachine() {
@@ -140,7 +142,7 @@ func (p *Panel) reconcile(ctx context.Context, a relaypanel.Assignment, pushed b
 	for _, id := range a.NodeIDs {
 		if wanted[id] {
 			cfg := p.panelConfig.assigned(id)
-			c := controller.New(p.Server, newClient(cfg), cfg.ControllerConfig)
+			c := controller.New(p.Server, p.newClient(cfg), cfg.ControllerConfig)
 			c.SetTrafficQueue(p.trafficQueue)
 			additions = append(additions, c)
 		}
