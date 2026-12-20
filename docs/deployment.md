@@ -10,6 +10,10 @@ Linux amd64、arm64 是持续构建目标。节点需要访问面板，客户端
 
 节点程序和容器镜像均内置 [AnyTLS](anytls.md)。同一架构的节点共用一个发行包，运行时由面板下发协议配置。
 
+## 从 v1.0.0 升级到机器模式
+
+先升级面板并分配原有节点，再按[机器部署与回滚](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/deploy/node-machine.md)逐台切换。旧配置不能直接启动新版普通节点。回滚需同时恢复原二进制和配置。
+
 ## 升级到节点 API v1
 
 1. 确认 RelayPanel 和 RelayNode 都支持 `/api/node/v1`。旧节点的 `/mod_mu` 请求无法在新版面板使用。若已有测试环境，先确认旧节点没有待报流量或审计积压，再停机切换。保留配置和 SQLite 状态以便配套回退。
@@ -36,13 +40,19 @@ Linux amd64、arm64 是持续构建目标。节点需要访问面板，客户端
 
 ### HY2 已知限制
 
-当前固定的 Xray-core 提交 `a4a3dff5b20c` 在 Hysteria2 UDP 转发与连接关闭路径存在共享状态竞态，`-race` 可复现。[上游修复提案](https://github.com/XTLS/Xray-core/pull/6738)尚未进入当前依赖；本项目暂不维护私有核心补丁。HY2 的并发转发、关闭连接与节点停止验收仍待通过。
+普通版 v1.1.0 的发布包、Dockerfile 和 `bash scripts/build.sh` 均包含 Hysteria2 UDP 并发关闭修复。为保留限速与设备限制依赖的接口，暂时固定 Xray-core `a4a3dff5b20c`，构建时在临时工作区应用修复。直接执行 `go build .` 或 `go run .` 会绕过该步骤，不适合验证或部署 HY2。
 
-上游发布修复后，需要显式更新普通版和授权版的 `go.mod` / `go.sum`，重复运行对应 race 用例、构建并重新部署 Node。上游合并不会自动更新已部署二进制。
+使用 `bash scripts/test.sh` 运行包含 HY2 并发关闭用例的竞态检测。[构建与发布](../CONTRIBUTING.md#构建与发布)说明了源码校验和后续升级要求。旧二进制不会自动获得修复，独立授权版需单独核对对应版本。
 
 ## Windows 本地开发
 
-Windows 构建用于本地开发，只需 `windowsdev` 标签，默认包含 AnyTLS。使用 Go 1.27，从源码根目录在 PowerShell 中运行。SQLite 随二进制编译，状态文件使用开发目录继承的 Windows 权限。
+如需验证 HY2，在 WSL 源码根目录交叉编译，再从 Windows 运行生成的程序。
+
+```bash
+GOOS=windows GOARCH=amd64 BUILD_TAGS=windowsdev bash scripts/build.sh dist/relay-node.exe
+```
+
+以下原生 Windows 构建仅用于非 HY2 本地调试，需要 `windowsdev` 标签，默认包含 AnyTLS。使用 Go 1.27，从源码根目录在 PowerShell 中运行。SQLite 随二进制编译，状态文件使用开发目录继承的 Windows 权限。
 
 ```powershell
 $env:CGO_ENABLED = '0'

@@ -15,8 +15,9 @@ go run ./tools/mockpanel
 终端二运行节点：
 
 ```bash
-go run . -c ./dev/config.yml --check
-go run . -c ./dev/config.yml
+bash scripts/build.sh
+./dist/relay-node -c ./dev/config.yml --check
+./dist/relay-node -c ./dev/config.yml
 ```
 
 | 项目 | 默认值 |
