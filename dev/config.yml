@@ -1,6 +1,6 @@
 ApiHost: http://127.0.0.1:9897
-ApiKey: dev-token
-NodeID: 1
+MachineID: 1
+MachineToken: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 Backend:
   ListenIP: 127.0.0.1
   UpdatePeriodic: 5

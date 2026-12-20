@@ -53,3 +53,25 @@ func TestNewConnectionsRateSurvivesClose(t *testing.T) {
 		t.Fatal("rate window")
 	}
 }
+
+func TestLimitStatsAreNodeScopedAndDrained(t *testing.T) {
+	d := new(DefaultDispatcher)
+	d.SetLimits(api.ConnectionLimits{MaxNodeConnections: 1})
+	now := time.Now()
+	for _, tag := range []string{"a", "b"} {
+		if !d.budget.acquire(&activeLink{tag: tag, user: "u"}, 0, now) {
+			t.Fatal(tag)
+		}
+	}
+	if d.budget.acquire(&activeLink{tag: "a", user: "v"}, 2, now) {
+		t.Fatal("node cap bypassed")
+	}
+	for _, tc := range []struct {
+		tag    string
+		denied uint64
+	}{{"b", 0}, {"a", 1}, {"a", 0}} {
+		if n, denied := d.DrainLimitStats(tc.tag); n != 1 || denied != tc.denied {
+			t.Fatal(n, denied)
+		}
+	}
+}

@@ -9,7 +9,7 @@ import (
 
 func TestStateDirectoryResolutionAndOfflineCheck(t *testing.T) {
 	dir := t.TempDir()
-	f := &FileConfig{Connection: Connection{APIHost: "https://panel.example.test", Key: "test", NodeID: 1}}
+	f := &FileConfig{APIHost: "https://panel.example.test", MachineID: 1, MachineToken: testMachineToken}
 	t.Setenv("RELAY_NODE_STATE_DIR", "")
 	cfg, err := f.RuntimeConfig(dir)
 	if err != nil {
@@ -40,7 +40,7 @@ func TestCheckLocalRuleAndInboundErrors(t *testing.T) {
 	dir := t.TempDir()
 	cfg := runtimeConfig("https://panel.example.test")
 	path := filepath.Join(dir, "rules.txt")
-	cfg.NodesConfig[0].ApiConfig.RuleListPath = path
+	cfg.Machine.ApiConfig.RuleListPath = path
 	if err := Check(cfg); err == nil {
 		t.Error("missing rule list accepted")
 	}
@@ -50,7 +50,7 @@ func TestCheckLocalRuleAndInboundErrors(t *testing.T) {
 	if err := Check(cfg); err == nil || strings.Contains(err.Error(), "private-pattern") {
 		t.Errorf("invalid local regex needs a safe diagnostic, got %v", err)
 	}
-	node := cfg.NodesConfig[0]
+	node := cfg.Machine
 	node.ControllerConfig.DisableGetRule = true
 	if err := Check(cfg); err != nil {
 		t.Fatal("disabled local rules blocked offline check:", err)

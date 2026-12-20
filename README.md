@@ -4,7 +4,7 @@
 
 RelayNode 是 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 的节点服务。它通过节点 API v1 获取协议、端口、用户权限与路由规则，使用 Xray-core 统一转发，通过 sing-box 接入 [AnyTLS](docs/anytls.md)，执行限速和访问审计，并向面板上报流量、在线 IP 和实际运行状态。
 
-**普通版（`main`）** 可填写面板地址、节点密钥和节点 ID，也可使用[机器模式](docs/configuration.md#机器模式)自动同步多个节点。配置中请省略 `LicenseCode`。
+**普通版（`main`）** 从 v1.1.0 起统一使用[机器模式](docs/configuration.md#机器模式)，单节点也由面板分配。配置中请省略 `LicenseCode`。
 
 ## 快速开始
 
@@ -32,12 +32,12 @@ cd dist
 
 ```yaml
 ApiHost: https://node.example.com
-ApiKey: CHANGE_ME
-NodeID: 1
+MachineID: 1
+MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
 ```
 
 - `ApiHost` 填面板节点 API 的 HTTPS 根地址，不附加 `/api/node/v1`。仅本机回环地址允许使用 HTTP。
-- `ApiKey` 和 `NodeID` 从面板同一条节点记录复制。请用 `chmod 600 config.yml` 限制文件读取权限，确保运行账户是文件所有者。接入多个节点时使用 [`Nodes` 列表](docs/configuration.md#多节点)。
+- 在「节点管理 → 机器管理」分配现有节点，复制机器接入配置。令牌只显示一次，请保存到加密 Vault，并确认运行账户拥有配置文件及 `0600` 权限。
 
 ### 3. 校验、预检并启动
 

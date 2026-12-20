@@ -19,8 +19,8 @@ func TestInitTemplatesUseAutomaticProtocolAndDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		node := cfg.NodesConfig[0]
-		if node.ApiConfig.NodeID != 1 || node.ControllerConfig.ListenIP != "0.0.0.0" || node.ControllerConfig.UpdatePeriodic != 60 || cfg.ConnectionConfig.ConnIdle != 30 {
+		node := cfg.Machine
+		if node.ApiConfig.MachineID != 1 || node.ControllerConfig.ListenIP != "0.0.0.0" || node.ControllerConfig.UpdatePeriodic != 60 || cfg.ConnectionConfig.ConnIdle != 30 {
 			t.Fatal("configuration lost defaults")
 		}
 		if info, err := os.Stat(file); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {

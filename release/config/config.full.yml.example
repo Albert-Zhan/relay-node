@@ -1,7 +1,7 @@
 # 日常配置只需要这三个字段。协议、端口和传输由面板下发。
 ApiHost: https://panel.example.com
-ApiKey: CHANGE_ME
-NodeID: 1
+MachineID: 1
+MachineToken: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 # 以下都是可选后端设置，不需要时整段删除。
 # StateDir: data            # 持久化流量批次；相对于配置目录
@@ -24,13 +24,3 @@ Backend:
   # 普通 TLS 节点须在 RelayPanel 绑定证书。
   RejectUnknownSni: false
   # 证书绑定和续期见 docs/certificates.md。
-
-# 多节点时删除顶部三个连接字段，改用：
-# Nodes:
-#   - ApiHost: https://panel.example.com
-#     ApiKey: CHANGE_ME
-#     NodeID: 1
-#   - ApiHost: https://panel.example.com
-#     ApiKey: CHANGE_ME
-#     NodeID: 2
-# Backend 对所有节点生效。各 TLS 节点在面板独立绑定证书。

@@ -148,7 +148,7 @@ jobs:
             echo 'Windows development must require the windowsdev tag' >&2
             exit 1
           fi
-          go build -tags windowsdev -o "$RUNNER_TEMP/relay-node.exe" .
+          BUILD_TAGS=windowsdev bash scripts/build.sh "$RUNNER_TEMP/relay-node.exe"
           go version -m "$RUNNER_TEMP/relay-node.exe" | grep -F 'github.com/sagernet/sing-box'
   docker:
     needs: changes

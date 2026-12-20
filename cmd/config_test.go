@@ -12,8 +12,8 @@ import (
 func TestReadConfigDefaultsNestedOptionsAndFreshReload(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yml")
 	const base = `ApiHost: https://example.invalid
-ApiKey: test-key
-NodeID: 7
+MachineToken: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+MachineID: 7
 Backend:
   ListenIP: 127.0.0.1
   GlobalDeviceLimitConfig:
@@ -29,8 +29,8 @@ Backend:
 	if err != nil {
 		t.Fatal(err)
 	}
-	node := cfg.NodesConfig[0]
-	if node.ApiConfig.NodeID != 7 || node.ControllerConfig.UpdatePeriodic != 60 || node.ControllerConfig.ListenIP != "127.0.0.1" || node.ControllerConfig.GlobalDeviceLimitConfig.Expiry != 60 {
+	node := cfg.Machine
+	if node.ApiConfig.MachineID != 7 || node.ControllerConfig.UpdatePeriodic != 60 || node.ControllerConfig.ListenIP != "127.0.0.1" || node.ControllerConfig.GlobalDeviceLimitConfig.Expiry != 60 {
 		t.Fatal("nested values or defaults changed")
 	}
 	// Each reload starts with a fresh config; removed options must disappear.
@@ -42,7 +42,7 @@ Backend:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.NodesConfig[0].ControllerConfig.GlobalDeviceLimitConfig != nil {
+	if cfg.Machine.ControllerConfig.GlobalDeviceLimitConfig != nil {
 		t.Fatal("removed options survived reload")
 	}
 	if err := os.WriteFile(path, []byte(next+"  MisspelledOption: true\n"), 0600); err != nil {
@@ -54,7 +54,7 @@ Backend:
 }
 
 func TestReadConfigConnectionDefaultsAndExplicitZeros(t *testing.T) {
-	const base = "ApiHost: https://example.invalid\nApiKey: test-key\nNodeID: 7\n"
+	const base = "ApiHost: https://example.invalid\nMachineToken: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nMachineID: 7\n"
 	path := filepath.Join(t.TempDir(), "config.yml")
 	for _, tc := range []struct {
 		name, options string
@@ -76,7 +76,7 @@ func TestReadConfigConnectionDefaultsAndExplicitZeros(t *testing.T) {
 			if *cfg.ConnectionConfig != tc.want {
 				t.Fatalf("connection policy = %+v, want %+v", *cfg.ConnectionConfig, tc.want)
 			}
-			if cfg.LogConfig.Level != "warning" || cfg.LogConfig.AccessPath != filepath.Join(filepath.Dir(path), "access.log") || cfg.NodesConfig[0].ControllerConfig.DisableSniffing {
+			if cfg.LogConfig.Level != "warning" || cfg.LogConfig.AccessPath != filepath.Join(filepath.Dir(path), "access.log") || cfg.Machine.ControllerConfig.DisableSniffing {
 				t.Fatal("partial log configuration or explicit false changed")
 			}
 		})
@@ -85,7 +85,7 @@ func TestReadConfigConnectionDefaultsAndExplicitZeros(t *testing.T) {
 
 func TestReadConfigRejectsRemovedAutoSpeedLimit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yml")
-	content := "ApiHost: https://example.invalid\nApiKey: test-key\nNodeID: 7\nBackend:\n  AutoSpeedLimitConfig:\n    Limit: 20\n    LimitSpeed: 10\n    LimitDuration: 15\n"
+	content := "ApiHost: https://example.invalid\nMachineToken: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nMachineID: 7\nBackend:\n  AutoSpeedLimitConfig:\n    Limit: 20\n    LimitSpeed: 10\n    LimitDuration: 15\n"
 	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestReadConfigRejectsRemovedAutoSpeedLimit(t *testing.T) {
 func TestReadConfigRejectsUnusedIVCheckOption(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yml")
 	for _, value := range []string{"true", "false"} {
-		content := "ApiHost: https://example.invalid\nApiKey: test-key\nNodeID: 7\nBackend:\n  DisableIVCheck: " + value + "\n"
+		content := "ApiHost: https://example.invalid\nMachineToken: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nMachineID: 7\nBackend:\n  DisableIVCheck: " + value + "\n"
 		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -110,7 +110,7 @@ func TestReadConfigRejectsUnusedIVCheckOption(t *testing.T) {
 func TestReadConfigRejectsRemovedDNSFlagAndInvalidStrategy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yml")
 	for _, setting := range []string{"EnableDNS: true", "EnableDNS: false", "DNSType: UnknownStrategy"} {
-		content := "ApiHost: https://example.invalid\nApiKey: test-key\nNodeID: 7\nBackend:\n  " + setting + "\n"
+		content := "ApiHost: https://example.invalid\nMachineToken: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nMachineID: 7\nBackend:\n  " + setting + "\n"
 		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -126,7 +126,7 @@ func TestReadConfigRejectsOverflowingDurations(t *testing.T) {
 		"  RequestTimeout: 9223372037",
 		"  GlobalDeviceLimitConfig:\n    Enable: true\n    RedisAddr: localhost:6379\n    Timeout: 2\n    Expiry: 9223372037",
 	} {
-		if err := os.WriteFile(path, []byte("ApiHost: https://example.invalid\nApiKey: test\nNodeID: 1\nBackend:\n"+backend+"\n"), 0600); err != nil {
+		if err := os.WriteFile(path, []byte("ApiHost: https://example.invalid\nMachineToken: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nMachineID: 1\nBackend:\n"+backend+"\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := readConfig(path); err == nil {

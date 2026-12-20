@@ -56,7 +56,7 @@ func readConfig(filename string) (*panel.Config, error) {
 	}
 	if err := decoder.Decode(fields); err != nil {
 		// mapstructure errors can echo unknown map keys from untrusted YAML.
-		return nil, fmt.Errorf("decode configuration: unsupported fields or invalid values; use a single node, Nodes, or ApiHost with MachineID and MachineToken (see docs/configuration.md)")
+		return nil, fmt.Errorf("decode configuration: unsupported fields or invalid values; use ApiHost, MachineID and MachineToken (see docs/configuration.md)")
 	}
 	directory, err := filepath.Abs(filepath.Dir(filename))
 	if err != nil {

@@ -66,7 +66,7 @@ func TestUpgradedCoreProtocolsAndMux(t *testing.T) {
 				options["hysteria2"] = map[string]any{"version": 2, "udpIdleTimeout": 60, "finalmask": map[string]any{"udp": []any{mask}}}
 			}
 			state.overrides.Store(options)
-			cfg := runtimeConfig(server.URL)
+			cfg := fixtureConfig(t, server)
 			var pinnedCertificate string
 			if tc.protocol == "trojan" || tc.protocol == "hysteria" {
 				serveTestCertificate(t, state)

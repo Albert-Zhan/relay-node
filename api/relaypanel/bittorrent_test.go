@@ -50,7 +50,7 @@ func TestAuditV2NegotiationClearsV1ETagAndReportsReason(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	c := New(&api.Config{APIHost: server.URL, NodeID: 7})
+	c := New(&api.Config{MachineID: 7, APIHost: server.URL, NodeID: 7})
 	if _, err := c.GetNodeInfo(); err != nil {
 		t.Fatal(err)
 	}

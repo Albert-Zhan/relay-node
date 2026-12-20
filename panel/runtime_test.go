@@ -148,11 +148,53 @@ func availablePort(t *testing.T) int {
 	return port
 }
 
+const testMachineToken = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
 func runtimeConfig(host string) *Config {
-	return &Config{NodesConfig: []*NodesConfig{{
-		ApiConfig:        &api.Config{APIHost: host, NodeID: 1, Key: "test"},
+	return &Config{Machine: &NodeConfig{
+		ApiConfig:        &api.Config{APIHost: host, MachineID: 7, Key: testMachineToken},
 		ControllerConfig: &controller.Config{AllowPrivateIP: true, ListenIP: "127.0.0.1", SendIP: "0.0.0.0", UpdatePeriodic: 3600, DisableSniffing: true},
-	}}}
+	}}
+}
+
+// Exercise discovery and real scoped requests even for single-node fixtures.
+// A repeated server handles both IDs. Separate fixtures each expose node 1.
+func fixtureConfig(t *testing.T, nodes ...*httptest.Server) *Config {
+	t.Helper()
+	ids := make([]int, len(nodes))
+	for i := range ids {
+		ids[i] = i + 1
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+testMachineToken || r.Header.Get("X-Relay-Machine") != "7" {
+			t.Error("missing machine credentials")
+			w.WriteHeader(401)
+			return
+		}
+		if r.URL.Path == "/api/node/v1/events" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Path == "/api/node/v1/machine" {
+			json.MarshalWrite(w, map[string]any{"ok": true, "data": map[string]any{"machine_id": 7, "node_ids": ids, "limits": api.ConnectionLimits{}}})
+			return
+		}
+		id, err := strconv.Atoi(r.Header.Get("X-Relay-Node"))
+		if err != nil || id < 1 || id > len(nodes) {
+			t.Error("missing assigned node")
+			w.WriteHeader(403)
+			return
+		}
+		target := nodes[id-1]
+		if target != nodes[0] && r.URL.Path == "/api/node/v1/nodes/"+strconv.Itoa(id)+"/info" {
+			r.URL.Path = "/api/node/v1/nodes/1/info"
+		}
+		target.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	cfg := runtimeConfig(server.URL)
+	cfg.WebSocket = new(bool)
+	return cfg
 }
 
 func echoServer(t *testing.T) net.Listener {
@@ -222,10 +264,10 @@ func TestRealVLESSCustomRoutePoliciesAndStats(t *testing.T) {
 	echo := echoServer(t)
 	port := availablePort(t)
 	server, state := panelAPI(t, port)
-	cfg := runtimeConfig(server.URL)
+	cfg := fixtureConfig(t, server)
 	dir := t.TempDir()
 	// This test installs rules directly and reads the local audit buffer.
-	cfg.NodesConfig[0].ControllerConfig.DisableGetRule = true
+	cfg.Machine.ControllerConfig.DisableGetRule = true
 	cfg.OutboundConfigPath = filepath.Join(dir, "outbound.json")
 	cfg.RouteConfigPath = filepath.Join(dir, "route.json")
 	if err := os.WriteFile(cfg.OutboundConfigPath, []byte(`[{"tag":"custom","protocol":"freedom","settings":{"finalRules":[{"action":"allow","ip":["127.0.0.1/32"]}]}}]`), 0600); err != nil {
@@ -291,7 +333,7 @@ func TestReloadActivationFailureRestoresCachedNode(t *testing.T) {
 	echo := echoServer(t)
 	port := availablePort(t)
 	server, state := panelAPI(t, port)
-	p := New(runtimeConfig(server.URL))
+	p := New(fixtureConfig(t, server))
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +345,7 @@ func TestReloadActivationFailureRestoresCachedNode(t *testing.T) {
 	defer occupied.Close()
 	state.port.Store(int32(occupied.Addr().(*net.TCPAddr).Port))
 	state.breakAfterPrepare.Store(true)
-	if err := p.Reload(runtimeConfig(server.URL)); err == nil {
+	if err := p.Reload(fixtureConfig(t, server)); err == nil {
 		t.Fatal("activation conflict was accepted")
 	}
 	if !p.Running {
@@ -323,12 +365,12 @@ func TestReloadValidationFailureKeepsListener(t *testing.T) {
 	echo := echoServer(t)
 	port := availablePort(t)
 	server, _ := panelAPI(t, port)
-	p := New(runtimeConfig(server.URL))
+	p := New(fixtureConfig(t, server))
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	invalid := runtimeConfig(server.URL)
+	invalid := fixtureConfig(t, server)
 	invalid.DnsConfigPath = filepath.Join(t.TempDir(), "missing")
 	if err := p.Reload(invalid); err == nil {
 		t.Fatal("invalid config accepted")

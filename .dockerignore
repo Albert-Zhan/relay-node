@@ -7,7 +7,8 @@
 /docs
 /security
 /tools
-/scripts
+/scripts/*
+!/scripts/xray-workspace.sh
 README*
 CONTRIBUTING.md
 .env

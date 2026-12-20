@@ -23,11 +23,12 @@ go run . -c ./dev/config.yml
 | --- | --- |
 | 面板 | `127.0.0.1:9897` |
 | 代理 | `127.0.0.1:10086`，VMess TCP，无 TLS |
-| API key | `dev-token` |
+| MachineID | `1` |
+| MachineToken | 64 个小写 a |
 | 客户端 UUID | `11111111-1111-4111-8111-111111111111` |
 | alterId | `0` |
 
-这些是公开测试凭据。`-listen`、`-node-id`、`-token` 改变连接信息时，同步修改 `dev/config.yml`。
+这些是公开测试凭据。`-listen`、`-token` 改变连接信息时，同步修改 `dev/config.yml`。
 
 ## 其他协议与接口
 
@@ -37,8 +38,8 @@ go run . -c ./dev/config.yml
 
 ```bash
 curl http://127.0.0.1:9897/healthz
-curl -H 'Authorization: Bearer dev-token' 'http://127.0.0.1:9897/api/node/v1/nodes/1/info'
-curl -H 'Authorization: Bearer dev-token' 'http://127.0.0.1:9897/api/node/v1/users?node_id=1'
+curl -H 'Authorization: Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' -H 'X-Relay-Machine: 1' -H 'X-Relay-Node: 1' 'http://127.0.0.1:9897/api/node/v1/nodes/1/info'
+curl -H 'Authorization: Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' -H 'X-Relay-Machine: 1' -H 'X-Relay-Node: 1' 'http://127.0.0.1:9897/api/node/v1/users?node_id=1'
 ```
 
 `/healthz` 检查模拟面板；日志只记录请求路径和上报行数。GoLand 调试根包时传入 `-c ./dev/config.yml`，Delve 使用 `dlv debug . -- -c ./dev/config.yml`。

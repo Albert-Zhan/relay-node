@@ -39,7 +39,7 @@ func TestREALITYVisionAccounting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := runtimeConfig(panelServer.URL)
+	cfg := fixtureConfig(t, panelServer)
 	state.overrides.Store(map[string]any{"enable_reality": true, "reality-opts": map[string]any{
 		"dest": https.Listener.Addr().String(), "server_names": []string{"example.com"},
 		"private_key": base64.RawURLEncoding.EncodeToString(key.Bytes()), "short_ids": []string{"0123456789abcdef"},

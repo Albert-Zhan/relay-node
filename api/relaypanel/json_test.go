@@ -22,7 +22,7 @@ func TestHTTPResponseUsesStrictJSONV2(t *testing.T) {
 				w.Write([]byte(body))
 			}))
 			defer server.Close()
-			client := New(&api.Config{APIHost: server.URL, NodeID: 1, Key: "test"})
+			client := New(&api.Config{MachineID: 7, APIHost: server.URL, NodeID: 1, Key: "test"})
 			if _, err := client.GetNodeInfo(); err == nil {
 				t.Fatal("ambiguous or invalid panel JSON accepted")
 			} else if strings.Contains(err.Error(), "private-") {

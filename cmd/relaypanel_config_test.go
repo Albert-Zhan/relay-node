@@ -6,32 +6,13 @@ import (
 	"testing"
 )
 
-func TestThreeFieldConfigurationAndMultipleNodes(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "node.yml")
-	for _, data := range []string{
-		"ApiHost: https://panel.example.com/\nApiKey: secret\nNodeID: 7\n",
-		"Nodes:\n  - ApiHost: https://panel.example.com\n    ApiKey: secret\n    NodeID: 7\n  - ApiHost: https://panel.example.com\n    ApiKey: secret\n    NodeID: 8\n",
-	} {
-		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-		cfg, err := readConfig(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, node := range cfg.NodesConfig {
-			if node.ApiConfig.APIHost != "https://panel.example.com" || node.ApiConfig.Key != "secret" {
-				t.Fatal("connection or defaults lost")
-			}
-		}
-
-	}
-}
-
 func TestConfigurationRejectsConflictsAndObsoleteOverrides(t *testing.T) {
-	const base = "ApiHost: https://panel.example.com\nApiKey: secret\nNodeID: 7\n"
+	const base = "ApiHost: https://panel.example.com\nMachineID: 7\nMachineToken: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
 	for _, data := range []string{
+		"ApiHost: https://panel.example.com\nApiKey: secret\nNodeID: 7\n",
+		"Nodes:\n  - ApiHost: https://panel.example.com\n    ApiKey: secret\n    NodeID: 1\n",
+		"ApiHost: https://panel.example.com\nMachineID: 1\nMachineToken: invalid\n",
+		base + "Nodes: []\n",
 		"ApiHost: https://panel.example.com\nNodeID: 7\n",
 		"ApiHost: https://panel.example.com\nApiKey: secret\nNodeID: 0\n",
 		base + "NodeType: Vless\n",
@@ -58,7 +39,7 @@ func TestConfigurationRejectsConflictsAndObsoleteOverrides(t *testing.T) {
 	}
 	for _, host := range []string{"http://panel.example.com", "ftp://panel.example.com", "https://panel.example.com/admin", "https://user:secret@panel.example.com", "https://panel.example.com/?key=secret", "https://panel.example.com/#fragment", "://broken"} {
 		file := filepath.Join(t.TempDir(), "node.yml")
-		if err := os.WriteFile(file, []byte("ApiHost: "+host+"\nApiKey: secret\nNodeID: 1\n"), 0600); err != nil {
+		if err := os.WriteFile(file, []byte("ApiHost: "+host+"\nMachineID: 1\nMachineToken: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := readConfig(file); err == nil {
@@ -70,7 +51,7 @@ func TestConfigurationRejectsConflictsAndObsoleteOverrides(t *testing.T) {
 func TestBackendPathsResolveBesideConfiguration(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "node.yml")
-	data := "ApiHost: https://panel.example.com\nApiKey: secret\nNodeID: 1\nDnsConfigPath: dns.json\nBackend:\n  RuleListPath: rules.txt\n"
+	data := "ApiHost: https://panel.example.com\nMachineID: 1\nMachineToken: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nDnsConfigPath: dns.json\nBackend:\n  RuleListPath: rules.txt\n"
 	if err := os.WriteFile(file, []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +59,7 @@ func TestBackendPathsResolveBesideConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node := cfg.NodesConfig[0]
+	node := cfg.Machine
 	if cfg.DnsConfigPath != filepath.Join(dir, "dns.json") || node.ApiConfig.RuleListPath != filepath.Join(dir, "rules.txt") {
 		t.Fatal("paths depend on the current working directory")
 	}

@@ -6,7 +6,6 @@ import (
 )
 
 type Config struct {
-	PushEnabled             bool   `mapstructure:"-"`
 	AllowPrivateIP          bool   `mapstructure:"AllowPrivateIP"`
 	ListenIP                string `mapstructure:"ListenIP"`
 	SendIP                  string `mapstructure:"SendIP"`

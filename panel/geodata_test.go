@@ -48,7 +48,7 @@ func TestManagedGeoCandidateDoesNotSwitchLiveRouting(t *testing.T) {
 		case "/api/node/v1/geodata/candidate":
 			json.MarshalWrite(w, map[string]any{"candidate": egress.GeoCandidate{DeploymentID: 7, Revision: candidate.Revision(), ExpiresAt: time.Now().Add(2 * time.Minute).Unix(), Config: candidate}})
 		case "/api/node/v1/geodata/assets/" + sha:
-			if r.Header.Get("Authorization") != "Bearer test" || r.URL.RawQuery != "" {
+			if r.Header.Get("Authorization") != "Bearer "+testMachineToken || r.URL.RawQuery != "" {
 				t.Error("asset credential scope violated")
 			}
 			w.Write(data)
@@ -77,8 +77,8 @@ func TestManagedGeoCandidateDoesNotSwitchLiveRouting(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	cfg := runtimeConfig(server.URL)
-	cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
+	cfg := fixtureConfig(t, server)
+	cfg.Machine.ControllerConfig.UpdatePeriodic = 1
 	p := New(cfg)
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestOnlinePreflightChecksStorageWithoutListener(t *testing.T) {
 	// business bind would fail even if preflight closed it before returning.
 	server, state := panelAPI(t, 0)
 	state.port.Store(int32(server.Listener.Addr().(*net.TCPAddr).Port))
-	cfg := runtimeConfig(server.URL)
+	cfg := fixtureConfig(t, server)
 	cfg.StateDir = filepath.Join(root, "state")
 	cfg.TrafficQueueLimitMiB = 16
 	cfg.AuditQueueLimitMiB = 16

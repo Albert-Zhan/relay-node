@@ -5,8 +5,6 @@ import (
 	"errors"
 	"math/rand/v2"
 	"net/http"
-	"net/url"
-	"strconv"
 	"time"
 
 	"github.com/Albert-Zhan/relay-node/api"
@@ -47,7 +45,7 @@ func (c *APIClient) Discover(ctx context.Context) (Assignment, error) {
 
 // Watch owns the socket. Only the normal configuration worker applies changes.
 func (c *APIClient) Watch(ctx context.Context, wake func()) {
-	if c.link == nil {
+	if c.link == nil || c.MachineID <= 0 || c.NodeID != 0 {
 		return
 	}
 	delay := time.Second
@@ -66,11 +64,7 @@ func (c *APIClient) Watch(ctx context.Context, wake func()) {
 	}
 }
 func (c *APIClient) listen(ctx context.Context, wake func()) {
-	q := url.Values{}
-	if c.NodeID > 0 {
-		q.Set("node_id", strconv.Itoa(c.NodeID))
-	}
-	req, err := c.newRequest(ctx, http.MethodGet, "/api/node/v1/events", q, nil)
+	req, err := c.newRequest(ctx, http.MethodGet, "/api/node/v1/events", nil, nil)
 	if err != nil {
 		return
 	}

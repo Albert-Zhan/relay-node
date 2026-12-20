@@ -18,6 +18,9 @@ import (
 var errNotModified = errors.New("panel resource not modified")
 
 func (c *APIClient) newRequest(ctx context.Context, method, path string, query url.Values, body []byte) (*http.Request, error) {
+	if c.MachineID <= 0 {
+		return nil, errors.New("missing machine identity")
+	}
 	u, err := url.Parse(c.APIHost)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 		return nil, errors.New("invalid node API host")
@@ -32,11 +35,9 @@ func (c *APIClient) newRequest(ctx context.Context, method, path string, query u
 		return nil, errors.New("invalid node request")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Key)
-	if c.MachineID != 0 {
-		req.Header.Set("X-Relay-Machine", strconv.Itoa(c.MachineID))
-		if c.NodeID != 0 {
-			req.Header.Set("X-Relay-Node", strconv.Itoa(c.NodeID))
-		}
+	req.Header.Set("X-Relay-Machine", strconv.Itoa(c.MachineID))
+	if c.NodeID > 0 {
+		req.Header.Set("X-Relay-Node", strconv.Itoa(c.NodeID))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	return req, nil
@@ -93,6 +94,11 @@ func (c *APIClient) doJSON(method, path string, query url.Values, body, out any,
 		return nil, &api.CertificatePendingError{}
 	}
 	if res.StatusCode != http.StatusOK {
+		// Earlier panels used 401 for a denied node source IP. Never turn a
+		// node-scoped refusal into a machine-wide revocation.
+		if res.StatusCode == http.StatusUnauthorized && method == http.MethodGet && c.NodeID > 0 {
+			return nil, &api.NodeUnavailableError{Reason: "RelayPanel denied node authorization"}
+		}
 		if res.StatusCode == http.StatusForbidden && method == http.MethodGet {
 			var failure struct {
 				Code string `json:"code"`

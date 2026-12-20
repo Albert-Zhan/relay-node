@@ -27,7 +27,7 @@
 | 流量迟迟没有入账 | [待报批次与重试](reliability.md#故障与数据保留) · [限速与计量排查](troubleshooting.md#限速来源-ip-与计量) |
 | Hysteria2 并发关闭异常 | [HY2 已知限制](deployment.md#hy2-已知限制) |
 
-分享日志前请移除节点密钥、用户凭据和私钥。更多问题见[故障排查](troubleshooting.md)。
+分享日志前请移除机器令牌、用户凭据和私钥。更多问题见[故障排查](troubleshooting.md)。
 
 ## 开发与发布
 

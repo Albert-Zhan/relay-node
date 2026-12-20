@@ -16,10 +16,10 @@ func TestDeniedRedisLeaseStopsRealVLESSConnection(t *testing.T) {
 	port := availablePort(t)
 	server, _ := panelAPI(t, port)
 	store := miniredis.RunT(t)
-	cfg := runtimeConfig(server.URL)
+	cfg := fixtureConfig(t, server)
 	global := &limiter.GlobalDeviceLimitConfig{Enable: true, Namespace: "lease-policy", RedisAddr: store.Addr(),
 		Timeout: 1, Expiry: 3, LeaseLossPolicy: "disconnect"}
-	cfg.NodesConfig[0].ControllerConfig.GlobalDeviceLimitConfig = global
+	cfg.Machine.ControllerConfig.GlobalDeviceLimitConfig = global
 	p := New(cfg)
 	if err := p.Start(); err != nil {
 		t.Fatal(err)

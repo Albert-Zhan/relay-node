@@ -27,6 +27,9 @@ type Panel struct {
 	control           *relaypanel.ControlLink
 	listeners         atomic.Pointer[listenerSet]
 	stopEvents        func()
+	stopPush          func()
+	wake              chan struct{}
+	limits            api.ConnectionLimits
 	pendingAudits     map[string][]api.DetectResult
 	pendingAuditDrops map[string]int64
 	trafficQueue      *trafficqueue.Queue
@@ -40,7 +43,7 @@ type Panel struct {
 }
 
 func New(panelConfig *Config) *Panel {
-	p := &Panel{panelConfig: panelConfig, control: new(relaypanel.ControlLink)}
+	p := &Panel{panelConfig: panelConfig.clone(), control: new(relaypanel.ControlLink)}
 	return p
 }
 
@@ -154,7 +157,7 @@ func (p *Panel) loadCore(panelConfig *Config) (*core.Instance, error) {
 	}
 
 	server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher).Egress = egress.NewManager(server, coreRouterConfig, panelConfig.RouteConfigPath != "" || panelConfig.OutboundConfigPath != "" || panelConfig.InboundConfigPath != "")
-	server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher).SetLimits(panelConfig.ConnectionLimits)
+	server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher).SetLimits(p.limits)
 	return server, nil
 }
 

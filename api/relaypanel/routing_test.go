@@ -34,7 +34,7 @@ func TestRoutingCacheDigestAndCredentialTransport(t *testing.T) {
 		json.MarshalWrite(w, egress.Bundle{Revision: revision, Config: cfg})
 	}))
 	defer server.Close()
-	client := New(&api.Config{APIHost: server.URL, NodeID: 1, Key: strings.Repeat("k", 64)})
+	client := New(&api.Config{MachineID: 7, APIHost: server.URL, NodeID: 1, Key: strings.Repeat("k", 64)})
 	first, e := client.GetRouting()
 	if e != nil {
 		t.Fatal(e)

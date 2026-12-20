@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/api/relaypanel"
@@ -18,17 +19,13 @@ import (
 	"github.com/xtls/xray-core/transport/internet"
 )
 
-func (p *Panel) newClient(node *NodesConfig) api.API {
+func (p *Panel) newClient(node *NodeConfig) api.API {
 	cfg := *node.ApiConfig
 	if node.ControllerConfig.DisableGetRule {
 		cfg.RuleListPath = ""
 	}
 	client := relaypanel.New(&cfg)
-	if cfg.MachineID != 0 && (p.panelConfig.WebSocket == nil || *p.panelConfig.WebSocket) {
-		client.UseControl(p.control)
-	} else if !node.ControllerConfig.PushEnabled {
-		client.UseControl(nil)
-	}
+	client.UseControl(p.control)
 	return client
 }
 
@@ -43,17 +40,11 @@ func Check(config *Config) error {
 	if err := config.Validate(); err != nil {
 		return err
 	}
-	checked := make(map[string]bool)
-	for i, node := range config.connections() {
-		path := node.ApiConfig.RuleListPath
-		if node.ControllerConfig.DisableGetRule || path == "" || checked[path] {
-			continue
-		}
+	node := config.Machine
+	if path := node.ApiConfig.RuleListPath; !node.ControllerConfig.DisableGetRule && path != "" {
 		if _, err := api.ReadLocalRules(path); err != nil {
-			// A regexp error can contain the entire local pattern.
-			return fmt.Errorf("node %d: cannot read or compile RuleListPath %q", i, path)
+			return fmt.Errorf("cannot read or compile RuleListPath %q", path)
 		}
-		checked[path] = true
 	}
 	p := New(config)
 	server, err := p.loadCore(config)
@@ -81,27 +72,22 @@ func (p *Panel) prepare(snapshots []controller.Snapshot) error {
 			p.controllers = append(p.controllers, controller.Restore(server, s))
 		}
 	} else {
-		nodes := p.panelConfig.NodesConfig
-		if p.panelConfig.Machine != nil {
-			a, err := p.machineClient().Discover(context.Background())
-			if err != nil {
-				return fail(fmt.Errorf("machine discovery: %w", err))
-			}
-			p.panelConfig.ConnectionLimits = *a.Limits
-			server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher).SetLimits(*a.Limits)
-			for _, id := range a.NodeIDs {
-				nodes = append(nodes, p.panelConfig.assigned(id))
-			}
+		a, err := p.machineClient().Discover(context.Background())
+		if err != nil {
+			return fail(fmt.Errorf("machine discovery: %w", err))
 		}
-		for i, node := range nodes {
+		p.limits = *a.Limits
+		server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher).SetLimits(p.limits)
+		for _, id := range a.NodeIDs {
+			node := p.panelConfig.assigned(id)
 			client := p.newClient(node)
 			c := controller.New(server, client, node.ControllerConfig)
 			p.controllers = append(p.controllers, c)
 			if err := c.Prepare(); err != nil {
-				return fail(fmt.Errorf("node %d: %w", i, err))
+				return fail(fmt.Errorf("node %d: %w", id, err))
 			}
 			if err := c.ReserveListener(); err != nil {
-				return fail(fmt.Errorf("node %d: %w", i, err))
+				return fail(fmt.Errorf("node %d: %w", id, err))
 			}
 		}
 	}
@@ -123,7 +109,7 @@ func (p *Panel) start() error {
 	if p.Running {
 		return nil
 	}
-	coldMachine := !p.prepared && p.panelConfig.Machine != nil
+	coldMachine := !p.prepared
 	var initial relaypanel.Assignment
 	if coldMachine {
 		if err := p.panelConfig.Validate(); err != nil {
@@ -134,15 +120,12 @@ func (p *Panel) start() error {
 		if err != nil {
 			return fmt.Errorf("machine discovery: %w", err)
 		}
-		p.panelConfig.ConnectionLimits = *initial.Limits
+		p.limits = *initial.Limits
 		// Dynamic cold start installs each listener separately. Explicit preflight
 		// and config reload still validate the entire assignment before switching.
 		if err := p.prepare([]controller.Snapshot{}); err != nil {
 			return err
 		}
-	}
-	if err := p.prepare(nil); err != nil {
-		return err
 	}
 	if p.panelConfig.StateDir != "" {
 		q, err := trafficqueue.Open(p.panelConfig.StateDir, int64(p.panelConfig.TrafficQueueLimitMiB)<<20, int64(p.panelConfig.AuditQueueLimitMiB)<<20)
@@ -151,6 +134,7 @@ func (p *Panel) start() error {
 			return fmt.Errorf("open traffic queue: %w", err)
 		}
 		p.trafficQueue = q
+		q.SetNodeCount(len(p.controllers))
 		for _, s := range p.controllers {
 			s.SetTrafficQueue(q)
 		}
@@ -209,8 +193,27 @@ func (p *Panel) close() error {
 func (p *Panel) Reload(config *Config) error {
 	p.access.Lock()
 	defer p.access.Unlock()
+	config = config.clone()
+	if config == nil {
+		return fmt.Errorf("reload rejected: missing configuration")
+	}
 	if p.Running && config.StateDir != p.panelConfig.StateDir {
 		return fmt.Errorf("changing StateDir requires a restart and explicit queue migration")
+	}
+	if err := config.Validate(); err != nil {
+		return fmt.Errorf("reload rejected: %w", err)
+	}
+	if p.Running && p.panelConfig.canReloadLive(config) {
+		if p.trafficQueue != nil {
+			if err := p.trafficQueue.SetLimits(int64(config.TrafficQueueLimitMiB)<<20, int64(config.AuditQueueLimitMiB)<<20); err != nil {
+				return fmt.Errorf("reload queue limits: %w", err)
+			}
+		}
+		p.panelConfig.TrafficQueueLimitMiB = config.TrafficQueueLimitMiB
+		p.panelConfig.AuditQueueLimitMiB = config.AuditQueueLimitMiB
+		p.panelConfig.WebSocket = config.WebSocket
+		p.syncPush()
+		return nil
 	}
 	candidate := New(config)
 	if err := candidate.Prepare(); err != nil {
@@ -256,6 +259,7 @@ func (p *Panel) Reload(config *Config) error {
 		}
 		rollback := New(oldConfig)
 		rollback.control = p.control
+		rollback.limits = p.limits
 		rollback.pending = candidate.pending
 		rollback.pendingAudits = candidate.pendingAudits
 		rollback.pendingAuditDrops = candidate.pendingAuditDrops
@@ -267,12 +271,26 @@ func (p *Panel) Reload(config *Config) error {
 		// A rollback snapshot includes only installed controllers, not failed
 		// assignments. Keep the original readiness target until rediscovery.
 		if restoreErr == nil && oldListeners != nil {
+			if p.trafficQueue != nil {
+				p.trafficQueue.SetNodeCount(oldListeners.expected)
+			}
 			p.publishListeners(oldListeners.expected)
 		}
 		return errors.Join(fmt.Errorf("activate reload: %w", err), restoreErr)
 	}
 	p.adopt(candidate)
 	return nil
+}
+
+// Paths may refer to files whose contents changed independently of the YAML.
+func (c Config) canReloadLive(next *Config) bool {
+	if c.DnsConfigPath != "" || c.RouteConfigPath != "" || c.InboundConfigPath != "" || c.OutboundConfigPath != "" || c.Machine.ApiConfig.RuleListPath != "" {
+		return false
+	}
+	c.WebSocket = next.WebSocket
+	c.TrafficQueueLimitMiB = next.TrafficQueueLimitMiB
+	c.AuditQueueLimitMiB = next.AuditQueueLimitMiB
+	return reflect.DeepEqual(&c, next)
 }
 
 func (p *Panel) activateDialer() {
@@ -286,6 +304,7 @@ func (p *Panel) activateDialer() {
 func (p *Panel) adopt(other *Panel) {
 	p.panelConfig, p.Server, p.controllers = other.panelConfig, other.Server, other.controllers
 	p.control = other.control
+	p.limits = other.limits
 	p.trafficQueue = other.trafficQueue
 	p.pendingAudits = other.pendingAudits
 	p.pendingAuditDrops = other.pendingAuditDrops
@@ -300,9 +319,9 @@ func (p *Panel) Preflight() error {
 		return err
 	}
 	defer p.Close()
-	for i, c := range p.controllers {
+	for _, c := range p.controllers {
 		if err := c.PreflightError(); err != nil {
-			return fmt.Errorf("node %d: %w", i, err)
+			return fmt.Errorf("node %d: %w", c.NodeID(), err)
 		}
 	}
 	root := os.Getenv("XRAY_LOCATION_ASSET")

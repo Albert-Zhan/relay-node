@@ -233,12 +233,6 @@ func (c *Controller) Start() error {
 	go c.runReports()
 	go c.runAudit()
 	go c.runEgress()
-	if c.config.PushEnabled {
-		if client, ok := c.apiClient.(interface{ Watch(context.Context, func()) }); ok {
-			c.wg.Add(1)
-			go func() { defer c.wg.Done(); client.Watch(c.ctx, c.Refresh) }()
-		}
-	}
 	return nil
 }
 

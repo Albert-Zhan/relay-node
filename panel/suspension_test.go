@@ -25,8 +25,8 @@ func TestRelayPanelDisableStopsConnectionsAndRecoversAfterReenable(t *testing.T)
 	echo := echoServer(t)
 	port := availablePort(t)
 	server, state := panelAPI(t, port)
-	cfg := runtimeConfig(server.URL)
-	cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
+	cfg := fixtureConfig(t, server)
+	cfg.Machine.ControllerConfig.UpdatePeriodic = 1
 	p := New(cfg)
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
@@ -77,8 +77,8 @@ func TestRelayPanelNetworkOutageRetainsRunningNode(t *testing.T) {
 	echo := echoServer(t)
 	port := availablePort(t)
 	server, state := panelAPI(t, port)
-	cfg := runtimeConfig(server.URL)
-	cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
+	cfg := fixtureConfig(t, server)
+	cfg.Machine.ControllerConfig.UpdatePeriodic = 1
 	p := New(cfg)
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
@@ -102,9 +102,9 @@ func TestResumeConflictDoesNotRemoveSiblingListener(t *testing.T) {
 	}
 	first, state := panelAPI(t, firstPort)
 	second, _ := panelAPI(t, secondPort)
-	cfg := runtimeConfig(first.URL)
-	cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
-	cfg.NodesConfig = append(cfg.NodesConfig, runtimeConfig(second.URL).NodesConfig[0])
+	cfg := fixtureConfig(t, first, second)
+	cfg.Machine.ControllerConfig.UpdatePeriodic = 1
+
 	p := New(cfg)
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
@@ -150,8 +150,8 @@ func TestPreflightRejectsDuplicateListenerBeforeActivation(t *testing.T) {
 	port := availablePort(t)
 	a, _ := panelAPI(t, port)
 	b, _ := panelAPI(t, port)
-	cfg := runtimeConfig(a.URL)
-	cfg.NodesConfig = append(cfg.NodesConfig, runtimeConfig(b.URL).NodesConfig[0])
+	cfg := fixtureConfig(t, a, b)
+
 	t.Setenv("XRAY_LOCATION_ASSET", t.TempDir())
 	if err := New(cfg).Preflight(); err == nil || !strings.Contains(err.Error(), "duplicate listener") {
 		t.Fatalf("preflight missed duplicate listener: %v", err)
@@ -173,8 +173,8 @@ func TestPreflightUsesEffectiveAddressAndNetwork(t *testing.T) {
 	} {
 		first.overrides.Store(map[string]any{"extensions": tunnel("10.200.0.2")})
 		second.overrides.Store(map[string]any{"extensions": tunnel(tc.ip), "enable_vless": tc.vless})
-		cfg := runtimeConfig(a.URL)
-		cfg.NodesConfig = append(cfg.NodesConfig, runtimeConfig(b.URL).NodesConfig[0])
+		cfg := fixtureConfig(t, a, b)
+
 		err := New(cfg).Preflight()
 		if tc.conflict && (err == nil || !strings.Contains(err.Error(), "duplicate listener")) || !tc.conflict && err != nil {
 			t.Fatalf("%+v: %v", tc, err)

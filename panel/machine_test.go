@@ -87,10 +87,6 @@ func TestMachinePushReconcileAndRevoke(t *testing.T) {
 	defer server.Close()
 	defer close(quit)
 	cfg := runtimeConfig(server.URL)
-	cfg.Machine = cfg.NodesConfig[0]
-	cfg.NodesConfig = nil
-	cfg.Machine.ApiConfig.NodeID = 0
-	cfg.Machine.ApiConfig.MachineID = 7
 	cfg.Machine.ApiConfig.Key = token
 	p := New(cfg)
 	if err := p.Start(); err != nil {
@@ -169,7 +165,7 @@ func TestMachinePollWithoutWebSocket(t *testing.T) {
 		base.Config.Handler.ServeHTTP(w, r)
 	}))
 	defer s.Close()
-	f := FileConfig{Connection: Connection{APIHost: s.URL}, MachineID: 1, MachineToken: strings.Repeat("b", 64), Backend: &BackendConfig{}}
+	f := FileConfig{APIHost: s.URL, MachineID: 1, MachineToken: strings.Repeat("b", 64), Backend: &BackendConfig{}}
 	f.Backend.Controller.UpdatePeriodic = 1
 	cfg, err := f.RuntimeConfig(t.TempDir())
 	if err != nil {
@@ -181,9 +177,9 @@ func TestMachinePollWithoutWebSocket(t *testing.T) {
 	}
 	defer p.Close()
 	eventually(t, func() bool { return polls.Load() >= 2 })
-	f.NodeID = 2
+	f.MachineID = 0
 	if _, err = f.RuntimeConfig(t.TempDir()); err == nil {
-		t.Fatal("accepted mixed mode")
+		t.Fatal("accepted zero machine ID")
 	}
 }
 
@@ -225,10 +221,6 @@ func TestStopAllListenersBeforeSlowTrafficFlush(t *testing.T) {
 	defer s.Close()
 	defer close(block)
 	cfg := runtimeConfig(s.URL)
-	cfg.Machine = cfg.NodesConfig[0]
-	cfg.NodesConfig = nil
-	cfg.Machine.ApiConfig.NodeID = 0
-	cfg.Machine.ApiConfig.MachineID = 7
 	cfg.Machine.ApiConfig.Key = strings.Repeat("e", 64)
 	cfg.WebSocket = new(bool)
 	cfg.StateDir = t.TempDir()
@@ -288,7 +280,7 @@ func TestCloseCancelsJoiningNode(t *testing.T) {
 	}))
 	defer s.Close()
 	defer close(release)
-	f := FileConfig{Connection: Connection{APIHost: s.URL}, MachineID: 7, MachineToken: strings.Repeat("b", 64), Backend: &BackendConfig{}}
+	f := FileConfig{APIHost: s.URL, MachineID: 7, MachineToken: strings.Repeat("b", 64), Backend: &BackendConfig{}}
 	f.WebSocket = new(bool)
 	f.Backend.Controller.UpdatePeriodic = 1
 	f.Backend.RequestTimeout = 20
@@ -341,10 +333,6 @@ func TestMachineVLESSAndAnyTLSShareUserCap(t *testing.T) {
 	}))
 	defer server.Close()
 	cfg := runtimeConfig(server.URL)
-	cfg.Machine, cfg.NodesConfig = cfg.NodesConfig[0], nil
-	cfg.Machine.ApiConfig.MachineID = 7
-	cfg.Machine.ApiConfig.NodeID = 0
-	cfg.Machine.ApiConfig.Key = strings.Repeat("a", 64)
 	cfg.WebSocket = new(bool)
 	p := New(cfg)
 	if err := p.Start(); err != nil {
@@ -377,4 +365,64 @@ func TestMachineVLESSAndAnyTLSShareUserCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	other.Close()
+}
+
+func TestMachineSourceDenialAndLiveReload(t *testing.T) {
+	a, b := availablePort(t), availablePort(t)
+	for a == b {
+		b = availablePort(t)
+	}
+	left, _ := panelAPI(t, a)
+	right, _ := panelAPI(t, b)
+	var denied atomic.Bool
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if denied.Load() && r.URL.Path == "/api/node/v1/nodes/1/info" {
+			w.WriteHeader(401)
+			return
+		}
+		left.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer first.Close()
+	cfg := fixtureConfig(t, first, right)
+	cfg.Machine.ControllerConfig.UpdatePeriodic = 1
+	cfg.StateDir = t.TempDir()
+	p := New(cfg)
+	if err := p.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	target := echoServer(t).Addr().(*net.TCPAddr).Port
+	conn, err := dialVLESS(t, b, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	denied.Store(true)
+	eventually(t, func() bool { n, want := p.ListenerCounts(); return n == 1 && want == 2 })
+	if c, err := dialVLESS(t, a, target); err == nil {
+		c.Close()
+		t.Fatal("accepted cached authorization")
+	}
+	old := p.Server
+	cfg.TrafficQueueLimitMiB = 32
+	cfg.AuditQueueLimitMiB = 16
+	for _, enabled := range []bool{true, false} {
+		cfg.WebSocket = &enabled
+		if err = p.Reload(cfg); err != nil {
+			t.Fatal(err)
+		}
+		if p.Server != old || (p.stopPush != nil) != enabled {
+			t.Fatal("unexpected restart or socket state")
+		}
+	}
+	denied.Store(false)
+	eventually(t, func() bool { n, want := p.ListenerCounts(); return n == 2 && want == 2 })
+	conn.SetDeadline(time.Now().Add(time.Second))
+	if _, err = conn.Write([]byte("live")); err != nil {
+		t.Fatal(err)
+	}
+	var out [4]byte
+	if _, err = io.ReadFull(conn, out[:]); err != nil || string(out[:]) != "live" {
+		t.Fatal("sibling lost", err)
+	}
 }

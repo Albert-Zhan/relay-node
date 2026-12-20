@@ -79,7 +79,7 @@ func TestInvalidCustomConfigDoesNotCommitNodeETag(t *testing.T) {
 		fmt.Fprintf(w, `{"ok":true,"data":{"sort":11,"version":"2026.11","custom_config":{"offset_port_node":%d,"network":"tcp","enable_vless":true}}}`, port)
 	}))
 	defer server.Close()
-	c := New(&api.Config{APIHost: server.URL, NodeID: 1})
+	c := New(&api.Config{MachineID: 7, APIHost: server.URL, NodeID: 1})
 	if _, err := c.GetNodeInfo(); err == nil {
 		t.Fatal("invalid config accepted")
 	}

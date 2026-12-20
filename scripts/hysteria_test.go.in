@@ -1,0 +1,40 @@
+package hysteria
+
+import (
+	"errors"
+	"io"
+	"sync"
+	"testing"
+	"time"
+)
+
+// Exercise the actual core's session shutdown and cleanup, without public traffic.
+func TestRelayUDPConcurrentClose(t *testing.T) {
+	m := &udpSessionManager{m: make(map[uint32]*InterConn)}
+	done := make(chan struct{})
+	go func() { defer close(done); m.clean() }()
+	for range 100 {
+		c := &InterConn{ch: make(chan []byte), write: func([]byte) error { return nil }}
+		m.Lock()
+		m.m[c.id] = c
+		m.Unlock()
+		var wg sync.WaitGroup
+		wg.Go(func() { _, _ = c.Write(make([]byte, 8)) })
+		m.Lock()
+		m.close(c)
+		m.close(c)
+		m.Unlock()
+		wg.Wait()
+		if _, err := c.Write(make([]byte, 8)); !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatal(err)
+		}
+	}
+	m.Lock()
+	m.closed.Store(true)
+	m.Unlock()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("cleanup worker did not exit")
+	}
+}

@@ -15,10 +15,10 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-func (c *Config) assigned(id int) *NodesConfig {
+func (c *Config) assigned(id int) *NodeConfig {
 	cfg := *c.Machine.ApiConfig
 	cfg.NodeID = id
-	return &NodesConfig{ApiConfig: &cfg, ControllerConfig: c.Machine.ControllerConfig}
+	return &NodeConfig{ApiConfig: &cfg, ControllerConfig: c.Machine.ControllerConfig}
 }
 func (p *Panel) machineClient() *relaypanel.APIClient {
 	cfg := *p.panelConfig.Machine.ApiConfig
@@ -31,23 +31,15 @@ func (p *Panel) machineClient() *relaypanel.APIClient {
 
 func (p *Panel) watchMachine() {
 	cfg := p.panelConfig
-	if !p.Running || cfg.Machine == nil || p.stopEvents != nil {
+	if !p.Running || p.stopEvents != nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	client := p.machineClient()
 	wake := make(chan struct{}, 1)
-	if cfg.WebSocket == nil || *cfg.WebSocket {
-		wg.Go(func() {
-			client.Watch(ctx, func() {
-				select {
-				case wake <- struct{}{}:
-				default:
-				}
-			})
-		})
-	}
+	p.wake = wake
+	p.syncPush()
 	wg.Go(func() {
 		interval := time.Duration(cfg.Machine.ControllerConfig.UpdatePeriodic) * time.Second
 		schedule := poll.New(interval, client.APIHost+"|machine|"+strconv.Itoa(client.MachineID))
@@ -87,7 +79,37 @@ func (p *Panel) watchMachine() {
 	})
 	p.stopEvents = func() { cancel(); wg.Wait() }
 }
+
+// A socket has its own lifetime so switching to polling does not cancel
+// the supervisor, active listeners or pending reports. Called under access.
+func (p *Panel) syncPush() {
+	enabled := p.panelConfig.WebSocket == nil || *p.panelConfig.WebSocket
+	if !enabled && p.stopPush != nil {
+		p.stopPush()
+		p.stopPush = nil
+	}
+	if !enabled || p.stopPush != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	client, wake := p.machineClient(), p.wake
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		client.Watch(ctx, func() {
+			select {
+			case wake <- struct{}{}:
+			default:
+			}
+		})
+	})
+	p.stopPush = func() { cancel(); wg.Wait() }
+}
+
 func (p *Panel) stopMachine() {
+	if p.stopPush != nil {
+		p.stopPush()
+		p.stopPush = nil
+	}
 	if p.stopEvents != nil {
 		p.stopEvents()
 		p.stopEvents = nil
@@ -101,9 +123,12 @@ func (p *Panel) reconcile(ctx context.Context, a relaypanel.Assignment, pushed b
 	if a.NodeIDs == nil {
 		// Keep the previous caps until every revoked listener is closed.
 		expected = -1
-	} else if p.panelConfig.ConnectionLimits != *a.Limits {
-		p.panelConfig.ConnectionLimits = *a.Limits
+	} else if p.limits != *a.Limits {
+		p.limits = *a.Limits
 		p.Server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher).SetLimits(*a.Limits)
+	}
+	if p.trafficQueue != nil && expected >= 0 {
+		p.trafficQueue.SetNodeCount(expected)
 	}
 	wanted := map[int]bool{}
 	for _, id := range a.NodeIDs {

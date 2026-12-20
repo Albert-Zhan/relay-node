@@ -18,7 +18,7 @@ func TestAdaptersRejectHTTP400(t *testing.T) {
 		w.Write([]byte(`{"ok":true,"code":0,"statusCode":0,"data":{}}`))
 	}))
 	defer s.Close()
-	cfg := &api.Config{APIHost: s.URL, NodeID: 1, Key: "test"}
+	cfg := &api.Config{MachineID: 7, APIHost: s.URL, NodeID: 1, Key: "test"}
 	clients := map[string]api.API{
 		"relaypanel": relaypanel.New(cfg),
 	}
@@ -40,7 +40,7 @@ func TestAdaptersRejectNullUsers(t *testing.T) {
 				fmt.Fprintf(w, `{"ok":true,"data":%s}`, raw)
 			}))
 			defer s.Close()
-			cfg := &api.Config{APIHost: s.URL, NodeID: 1, Key: "test"}
+			cfg := &api.Config{MachineID: 7, APIHost: s.URL, NodeID: 1, Key: "test"}
 			clients := map[string]api.API{"relaypanel": relaypanel.New(cfg)}
 			for name, client := range clients {
 				t.Run(name, func(t *testing.T) {

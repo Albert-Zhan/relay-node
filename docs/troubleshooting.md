@@ -2,7 +2,7 @@
 
 [文档目录](README.md) · [使用说明](usage.md) · [面板对接](relaypanel.md)
 
-排查时记录 `relay-node version`、面板版本、部署方式和相关错误。分享配置或日志前移除 API 密钥、用户凭据、REALITY 私钥及 DNS 凭据。
+排查时记录 `relay-node version`、面板版本、部署方式和相关错误。分享配置或日志前移除 机器令牌、用户凭据、REALITY 私钥及 DNS 凭据。
 
 ## 配置与启动
 
@@ -23,7 +23,7 @@ ss -lntup
 
 | 现象 | 检查项 |
 | --- | --- |
-| HTTP 401 / 403 | `ApiHost`、API 密钥、节点启用状态、出口 IP 白名单与反向代理 |
+| HTTP 401 / 403 | `ApiHost`、机器令牌、节点启用状态、出口 IP 白名单与反向代理 |
 | HTTP 404 | 确认双方支持 `/api/node/v1`，`ApiHost` 只填节点 API 根地址 |
 | `invalid panel data` | 返回格式、用户资格及面板错误日志 |
 | `invalid JSON field type` | 数字、字符串、布尔值是否符合接口定义 |
@@ -39,7 +39,7 @@ ss -lntup
 
 ## 证书
 
-节点配置返回 409 时，检查普通 TLS 节点是否已绑定托管证书。下载证书返回 409 时，检查面板签发状态及 worker 是否正常。核对 SNI、期望版本与实际应用版本、HTTPS 反代、节点密钥及 `cert/managed/` 缓存权限。
+节点配置返回 409 时，检查普通 TLS 节点是否已绑定托管证书。下载证书返回 409 时，检查面板签发状态及 worker 是否正常。核对 SNI、期望版本与实际应用版本、HTTPS 反代、机器令牌及 `cert/managed/` 缓存权限。
 
 节点按 `Backend.UpdatePeriodic` 秒检查托管证书版本。自定义 TLS 入站使用 `oneTimeLoading: true`，换证后重载主配置。详见[证书管理](certificates.md)。
 

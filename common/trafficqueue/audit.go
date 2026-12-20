@@ -76,10 +76,6 @@ func (q *Queue) EnqueueAudit(identity string, rows []api.DetectResult) error {
 	if err != nil {
 		return err
 	}
-	var count, used int64
-	if err = tx.QueryRow("SELECT items,storage_bytes FROM queue_usage WHERE kind='audit' AND identity=''").Scan(&count, &used); err != nil {
-		return err
-	}
 	var added int64
 	newCount := 0
 	for _, r := range unique {
@@ -88,8 +84,8 @@ func (q *Queue) EnqueueAudit(identity string, rows []api.DetectResult) error {
 			newCount++
 		}
 	}
-	if count+int64(newCount) > 100000 || used+added > q.auditLimit {
-		return ErrFull
+	if err = q.reserve(tx, "audit", identity, int64(newCount), added, q.auditLimit); err != nil {
+		return err
 	}
 	for _, r := range unique {
 		if known[r.EventID] {

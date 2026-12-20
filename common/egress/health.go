@@ -75,13 +75,15 @@ func (m *Manager) check(ctx context.Context, key string, now time.Time, probe fu
 		if i >= 2 || ctx.Err() != nil {
 			return
 		}
+		// One worker per node. Queue behind other waiting workers and
+		// release after each exit so a busy node cannot skip its siblings.
 		select {
 		case m.probeSlots <- struct{}{}:
-		default:
+		case <-ctx.Done():
 			return
 		}
 		c.t.healthMu.Lock()
-		if now.Before(c.t.probeAfter) {
+		if ctx.Err() != nil || now.Before(c.t.probeAfter) || m.current.Load().targets[c.tag] != c.t {
 			c.t.healthMu.Unlock()
 			<-m.probeSlots
 			continue

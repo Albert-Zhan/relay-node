@@ -29,7 +29,7 @@ func newInitCommand() *cobra.Command {
 				return err
 			}
 			command.Printf("Created configuration: %s\n", filename)
-			command.Println("Edit ApiHost, ApiKey and NodeID. Protocol and transport come from RelayPanel.")
+			command.Println("Edit ApiHost, MachineID and MachineToken. Protocol and transport come from RelayPanel.")
 			command.Println("For ordinary TLS, bind a certificate in RelayPanel before starting the node.")
 			command.Println("Validate with relay-node --config <file> --check, then run without --check.")
 			return nil

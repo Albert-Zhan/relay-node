@@ -2,7 +2,7 @@
 
 [文档目录](README.md) · [配置参考](configuration.md)
 
-在 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 创建节点，填写[连接参数](configuration.md#最小配置)。`ApiHost` 为节点 API 的 HTTPS 根地址，例如 `https://node.fastrelay.app`。本机调试可用回环 HTTP。每个节点用自己的 `Authorization: Bearer <ApiKey>`，节点不会把密钥放进 URL，也不会跟随重定向。
+在 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 创建节点，填写[连接参数](configuration.md#最小配置)。`ApiHost` 为节点 API 的 HTTPS 根地址，例如 `https://node.fastrelay.app`。本机调试可用回环 HTTP。机器使用 `Authorization: Bearer <MachineToken>` 与 `X-Relay-Machine: <MachineID>`，节点请求还需带上 `X-Relay-Node: <NodeID>`，节点不会把密钥放进 URL，也不会跟随重定向。
 
 ## 节点 API v1
 
@@ -10,6 +10,7 @@
 
 | 请求 | 用途 |
 | --- | --- |
+| `GET /machine` | 发现节点列表和机器连接上限 |
 | `GET /nodes/<id>/info` | 协议、端口、限制和托管证书引用 |
 | `GET /users?node_id=<id>` | 授权用户、限速与来源 IP 上限，更新心跳 |
 | `GET /rules?node_id=<id>&audit_version=2` | 结构化规则，版本按面板声明选择 1 或 2 |
@@ -19,7 +20,7 @@
 | `POST /status` | 运行状态、已应用版本和队列情况 |
 | `GET /certificate`、`POST /certificate/status` | 下载当前绑定的证书并确认实际应用版本 |
 
-配置、用户与规则支持 ETag / 304。面板通过 `403` 和 `code=node_unavailable` 明确通知节点暂停。一般鉴权错误或网络故障不触发这一指令。审计 v2 的协议规则见 [BitTorrent 说明](bittorrent.md)，其他字段和托管分流见[面板 API](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/api.md#节点-api-v1)。
+配置、用户与规则支持 ETag / 304。面板通过 `403` 和 `code=node_unavailable` 明确通知节点暂停。节点配置或用户查询收到 401 也会暂停该节点，重新授权后自动恢复。明确的 `machine_unavailable` 会停止整台机器的监听。超时和 5xx 保留已生效的配置。审计 v2 的协议规则见 [BitTorrent 说明](bittorrent.md)，其他字段和托管分流见[面板 API](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/api.md#节点-api-v1)。
 
 ## 协议范围
 

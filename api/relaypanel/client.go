@@ -16,7 +16,7 @@ import (
 	"github.com/Albert-Zhan/relay-node/common/egress"
 )
 
-// APIClient talks to one RelayPanel node using its own credential.
+// APIClient scopes machine credentials to discovery or one assigned node.
 type APIClient struct {
 	link          *ControlLink
 	MachineID     int
@@ -54,7 +54,6 @@ func New(apiConfig *api.Config) *APIClient {
 
 	return &APIClient{
 		initErr:       localRuleErr,
-		link:          new(ControlLink),
 		MachineID:     apiConfig.MachineID,
 		state:         &clientState{},
 		client:        client,

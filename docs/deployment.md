@@ -30,7 +30,7 @@ Linux amd64、arm64 是持续构建目标。节点需要访问面板，客户端
 
 在线预检会下载资源、准备证书并初始化/检查队列，不打开业务监听，也不代表播放或端到端验收通过。必须使用真实持久目录，不能用临时目录替代权限与队列检查。手动执行后应重新启动服务。
 
-[relay-infrastructure](https://github.com/Albert-Zhan/relay-infrastructure) 使用二进制和 systemd，每台主机一个配置及 NodeID。它在切换版本前先离线校验，再停止旧实例、以 `relay-node` 账户在线预检；失败恢复原二进制与配置，成功后要求同一 PID 持续活跃。相同版本且无需重启时保持服务运行。停服预检会造成维护窗口，应先灰度一台。主机资源告警与面板指标接入见该项目的[集中监控](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/monitoring.md)。
+[relay-infrastructure](https://github.com/Albert-Zhan/relay-infrastructure) 使用二进制和 systemd，每台主机一套机器凭据。它在切换版本前先离线校验，再停止旧实例、以 `relay-node` 账户在线预检；失败恢复原二进制与配置，成功后要求同一 PID 持续活跃。相同版本且无需重启时保持服务运行。停服预检会造成维护窗口，应先灰度一台。主机资源告警与面板指标接入见该项目的[集中监控](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/monitoring.md)。
 
 完整的可执行步骤和验收记录要求统一在 [RelayPanel 部署验收清单](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/deployment-checklist.md)。
 

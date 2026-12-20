@@ -138,6 +138,7 @@ func TestControlSharedConnectionAndRESTRecovery(t *testing.T) {
 	}))
 	defer srv.Close()
 	machine := New(&api.Config{APIHost: srv.URL, MachineID: 7})
+	machine.UseControl(new(ControlLink))
 	client := func(id int) *APIClient {
 		c := New(&api.Config{APIHost: srv.URL, MachineID: 7, NodeID: id})
 		c.UseControl(machine.link)
@@ -214,11 +215,14 @@ func TestControlTimeoutLeavesRESTBudget(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := New(&api.Config{APIHost: srv.URL, NodeID: 1})
+	machine := New(&api.Config{APIHost: srv.URL, MachineID: 7})
+	machine.UseControl(new(ControlLink))
+	c := New(&api.Config{APIHost: srv.URL, MachineID: 7, NodeID: 1})
+	c.UseControl(machine.link)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	ready := make(chan struct{}, 2)
-	go c.listen(ctx, func() { ready <- struct{}{} })
+	go machine.listen(ctx, func() { ready <- struct{}{} })
 	select {
 	case <-ready:
 	case <-time.After(3 * time.Second):

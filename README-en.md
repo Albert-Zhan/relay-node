@@ -4,7 +4,7 @@
 
 RelayNode runs on the server that handles client connections. It gets protocols, ports, user permissions and routing rules from [RelayPanel](https://github.com/Albert-Zhan/relay-panel) through the v1 node API. It uses Xray-core to forward traffic, enforces rate limits, audits destinations and reports usage, active IPs and runtime status.
 
-**The standard edition (`main`)** accepts static credentials or a panel URL, `MachineID` and `MachineToken` for automatic assignment. RelayNode uses the sing-box [AnyTLS](docs/anytls.md) inbound with Xray routing and accounting. Omit `LicenseCode` from the configuration.
+**The standard edition (`main`)** requires a panel URL, `MachineID` and `MachineToken` for automatic assignment. RelayNode uses the sing-box [AnyTLS](docs/anytls.md) inbound with Xray routing and accounting. Omit `LicenseCode` from the configuration.
 
 ## Quick start
 
@@ -32,12 +32,12 @@ Run `./relay-node version` to check the build. Edit `config.yml` and replace the
 
 ```yaml
 ApiHost: https://node.example.com
-ApiKey: CHANGE_ME
-NodeID: 1
+MachineID: 1
+MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
 ```
 
 - Set `ApiHost` to the HTTPS origin of the panel’s node API. Omit the `/api/node/v1` path. HTTP is allowed only on loopback addresses.
-- Copy `ApiKey` and `NodeID` from the same node in RelayPanel. Make sure the service account owns the file and run `chmod 600 config.yml`. For multiple nodes, use the [`Nodes` list](docs/configuration.md#多节点).
+- Assign one or more nodes under Machine Management. Save the one-time token in an encrypted vault. The service account should own `config.yml` with mode `0600`.
 
 ### 3. Validate, run preflight and start
 

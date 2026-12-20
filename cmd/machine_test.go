@@ -27,9 +27,4 @@ func TestMachineFile(t *testing.T) {
 			t.Fatal("mixed identity or local limits accepted")
 		}
 	}
-	write("ApiHost: https://node.example.org\nNodeID: 3\nApiKey: example\nWebSocket: true\nConnectionLimits: {MaxUserRate: 5, MaxUDPSessions: 10}\n")
-	cfg, err = readConfig(file)
-	if err != nil || cfg.ConnectionLimits.MaxUserRate != 5 || cfg.ConnectionLimits.MaxUDPSessions != 10 || !cfg.NodesConfig[0].ControllerConfig.PushEnabled {
-		t.Fatal("static limits or push", err)
-	}
 }

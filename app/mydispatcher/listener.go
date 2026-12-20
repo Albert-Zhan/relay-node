@@ -90,4 +90,5 @@ func (d *DefaultDispatcher) ForgetNode(tag string) {
 		}
 	}
 	delete(d.budget.panels, tag)
+	delete(d.budget.denied, tag)
 }

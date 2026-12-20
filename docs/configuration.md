@@ -6,7 +6,7 @@
 
 ## 机器模式
 
-在面板的「节点管理 → 机器管理」创建机器并分配节点。单节点、静态 `Nodes`、机器模式三选一。机器模式使用以下配置，令牌请替换为面板生成的 64 位十六进制字符串。
+在面板的「节点管理 → 机器管理」创建机器并分配节点。v1.1.0 起，即使只运行一个节点也需要机器凭据。旧配置中的 `NodeID`、`ApiKey`、`Nodes` 和本地 `ConnectionLimits` 会被拒绝。请按[逐台迁移与回滚](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/deploy/node-machine.md)切换。令牌请替换为面板生成的 64 位十六进制字符串。
 
 ```yaml
 ApiHost: https://node.example.com
@@ -26,7 +26,7 @@ MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
 
 ## 推送与连接限制
 
-机器模式默认每个进程建立一条 WebSocket，静态模式默认关闭，开启后每个节点独立订阅。顶层 `WebSocket: false` 强制使用 REST。反向代理需转发 `/api/node/v1/events` 的 WebSocket 升级请求和 `Sec-WebSocket-Protocol`。双方协商 `relay.control.v1` 后使用双向通信。旧面板只发送 `refresh` 提示，节点仍通过 REST 获取数据。断线会自动重连。
+默认每个进程建立一条 WebSocket。顶层 `WebSocket: false` 强制使用 REST。反向代理需转发 `/api/node/v1/events` 的 WebSocket 升级请求和 `Sec-WebSocket-Protocol`。双方协商 `relay.control.v1` 后使用双向通信。旧面板只发送 `refresh` 提示，节点仍通过 REST 获取数据。断线会自动重连。
 
 | 数据 | 双向连接正常时 | 回退方式 |
 | --- | --- | --- |
@@ -39,33 +39,17 @@ MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
 
 `UpdatePeriodic` 默认 60 秒。机器发现和节点配置各自合并短时间内的推送，并分别错开最多 500 毫秒发起查询。同一任务两次刷新开始时间至少间隔 1 秒或轮询周期的一半，取较小值。查询期间收到的变更会触发下一轮刷新。流量上报仍按原周期执行。
 
-机器模式在面板配置限额。单节点或静态 `Nodes` 可在 YAML 顶层配置，以下示例开启推送，各项限制均关闭。
-
-```yaml
-WebSocket: true
-ConnectionLimits:
-  MaxConnections: 0
-  MaxNodeConnections: 0
-  MaxUserConnections: 0
-  MaxUserRate: 0
-  MaxUDPSessions: 0
-```
-
-各项依次为进程并发、每节点并发、同一面板同一用户跨节点并发、该用户每秒新建数、进程 UDP 会话数。取值 0 到 10000000。限制针对已认证的逻辑转发连接，复用流独立计数，UDP 按转发会话计数。降低限额仅限制新连接。计数仅在本进程共享，不包含未认证的套接字，也不替代跨机器来源 IP 限制。
+在面板的「机器管理」设置进程并发、每节点并发、同一面板同一用户跨节点并发、该用户每秒新建数、进程 UDP 会话数。取值 0 到 10000000。限制针对已认证的逻辑转发连接，复用流独立计数，UDP 按转发会话计数。降低限额仅限制新连接。计数仅在本进程共享，不包含未认证的套接字，也不替代跨机器来源 IP 限制。
 
 ## 最小配置
 
-```yaml
-ApiHost: https://panel.example.com
-ApiKey: CHANGE_ME
-NodeID: 1
-```
+上方[机器模式](#机器模式)示例已包含三个必填字段。请勿将机器令牌提交到版本库。
 
 | 字段      | 要求                                                                                     |
 | --------- | ---------------------------------------------------------------------------------------- |
 | `ApiHost` | 必填 HTTPS 根地址，本机回环允许 HTTP；允许端口和尾部 `/`，不接受路径、查询参数、URL 用户名密码或 fragment |
-| `ApiKey`  | 必填，RelayPanel 节点独立接入密钥                           |
-| `NodeID`  | 必填正整数，面板后台节点 ID                                                              |
+| `MachineID` | 机器管理中生成的正整数 ID |
+| `MachineToken` | 对应机器的 64 位十六进制令牌，建议使用引号包裹 |
 
 用户密码、UUID、SS2022 用户密钥及限制由用户接口提供。面板字段见[面板对接](relaypanel.md)。
 
@@ -73,19 +57,7 @@ RelayPanel 中转线路可通过 `extensions.relay_node.listen_ip_version=1` 与
 
 ## 多节点
 
-用 `Nodes` 列表替代顶部三个字段，两种写法不能混用。同一面板和节点 ID 不允许重复：
-
-```yaml
-Nodes:
-  - ApiHost: https://panel.example.com
-    ApiKey: CHANGE_ME
-    NodeID: 1
-  - ApiHost: https://panel.example.com
-    ApiKey: CHANGE_ME
-    NodeID: 2
-Backend:
-  UpdatePeriodic: 60
-```
+在面板中将节点分配到同一台机器。新增、移除和限额更新无需重写本机配置。
 
 `Backend` 是进程级设置，对所有节点生效。同一地址、端口和网络（TCP 或 UDP）不能重复占用，通配监听会覆盖对应端口的具体地址。不同隧道 IP 可以复用端口。SS2022 默认同时占用 TCP 和 UDP，HY2 只占用 UDP。每个普通 TLS 节点独立绑定面板证书。
 
@@ -116,8 +88,8 @@ Backend:
 
 ```yaml
 ApiHost: https://panel.example.com
-ApiKey: CHANGE_ME
-NodeID: 1
+MachineID: 1
+MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
 Log:
   Level: warning
 # 使用面板托管分流时无需填写以下路径。

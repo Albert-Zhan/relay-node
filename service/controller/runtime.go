@@ -33,6 +33,11 @@ func (c *Controller) listenerReadyLocked(expired bool) bool {
 func (c *Controller) reportRuntimeContext(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.dispatcher != nil {
+		if active, refused := c.dispatcher.DrainLimitStats(c.Tag); refused > 0 {
+			c.logger.WithField("active", active).WithField("refused", refused).Warn("Connection limits reached since last report")
+		}
+	}
 	client, ok := c.requestClient(ctx).(api.RuntimeClient)
 	if !ok || c.nodeInfo == nil || c.nodeInfo.StatusVersion != 1 {
 		return

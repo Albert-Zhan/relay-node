@@ -10,13 +10,21 @@ if [[ -n "$unformatted" ]]; then
 fi
 go mod download
 go mod tidy -diff
-go vet -tags "${BUILD_TAGS:-}" ./...
-go test -tags "${BUILD_TAGS:-}" -timeout 3m ./...
+core_dir="$(mktemp -d)"
+trap 'rm -rf "$core_dir"' EXIT
+sh scripts/xray-workspace.sh "$core_dir"
+workspace="$core_dir/go.work"
+GOWORK="$workspace" go vet -tags "${BUILD_TAGS:-}" ./...
+GOWORK="$workspace" go test -tags "${BUILD_TAGS:-}" -timeout 3m ./...
 go test -timeout 1m github.com/anytls/sing-anytls/session
 if [[ "${RELAY_NODE_RACE:-1}" == 1 ]]; then
-  CGO_ENABLED=1 go test -tags "${BUILD_TAGS:-}" -race -timeout 3m ./...
+  CGO_ENABLED=1 GOWORK="$workspace" go test -tags "${BUILD_TAGS:-}" -race -timeout 3m ./...
+  hy2=github.com/xtls/xray-core/transport/internet/hysteria
+  cp scripts/hysteria_test.go.in "$core_dir/vendor/$hy2/relay_test.go"
+  CGO_ENABLED=1 GOWORK="$workspace" go test -race -timeout 1m "$hy2"
   CGO_ENABLED=1 go test -race -timeout 1m github.com/anytls/sing-anytls/session
 fi
+rm -rf "$core_dir"
 bash scripts/build.sh dist/relay-node
 # Exercise the real Cobra command tree and both embedded configuration examples.
 if ./dist/relay-node x25519 -i invalid >/dev/null 2>&1; then

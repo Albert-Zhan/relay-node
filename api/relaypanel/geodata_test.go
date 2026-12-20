@@ -26,7 +26,7 @@ func TestGeoDownloadCredentialBoundary(t *testing.T) {
 		http.Redirect(w, r, other.URL, http.StatusFound)
 	}))
 	defer server.Close()
-	client := New(&api.Config{APIHost: server.URL + "/?key=discard", Key: "private-node-key"})
+	client := New(&api.Config{MachineID: 7, APIHost: server.URL + "/?key=discard", Key: "private-node-key"})
 	if r, err := client.OpenGeoAsset(t.Context(), sha); err == nil {
 		r.Close()
 		t.Fatal("redirect accepted")
@@ -42,7 +42,7 @@ func TestGeoDownloadCredentialBoundary(t *testing.T) {
 	}
 	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "bounded bytes") }))
 	defer good.Close()
-	client = New(&api.Config{APIHost: good.URL, Key: "key"})
+	client = New(&api.Config{MachineID: 7, APIHost: good.URL, Key: "key"})
 	r, err := client.OpenGeoAsset(t.Context(), sha)
 	if err != nil {
 		t.Fatal(err)

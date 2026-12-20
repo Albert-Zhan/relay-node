@@ -5,6 +5,7 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 COPY main.go ./
+COPY scripts/xray-workspace.sh ./scripts/
 COPY api/ ./api/
 COPY app/ ./app/
 COPY cmd/ ./cmd/
@@ -23,7 +24,8 @@ ARG BUILD_TIME=unknown
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     if [ "$TARGETARCH" = arm ]; then export GOARM="${TARGETVARIANT#v}"; fi; \
-    CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath -buildvcs=false \
+    mkdir /tmp/core && sh scripts/xray-workspace.sh /tmp/core && \
+    GOWORK=/tmp/core/go.work CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath -buildvcs=false \
     -ldflags "-s -w -buildid= -X github.com/Albert-Zhan/relay-node/cmd.version=${VERSION} -X github.com/Albert-Zhan/relay-node/cmd.commit=${COMMIT} -X github.com/Albert-Zhan/relay-node/cmd.buildTime=${BUILD_TIME}" \
     -o /out/relay-node .
 

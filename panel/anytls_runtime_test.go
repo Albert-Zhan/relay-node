@@ -32,8 +32,8 @@ func anyTLSPanel(t *testing.T, udp bool, options ...func(*Config)) (*Panel, *moc
 	server, state := panelAPI(t, port)
 	state.overrides.Store(map[string]any{"sort": 18, "enable_vless": false, "network": "tcp", "security": "tls", "udp": udp})
 	leaf := serveTestCertificate(t, state)
-	cfg := runtimeConfig(server.URL)
-	cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
+	cfg := fixtureConfig(t, server)
+	cfg.Machine.ControllerConfig.UpdatePeriodic = 1
 	for _, option := range options {
 		option(cfg)
 	}
@@ -322,9 +322,13 @@ func TestAnyTLSReloadPauseAndRevoke(t *testing.T) {
 	if err := p.Reload(cfg); err != nil {
 		t.Fatal(err)
 	}
-	conn.SetReadDeadline(time.Now().Add(time.Second))
-	if _, err := conn.Read(make([]byte, 1)); err == nil {
-		t.Fatal("reload retained an old AnyTLS stream")
+	conn.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := conn.Write([]byte("live")); err != nil {
+		t.Fatal(err)
+	}
+	var answer [4]byte
+	if _, err := io.ReadFull(conn, answer[:]); err != nil || string(answer[:]) != "live" {
+		t.Fatal("unchanged configuration interrupted AnyTLS", err)
 	}
 	conn.Close()
 	client := newClient(testUUID)
@@ -470,7 +474,7 @@ func expectAnyTLSRejected(t *testing.T, client *anytls.Client, target M.Socksadd
 func TestAnyTLSRedisLeaseRevocation(t *testing.T) {
 	store := miniredis.RunT(t)
 	global := &limiter.GlobalDeviceLimitConfig{Enable: true, Namespace: "anytls-test", RedisAddr: store.Addr(), Timeout: 1, Expiry: 3, LeaseLossPolicy: "disconnect", FailClosed: true}
-	_, _, _, client, _ := anyTLSPanel(t, true, func(cfg *Config) { cfg.NodesConfig[0].ControllerConfig.GlobalDeviceLimitConfig = global })
+	_, _, _, client, _ := anyTLSPanel(t, true, func(cfg *Config) { cfg.Machine.ControllerConfig.GlobalDeviceLimitConfig = global })
 	live := anyTLSRoundTrip(t, client(testUUID), M.SocksaddrFromNet(echoServer(t).Addr()), []byte("lease"))
 	defer live.Close()
 	other := limiter.New()

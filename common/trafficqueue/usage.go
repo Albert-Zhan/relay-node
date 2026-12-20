@@ -48,3 +48,26 @@ func initUsage(tx *sql.Tx) error {
 	}
 	return nil
 }
+
+// Reserve equal shares for assigned nodes, including those still starting.
+// The global ceiling also covers unacknowledged rows from detached nodes.
+func (q *Queue) SetNodeCount(n int) { q.nodes.Store(int64(max(1, n))) }
+
+func (q *Queue) reserve(tx *sql.Tx, kind, identity string, items, size, limit int64) error {
+	if items == 0 {
+		return nil // idempotent retry, even after a quota reduction
+	}
+	const maxItems = 100000
+	var count, used, localCount, localUsed int64
+	err := tx.QueryRow(`SELECT g.items,g.storage_bytes,COALESCE(n.items,0),COALESCE(n.storage_bytes,0)
+        FROM queue_usage AS g LEFT JOIN queue_usage AS n ON n.kind=g.kind AND n.identity=?
+        WHERE g.kind=? AND g.identity=''`, identity, kind).Scan(&count, &used, &localCount, &localUsed)
+	if err != nil {
+		return err
+	}
+	shares := max(1, q.nodes.Load())
+	if count+items > maxItems || used+size > limit || localCount+items > maxItems/shares || localUsed+size > limit/shares {
+		return ErrFull
+	}
+	return nil
+}

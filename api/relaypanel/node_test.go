@@ -33,7 +33,7 @@ func TestRelayPanelNodeTypesAreDiscoveredWithoutLocalProtocol(t *testing.T) {
 			}
 			fmt.Fprintf(w, `{"ok":true,"data":{"sort":%d,"extensions":%s,"custom_config":%s}}`, tc.sort, extensions, tc.custom)
 		}))
-		client := New(&api.Config{APIHost: server.URL, NodeID: 7, Key: "test-key"})
+		client := New(&api.Config{MachineID: 7, APIHost: server.URL, NodeID: 7, Key: "test-key"})
 		node, err := client.GetNodeInfo()
 		server.Close()
 		if err != nil {

@@ -20,7 +20,7 @@ const uuid = "11111111-1111-4111-8111-111111111111"
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:9897", "HTTP listen address")
-	token := flag.String("token", "dev-token", "expected node key")
+	token := flag.String("token", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "expected machine token")
 	nodeID := flag.Int("node-id", 1, "node ID")
 	port := flag.Int("port", 10086, "proxy listening port")
 	protocol := flag.String("protocol", "vmess", "vmess, ss2022 or trojan")
@@ -69,8 +69,16 @@ func main() {
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		log.Printf("%s %s", r.Method, r.URL.Path)
-		if r.Header.Get("Authorization") != "Bearer "+*token || r.URL.Query().Has("key") {
+		if r.Header.Get("Authorization") != "Bearer "+*token || r.Header.Get("X-Relay-Machine") != "1" || r.URL.Query().Has("key") {
 			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/api/node/v1/machine" {
+			writeJSON(w, map[string]any{"ok": true, "data": map[string]any{"machine_id": 1, "node_ids": []int{*nodeID}, "limits": map[string]any{}}})
+			return
+		}
+		if r.Header.Get("X-Relay-Node") != strconv.Itoa(*nodeID) {
+			http.NotFound(w, r)
 			return
 		}
 		nodePath := fmt.Sprintf("/api/node/v1/nodes/%d/info", *nodeID)

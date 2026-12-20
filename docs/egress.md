@@ -4,7 +4,7 @@
 
 ## 接入与同步
 
-节点仍只需要 `ApiHost`、`ApiKey`、`NodeID`。面板通过 `extensions.relay_node.routing_version=1` 声明能力，节点通过状态接口确认支持后，才允许发布策略。
+节点仍只需要 `ApiHost`、`MachineID`、`MachineToken`。面板通过 `extensions.relay_node.routing_version=1` 声明能力，节点通过状态接口确认支持后，才允许发布策略。
 
 路由使用独立接口和版本，不随每次路由发布替换监听、用户或证书。拉取支持 ETag，校验规范化配置摘要后应用；拉取或应用失败时保留进程内有效版本。状态包含 `routing_version`、`applied_routing_revision`、`routing_error` 和 `routing_health`。
 

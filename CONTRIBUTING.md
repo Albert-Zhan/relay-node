@@ -50,6 +50,8 @@ go test ./common/rule ./common/trafficqueue ./common/limiter ./service/controlle
 
 ## 构建与发布
 
+请使用 `bash scripts/build.sh` 或 Dockerfile 构建。当前 Xray 固定版本仍使用 RelayNode 的策略分派接口。上游 [b813aa5f](https://github.com/XTLS/Xray-core/commit/b813aa5f) 调整了接口，并修复 HY2 UDP 并发关闭问题。过渡期由 `scripts/xray-workspace.sh` 在临时 Go workspace 校验源文件摘要，把会话和清理协程读写的关闭状态改为原子访问。脚本不会改写模块缓存。升级 Xray 时重新检查并移除此步骤。直接运行 `go build .` 或 `go run .` 不含该修复。`bash scripts/test.sh` 会用相同依赖运行协议和并发回归。
+
 ```bash
 VERSION=dev bash scripts/build.sh
 GOOS=linux GOARCH=arm64 bash scripts/build.sh dist/relay-node-arm64
