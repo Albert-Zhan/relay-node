@@ -1,0 +1,96 @@
+package mydispatcher
+
+import (
+	"strings"
+	"time"
+
+	"github.com/Albert-Zhan/relay-node/api"
+)
+
+type userScope struct{ panel, uid string }
+type arrivals struct {
+	since time.Time
+	count int
+}
+type admissions struct {
+	limits api.ConnectionLimits
+	panels map[string]string
+	nodes  map[string]int
+	users  map[userScope]int
+	rates  map[userScope]arrivals
+	sweep  time.Time
+	udp    int
+}
+
+func (d *DefaultDispatcher) SetLimits(l api.ConnectionLimits) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.budget.limits.MaxUserRate != l.MaxUserRate {
+		d.budget.rates = nil
+	}
+	d.budget.limits = l
+}
+func (d *DefaultDispatcher) SetNodeScope(tag, panel string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.budget.panels == nil {
+		d.budget.panels = map[string]string{}
+	}
+	d.budget.panels[tag] = panel
+}
+func reached(n, limit int) bool { return limit > 0 && n >= limit }
+
+// Caller holds the active-link mutex across admission and registration.
+func (b *admissions) acquire(a *activeLink, total int, now time.Time) bool {
+	l := b.limits
+	key := userScope{b.panels[a.tag], a.user[strings.LastIndexByte(a.user, '|')+1:]}
+	if reached(total, l.MaxConnections) || reached(b.nodes[a.tag], l.MaxNodeConnections) || reached(b.users[key], l.MaxUserConnections) || a.udp && reached(b.udp, l.MaxUDPSessions) {
+		return false
+	}
+	if l.MaxUserRate > 0 {
+		if b.rates == nil {
+			b.rates = map[userScope]arrivals{}
+		}
+		if !now.Before(b.sweep) {
+			for k, v := range b.rates {
+				if now.Sub(v.since) >= time.Second {
+					delete(b.rates, k)
+				}
+			}
+			b.sweep = now.Add(time.Second)
+		}
+		r := b.rates[key]
+		if now.Sub(r.since) >= time.Second {
+			r = arrivals{since: now}
+		}
+		if r.count >= l.MaxUserRate {
+			return false
+		}
+		r.count++
+		b.rates[key] = r
+	}
+	if b.nodes == nil {
+		b.nodes = map[string]int{}
+		b.users = map[userScope]int{}
+	}
+	a.scope = key
+	b.nodes[a.tag]++
+	b.users[key]++
+	if a.udp {
+		b.udp++
+	}
+	return true
+}
+func (b *admissions) release(a *activeLink) {
+	b.nodes[a.tag]--
+	b.users[a.scope]--
+	if b.nodes[a.tag] == 0 {
+		delete(b.nodes, a.tag)
+	}
+	if b.users[a.scope] == 0 {
+		delete(b.users, a.scope)
+	}
+	if a.udp {
+		b.udp--
+	}
+}

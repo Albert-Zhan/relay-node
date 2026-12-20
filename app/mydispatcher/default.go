@@ -26,6 +26,7 @@ import (
 // require its concrete type. Every outbound, including custom routes, passes
 // through this manager.
 type DefaultDispatcher struct {
+	budget admissions
 	Egress *egress.Manager
 	outbound.Manager
 	Limiter     *limiter.Limiter
@@ -59,6 +60,8 @@ func (d *DefaultDispatcher) Close() error {
 }
 
 type activeLink struct {
+	scope  userScope
+	udp    bool
 	tag    string
 	user   string
 	reader buf.Reader
@@ -218,11 +221,21 @@ func (h *policyHandler) Dispatch(ctx context.Context, link *transport.Link) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	active := &activeLink{tag: in.Tag, user: in.User.Email, reader: link.Reader, writer: link.Writer, cancel: cancel, done: make(chan struct{})}
+	outbounds := session.OutboundsFromContext(ctx)
+	if len(outbounds) > 0 {
+		active.udp = outbounds[len(outbounds)-1].Target.Network.String() == "udp"
+	}
 	h.owner.mu.Lock()
 	if h.owner.blocked[""] || h.owner.blocked[in.Tag] || !h.owner.userAdmitted(in.Tag, in.User.Email) {
 		h.owner.mu.Unlock()
 		cancel()
 		reject(ctx, link, fmt.Errorf("node or user is no longer admitted"))
+		return
+	}
+	if !h.owner.budget.acquire(active, len(h.owner.active), time.Now()) {
+		h.owner.mu.Unlock()
+		cancel()
+		reject(ctx, link, fmt.Errorf("connection limit reached"))
 		return
 	}
 	if h.owner.active == nil {
@@ -234,11 +247,11 @@ func (h *policyHandler) Dispatch(ctx context.Context, link *transport.Link) {
 		cancel()
 		h.owner.mu.Lock()
 		delete(h.owner.active, active)
+		h.owner.budget.release(active)
 		h.owner.mu.Unlock()
 		close(active.done)
 	}()
 
-	outbounds := session.OutboundsFromContext(ctx)
 	if len(outbounds) > 0 {
 		ob := outbounds[len(outbounds)-1]
 		original := ob.Target

@@ -23,6 +23,7 @@ import (
 // Controller owns independent configuration, reporting and audit persistence
 // workers. mu protects state; panel requests release it while in flight.
 type Controller struct {
+	refresh                  chan struct{}
 	routingConfig            *egress.Config
 	attemptedRoutingRevision string
 	appliedRoutingRevision   string
@@ -88,7 +89,8 @@ func New(server *core.Instance, client api.API, config *Config) *Controller {
 		config = &copyConfig
 	}
 	return &Controller{
-		server: server, config: config, apiClient: client,
+		refresh: make(chan struct{}, 1),
+		server:  server, config: config, apiClient: client,
 		clientInfo:    info,
 		ibm:           server.GetFeature(inbound.ManagerType()).(inbound.Manager),
 		obm:           server.GetFeature(outbound.ManagerType()).(outbound.Manager),
@@ -181,6 +183,11 @@ func (c *Controller) Start() error {
 		c.ctx, c.cancel = context.WithCancel(context.Background())
 		c.bindContext(c.ctx)
 	}
+	// Reject invalid rules before opening a listener, even when a dynamic
+	// assignment fails and its siblings keep using this core.
+	if err := c.dispatcher.RuleManager.UpdateRule(c.Tag, c.rules); err != nil {
+		return err
+	}
 	if c.waitingRouting {
 		// Keep the configuration and reporting workers alive, without a listener.
 	} else if c.suspended && c.waitingCertificate && c.plan == nil {
@@ -205,9 +212,6 @@ func (c *Controller) Start() error {
 			c.logger.WithError(err).Warn("Managed routing activation failed; this node will retry without a listener")
 		}
 	}
-	if err := c.dispatcher.RuleManager.UpdateRule(c.Tag, c.rules); err != nil {
-		return err
-	}
 	c.running = true
 	if !c.suspended && !c.waitingRouting {
 		c.appliedConfigRevision = c.nodeInfo.ConfigRevision
@@ -223,6 +227,12 @@ func (c *Controller) Start() error {
 	go c.runReports()
 	go c.runAudit()
 	go c.runEgress()
+	if c.config.PushEnabled {
+		if client, ok := c.apiClient.(interface{ Watch(context.Context, func()) }); ok {
+			c.wg.Add(1)
+			go func() { defer c.wg.Done(); client.Watch(c.ctx, c.Refresh) }()
+		}
+	}
 	return nil
 }
 
@@ -230,7 +240,7 @@ func (c *Controller) run() {
 	defer c.wg.Done()
 	schedule := newPollSchedule(time.Duration(c.config.UpdatePeriodic)*time.Second, c.Identity()+"|configuration")
 	defer schedule.Stop()
-	for schedule.Wait(c.ctx) {
+	for schedule.wait(c.ctx, c.refresh) {
 		err := c.nodeInfoMonitor()
 		if err == nil || !c.RoutingPending() {
 			c.syncRouting()
@@ -566,4 +576,28 @@ func (c *Controller) addNewUser(users *[]api.UserInfo, node *api.NodeInfo) error
 		return err
 	}
 	return c.addUsers(built, c.Tag)
+}
+
+// Refresh coalesces push hints with the regular polling worker. There is
+// only one writer for node configuration, revisions, and cached ETags.
+func (c *Controller) Refresh() {
+	select {
+	case c.refresh <- struct{}{}:
+	default:
+	}
+}
+func (c *Controller) NodeID() int { return c.clientInfo.NodeID }
+
+// Detach retires a dynamically assigned node without stopping its siblings.
+func (c *Controller) Detach() error {
+	err := c.Close()
+	if c.Tag == "" {
+		return err
+	}
+	c.dispatcher.ForgetNode(c.Tag)
+	c.dispatcher.RuleManager.Forget(c.Tag)
+	if mgr := c.dispatcher.Egress; mgr != nil {
+		err = errors.Join(err, mgr.Apply(context.Background(), c.Identity(), c.Tag, egress.Config{Version: egress.Version, FailurePolicy: "block"}, false))
+	}
+	return err
 }

@@ -32,10 +32,15 @@ func pollDelay(now time.Time, interval time.Duration, key string) time.Duration 
 }
 
 func (s *pollSchedule) Wait(ctx context.Context) bool {
+	return s.wait(ctx, nil)
+}
+func (s *pollSchedule) wait(ctx context.Context, wake <-chan struct{}) bool {
 	s.timer.Reset(pollDelay(time.Now(), s.interval, s.key))
 	select {
 	case <-ctx.Done():
 		return false
+	case <-wake:
+		return ctx.Err() == nil
 	case <-s.timer.C:
 		return ctx.Err() == nil
 	}

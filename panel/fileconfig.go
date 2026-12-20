@@ -25,10 +25,12 @@ type BackendConfig struct {
 // FileConfig accepts either a single connection or a Nodes list, never both.
 // Protocol, port and transport deliberately have no local override.
 type FileConfig struct {
-	CoreConfig `mapstructure:",squash"`
-	Connection `mapstructure:",squash"`
-	Backend    *BackendConfig `mapstructure:"Backend"`
-	Nodes      []Connection   `mapstructure:"Nodes"`
+	MachineID    int    `mapstructure:"MachineID"`
+	MachineToken string `mapstructure:"MachineToken"`
+	CoreConfig   `mapstructure:",squash"`
+	Connection   `mapstructure:",squash"`
+	Backend      *BackendConfig `mapstructure:"Backend"`
+	Nodes        []Connection   `mapstructure:"Nodes"`
 }
 
 func (f *FileConfig) RuntimeConfig(directory string) (*Config, error) {
@@ -44,7 +46,16 @@ func (f *FileConfig) RuntimeConfig(directory string) (*Config, error) {
 		return filepath.Join(directory, path)
 	}
 	nodes := f.Nodes
-	if f.APIHost != "" || f.Key != "" || f.NodeID != 0 {
+	machine := f.MachineID != 0 || f.MachineToken != ""
+	if machine {
+		if f.ConnectionLimits != (api.ConnectionLimits{}) {
+			return nil, fmt.Errorf("configure machine connection limits in RelayPanel")
+		}
+		if f.MachineID < 1 || len(f.MachineToken) != 64 || len(nodes) != 0 || f.NodeID != 0 || f.Key != "" {
+			return nil, fmt.Errorf("machine mode requires ApiHost, MachineID and MachineToken only")
+		}
+		nodes = []Connection{{APIHost: f.APIHost, Key: f.MachineToken}}
+	} else if f.APIHost != "" || f.Key != "" || f.NodeID != 0 {
 		if len(nodes) != 0 {
 			return nil, fmt.Errorf("use either ApiHost/ApiKey/NodeID or Nodes, not both")
 		}
@@ -72,7 +83,14 @@ func (f *FileConfig) RuntimeConfig(directory string) (*Config, error) {
 			*backend = f.Backend.Controller
 			client.Timeout, client.RuleListPath = f.Backend.RequestTimeout, resolve(f.Backend.RuleListPath)
 		}
-		c.NodesConfig = append(c.NodesConfig, &NodesConfig{ApiConfig: client, ControllerConfig: backend})
+		backend.PushEnabled = !machine && f.WebSocket != nil && *f.WebSocket
+		cfg := &NodesConfig{ApiConfig: client, ControllerConfig: backend}
+		if machine {
+			client.MachineID = f.MachineID
+			c.Machine = cfg
+		} else {
+			c.NodesConfig = append(c.NodesConfig, cfg)
+		}
 	}
 	if err := c.Validate(); err != nil {
 		return nil, err

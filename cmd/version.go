@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"runtime/debug"
 
 	"github.com/Albert-Zhan/relay-node/service/controller"
 
@@ -27,5 +28,16 @@ func init() {
 }
 
 func showVersion() {
-	fmt.Printf("%s %s (%s) commit=%s built=%s anytls=%t\n", codename, version, intro, commit, buildTime, controller.AnyTLSEnabled())
+	engine := ""
+	if controller.AnyTLSEnabled() {
+		if info, ok := debug.ReadBuildInfo(); ok {
+			for _, dep := range info.Deps {
+				if dep.Path == "github.com/sagernet/sing-box" {
+					engine = " sing-box=" + dep.Version
+					break
+				}
+			}
+		}
+	}
+	fmt.Printf("%s %s (%s) commit=%s built=%s anytls=%t%s\n", codename, version, intro, commit, buildTime, controller.AnyTLSEnabled(), engine)
 }

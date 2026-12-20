@@ -7,21 +7,24 @@ import (
 
 // CoreConfig holds machine-level settings shared by all nodes in a process.
 type CoreConfig struct {
-	AuditQueueLimitMiB   int               `mapstructure:"AuditQueueLimitMiB"`
-	StateDir             string            `mapstructure:"StateDir"`
-	TrafficQueueLimitMiB int               `mapstructure:"TrafficQueueLimitMiB"`
-	LogConfig            *LogConfig        `mapstructure:"Log"`
-	DnsConfigPath        string            `mapstructure:"DnsConfigPath"`
-	InboundConfigPath    string            `mapstructure:"InboundConfigPath"`
-	OutboundConfigPath   string            `mapstructure:"OutboundConfigPath"`
-	RouteConfigPath      string            `mapstructure:"RouteConfigPath"`
-	ConnectionConfig     *ConnectionConfig `mapstructure:"ConnectionConfig"`
+	ConnectionLimits     api.ConnectionLimits `mapstructure:"ConnectionLimits"`
+	WebSocket            *bool                `mapstructure:"WebSocket"`
+	AuditQueueLimitMiB   int                  `mapstructure:"AuditQueueLimitMiB"`
+	StateDir             string               `mapstructure:"StateDir"`
+	TrafficQueueLimitMiB int                  `mapstructure:"TrafficQueueLimitMiB"`
+	LogConfig            *LogConfig           `mapstructure:"Log"`
+	DnsConfigPath        string               `mapstructure:"DnsConfigPath"`
+	InboundConfigPath    string               `mapstructure:"InboundConfigPath"`
+	OutboundConfigPath   string               `mapstructure:"OutboundConfigPath"`
+	RouteConfigPath      string               `mapstructure:"RouteConfigPath"`
+	ConnectionConfig     *ConnectionConfig    `mapstructure:"ConnectionConfig"`
 }
 
 // Config is the validated runtime configuration, separate from the file schema.
 type Config struct {
 	CoreConfig
 	NodesConfig []*NodesConfig
+	Machine     *NodesConfig
 }
 
 type NodesConfig struct {

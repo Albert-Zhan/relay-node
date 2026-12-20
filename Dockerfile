@@ -2,7 +2,6 @@
 FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
-COPY third_party/sing-anytls/go.mod third_party/sing-anytls/go.sum ./third_party/sing-anytls/
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 COPY main.go ./
@@ -13,7 +12,6 @@ COPY common/ ./common/
 COPY panel/ ./panel/
 COPY proxy/ ./proxy/
 COPY service/ ./service/
-COPY third_party/ ./third_party/
 COPY release/config/templates.go release/config/config.yml.example release/config/config.full.yml.example ./release/config/
 
 ARG TARGETOS

@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/api/relaypanel"
+	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
 	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
 	"github.com/Albert-Zhan/relay-node/service/controller"
 	log "github.com/sirupsen/logrus"
@@ -36,7 +38,7 @@ func Check(config *Config) error {
 		return err
 	}
 	checked := make(map[string]bool)
-	for i, node := range config.NodesConfig {
+	for i, node := range config.connections() {
 		path := node.ApiConfig.RuleListPath
 		if node.ControllerConfig.DisableGetRule || path == "" || checked[path] {
 			continue
@@ -73,7 +75,19 @@ func (p *Panel) prepare(snapshots []controller.Snapshot) error {
 			p.controllers = append(p.controllers, controller.Restore(server, s))
 		}
 	} else {
-		for i, node := range p.panelConfig.NodesConfig {
+		nodes := p.panelConfig.NodesConfig
+		if p.panelConfig.Machine != nil {
+			a, err := p.machineClient().Discover(context.Background())
+			if err != nil {
+				return fail(fmt.Errorf("machine discovery: %w", err))
+			}
+			p.panelConfig.ConnectionLimits = *a.Limits
+			server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher).SetLimits(*a.Limits)
+			for _, id := range a.NodeIDs {
+				nodes = append(nodes, p.panelConfig.assigned(id))
+			}
+		}
+		for i, node := range nodes {
 			client := newClient(node)
 			c := controller.New(server, client, node.ControllerConfig)
 			p.controllers = append(p.controllers, c)
@@ -92,12 +106,34 @@ func (p *Panel) prepare(snapshots []controller.Snapshot) error {
 func (p *Panel) Start() error {
 	p.access.Lock()
 	defer p.access.Unlock()
-	return p.start()
+	err := p.start()
+	if err == nil {
+		p.watchMachine()
+	}
+	return err
 }
 
 func (p *Panel) start() error {
 	if p.Running {
 		return nil
+	}
+	coldMachine := !p.prepared && p.panelConfig.Machine != nil
+	var initial relaypanel.Assignment
+	if coldMachine {
+		if err := p.panelConfig.Validate(); err != nil {
+			return err
+		}
+		var err error
+		initial, err = p.machineClient().Discover(context.Background())
+		if err != nil {
+			return fmt.Errorf("machine discovery: %w", err)
+		}
+		p.panelConfig.ConnectionLimits = *initial.Limits
+		// Dynamic cold start installs each listener separately. Explicit preflight
+		// and config reload still validate the entire assignment before switching.
+		if err := p.prepare([]controller.Snapshot{}); err != nil {
+			return err
+		}
 	}
 	if err := p.prepare(nil); err != nil {
 		return err
@@ -119,15 +155,14 @@ func (p *Panel) start() error {
 		return err
 	}
 	for _, c := range p.controllers {
-		c.AdoptTraffic(p.pending[c.Identity()])
-		c.AdoptAudit(p.pendingAudits[c.Identity()], p.pendingAuditDrops[c.Identity()])
-		delete(p.pendingAudits, c.Identity())
-		delete(p.pendingAuditDrops, c.Identity())
-		delete(p.pending, c.Identity())
+		p.adoptPending(c)
 		if err := c.Start(); err != nil {
 			p.close()
 			return err
 		}
+	}
+	if coldMachine {
+		p.reconcile(context.Background(), initial, false)
 	}
 	p.Running = true
 	return nil
@@ -140,27 +175,11 @@ func (p *Panel) Close() error {
 }
 
 func (p *Panel) close() error {
-	if p.pending == nil {
-		p.pending = make(map[string][]api.UserTraffic)
-	}
-	if p.pendingAudits == nil {
-		p.pendingAudits = map[string][]api.DetectResult{}
-	}
-	if p.pendingAuditDrops == nil {
-		p.pendingAuditDrops = map[string]int64{}
-	}
+	p.stopMachine()
 	var errs []error
 	for _, c := range p.controllers {
 		errs = append(errs, c.Close())
-		p.pending[c.Identity()] = append(p.pending[c.Identity()], c.PendingTraffic()...)
-		rows, dropped := c.PendingAudit()
-		p.pendingAudits[c.Identity()] = append(p.pendingAudits[c.Identity()], rows...)
-		const max = int64(1<<63 - 1)
-		if dropped > max-p.pendingAuditDrops[c.Identity()] {
-			p.pendingAuditDrops[c.Identity()] = max
-		} else {
-			p.pendingAuditDrops[c.Identity()] += dropped
-		}
+		p.savePending(c)
 	}
 	p.controllers = nil
 	if p.trafficQueue != nil {
@@ -200,6 +219,8 @@ func (p *Panel) Reload(config *Config) error {
 	oldConfig := p.panelConfig
 	// Stop synchronization before taking rollback snapshots. A concurrent
 	// poll may otherwise advance the client's ETags beyond the saved users.
+	p.stopMachine()
+	defer p.watchMachine()
 	oldControllers := p.controllers
 	if err := p.close(); err != nil {
 		log.WithError(err).Warn("Closing old instance during reload")
@@ -207,7 +228,7 @@ func (p *Panel) Reload(config *Config) error {
 	candidate.pending = p.pending
 	candidate.pendingAudits = p.pendingAudits
 	candidate.pendingAuditDrops = p.pendingAuditDrops
-	err := candidate.Start()
+	err := candidate.start()
 	if err == nil {
 		// Resources can disappear between preparation and installation. Only
 		// cold starts may keep running with an inactive routing candidate.
@@ -230,7 +251,7 @@ func (p *Panel) Reload(config *Config) error {
 		if restoreErr := rollback.prepare(snapshots); restoreErr != nil {
 			return errors.Join(fmt.Errorf("activate reload: %w", err), fmt.Errorf("prepare rollback: %w", restoreErr))
 		}
-		restoreErr := rollback.Start()
+		restoreErr := rollback.start()
 		p.adopt(rollback)
 		return errors.Join(fmt.Errorf("activate reload: %w", err), restoreErr)
 	}
@@ -295,4 +316,39 @@ func (p *Panel) Preflight() error {
 		}
 	}
 	return nil
+}
+
+func (p *Panel) savePending(c *controller.Controller) {
+	if p.pending == nil {
+		p.pending = make(map[string][]api.UserTraffic)
+	}
+	if p.pendingAudits == nil {
+		p.pendingAudits = map[string][]api.DetectResult{}
+	}
+	if p.pendingAuditDrops == nil {
+		p.pendingAuditDrops = map[string]int64{}
+	}
+	if traffic := c.PendingTraffic(); len(traffic) > 0 {
+		p.pending[c.Identity()] = append(p.pending[c.Identity()], traffic...)
+	}
+	rows, dropped := c.PendingAudit()
+	if len(rows) > 0 {
+		p.pendingAudits[c.Identity()] = append(p.pendingAudits[c.Identity()], rows...)
+	}
+	if dropped == 0 {
+		return
+	}
+	const max = int64(1<<63 - 1)
+	if dropped > max-p.pendingAuditDrops[c.Identity()] {
+		p.pendingAuditDrops[c.Identity()] = max
+	} else {
+		p.pendingAuditDrops[c.Identity()] += dropped
+	}
+}
+func (p *Panel) adoptPending(c *controller.Controller) {
+	c.AdoptTraffic(p.pending[c.Identity()])
+	c.AdoptAudit(p.pendingAudits[c.Identity()], p.pendingAuditDrops[c.Identity()])
+	delete(p.pendingAudits, c.Identity())
+	delete(p.pendingAuditDrops, c.Identity())
+	delete(p.pending, c.Identity())
 }

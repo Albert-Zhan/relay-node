@@ -4,6 +4,36 @@
 
 主配置使用 `.yml` 或 `.yaml`，接入 RelayPanel 节点 API v1；未知字段会报错。协议和端口由面板下发，本地填写连接信息及可选的进程设置。
 
+## 机器模式
+
+在面板的「节点管理 → 机器管理」创建机器并分配节点。单节点、静态 `Nodes`、机器模式三选一。机器模式使用以下配置，令牌请替换为面板生成的 64 位十六进制字符串。
+
+```yaml
+ApiHost: https://node.example.com
+MachineID: 7
+MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
+```
+
+单机最多分配 256 个节点。每个节点使用独立的监听地址和端口组合。面板的 `GET /api/node/v1/machine` 返回可用的节点 ID 和限制，后续访问每个节点仍须通过归属和来源 IP 校验。支持空分配。首次启动需要成功获取分配列表，运行中遇到网络故障会保留原列表，明确撤权则关闭对应监听。新增节点失败会单独重试。`--check` 仅校验本地配置，`--preflight` 检查面板与已分配节点的配置。
+
+## 推送与连接限制
+
+机器模式默认每个进程建立一条 WebSocket，静态模式默认关闭，开启后每个节点独立订阅。顶层 `WebSocket: false` 关闭推送。`/api/node/v1/events` 只发送刷新提示，实际数据经 REST 获取。断线自动重连，周期轮询始终运行。
+
+机器模式在面板配置限额。单节点或静态 `Nodes` 可在 YAML 顶层配置，以下示例开启推送，各项限制均关闭。
+
+```yaml
+WebSocket: true
+ConnectionLimits:
+  MaxConnections: 0
+  MaxNodeConnections: 0
+  MaxUserConnections: 0
+  MaxUserRate: 0
+  MaxUDPSessions: 0
+```
+
+各项依次为进程并发、每节点并发、同一面板同一用户跨节点并发、该用户每秒新建数、进程 UDP 会话数。取值 0 到 10000000。限制针对已认证的逻辑转发连接，复用流独立计数，UDP 按转发会话计数。降低限额仅限制新连接。计数仅在本进程共享，不包含未认证的套接字，也不替代跨机器来源 IP 限制。
+
 ## 最小配置
 
 ```yaml

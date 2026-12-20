@@ -10,7 +10,6 @@ import (
 	"time"
 
 	anytls "github.com/anytls/sing-anytls"
-	"github.com/anytls/sing-anytls/padding"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 	xnet "github.com/xtls/xray-core/common/net"
@@ -48,7 +47,6 @@ func (c fragmentedConn) Write(b []byte) (int, error) {
 
 func TestFragmentedAuthenticationAndCredentialRevocation(t *testing.T) {
 	s := &Server{users: map[string]*protocol.MemoryUser{}, passwords: map[[32]byte]*protocol.MemoryUser{}, connections: map[*connection]bool{}, policy: testPolicy{}}
-	padding.UpdatePaddingScheme(padding.DefaultPaddingScheme, &s.padding)
 	user := &protocol.MemoryUser{Email: "node|user|1", Account: &MemoryAccount{Password: "test-password"}}
 	if err := s.AddUser(t.Context(), user); err != nil {
 		t.Fatal(err)

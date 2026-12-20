@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"encoding/hex"
 	"fmt"
 	"net"
 	"net/url"
@@ -32,11 +33,23 @@ func (c *Config) Validate() error {
 	if c.ConnectionConfig == nil {
 		c.ConnectionConfig = getDefaultConnectionConfig()
 	}
-	if len(c.NodesConfig) == 0 {
+	if err := c.ConnectionLimits.Validate(); err != nil {
+		return err
+	}
+	if c.Machine != nil {
+		a := c.Machine.ApiConfig
+		if a == nil || a.MachineID <= 0 || len(a.Key) != 64 {
+			return fmt.Errorf("invalid machine identity")
+		}
+		if _, err := hex.DecodeString(a.Key); err != nil {
+			return fmt.Errorf("invalid MachineToken")
+		}
+	}
+	if len(c.connections()) == 0 {
 		return fmt.Errorf("at least one node is required")
 	}
 	seen := make(map[string]bool)
-	for i, node := range c.NodesConfig {
+	for i, node := range c.connections() {
 		if node == nil || node.ApiConfig == nil {
 			return fmt.Errorf("node %d: ApiConfig is required", i)
 		}
@@ -49,7 +62,7 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("node %d: ApiHost requires HTTPS outside loopback", i)
 		}
 		cfg.APIHost = u.Scheme + "://" + u.Host
-		if cfg.NodeID <= 0 || cfg.Key == "" {
+		if node != c.Machine && (cfg.NodeID <= 0 || cfg.Key == "") {
 			return fmt.Errorf("node %d: NodeID and ApiKey are required", i)
 		}
 		identity := fmt.Sprintf("%s|%d", cfg.APIHost, cfg.NodeID)
@@ -73,4 +86,11 @@ func (c *Config) Validate() error {
 		}
 	}
 	return nil
+}
+
+func (c *Config) connections() []*NodesConfig {
+	if c.Machine != nil {
+		return []*NodesConfig{c.Machine}
+	}
+	return c.NodesConfig
 }

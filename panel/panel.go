@@ -22,6 +22,7 @@ import (
 
 // Panel Structure
 type Panel struct {
+	stopEvents        func()
 	pendingAudits     map[string][]api.DetectResult
 	pendingAuditDrops map[string]int64
 	trafficQueue      *trafficqueue.Queue
@@ -149,6 +150,7 @@ func (p *Panel) loadCore(panelConfig *Config) (*core.Instance, error) {
 	}
 
 	server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher).Egress = egress.NewManager(server, coreRouterConfig, panelConfig.RouteConfigPath != "" || panelConfig.OutboundConfigPath != "" || panelConfig.InboundConfigPath != "")
+	server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher).SetLimits(panelConfig.ConnectionLimits)
 	return server, nil
 }
 

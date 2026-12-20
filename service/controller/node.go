@@ -69,6 +69,7 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 	if err := c.dispatcher.SetUserAccess(tag, keys); err != nil {
 		return errors.Join(err, c.dispatcher.Limiter.DeleteInboundLimiter(tag))
 	}
+	c.dispatcher.SetNodeScope(tag, c.clientInfo.APIHost)
 	c.dispatcher.OpenInbound(tag)
 	var installed handlerPlan
 	rollback := func(cause error) error {

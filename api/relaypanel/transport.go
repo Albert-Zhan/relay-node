@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/Albert-Zhan/relay-node/api"
 )
@@ -30,6 +31,12 @@ func (c *APIClient) newRequest(ctx context.Context, method, path string, query u
 		return nil, errors.New("invalid node request")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Key)
+	if c.MachineID != 0 {
+		req.Header.Set("X-Relay-Machine", strconv.Itoa(c.MachineID))
+		if c.NodeID != 0 {
+			req.Header.Set("X-Relay-Node", strconv.Itoa(c.NodeID))
+		}
+	}
 	req.Header.Set("Content-Type", "application/json")
 	return req, nil
 }
@@ -78,7 +85,7 @@ func (c *APIClient) doJSON(method, path string, query url.Values, body, out any,
 			var failure struct {
 				Code string `json:"code"`
 			}
-			if json.UnmarshalRead(io.LimitReader(res.Body, 4096), &failure) == nil && failure.Code == "node_unavailable" {
+			if json.UnmarshalRead(io.LimitReader(res.Body, 4096), &failure) == nil && (failure.Code == "node_unavailable" || failure.Code == "machine_unavailable") {
 				return nil, &api.NodeUnavailableError{Reason: "RelayPanel node is missing, disabled or out of bandwidth"}
 			}
 		}

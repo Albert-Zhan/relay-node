@@ -15,6 +15,7 @@ const (
 
 // Config API config
 type Config struct {
+	MachineID    int
 	APIHost      string
 	NodeID       int
 	Key          string

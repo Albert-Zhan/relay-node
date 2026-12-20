@@ -18,6 +18,7 @@ import (
 
 // APIClient talks to one RelayPanel node using its own credential.
 type APIClient struct {
+	MachineID     int
 	requestScope  context.Context
 	state         *clientState
 	initErr       error
@@ -50,6 +51,7 @@ func New(apiConfig *api.Config) *APIClient {
 
 	return &APIClient{
 		initErr:       localRuleErr,
+		MachineID:     apiConfig.MachineID,
 		state:         &clientState{},
 		client:        client,
 		NodeID:        apiConfig.NodeID,

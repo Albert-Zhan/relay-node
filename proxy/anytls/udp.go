@@ -7,10 +7,10 @@ import (
 	"sync"
 	"time"
 
-	anysession "github.com/anytls/sing-anytls/session"
 	sbuf "github.com/sagernet/sing/common/buf"
 	M "github.com/sagernet/sing/common/metadata"
-	"github.com/sagernet/sing/common/uot"
+	N "github.com/sagernet/sing/common/network"
+
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
 	xnet "github.com/xtls/xray-core/common/net"
@@ -20,21 +20,11 @@ import (
 	"github.com/xtls/xray-core/transport"
 )
 
-func (s *Server) handleUDP(parent context.Context, stream *anysession.Stream, version2 bool, dispatcher routing.Dispatcher) {
+func (s *Server) handleUDP(parent context.Context, uconn N.PacketConn, dispatcher routing.Dispatcher) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	stop := context.AfterFunc(ctx, func() { stream.SetDeadline(time.Now()) })
+	stop := context.AfterFunc(ctx, func() { uconn.SetDeadline(time.Now()) })
 	defer stop()
-	request := uot.Request{}
-	stream.SetReadDeadline(time.Now().Add(s.policy.ForLevel(0).Timeouts.Handshake))
-	if version2 {
-		r, err := uot.ReadRequest(stream)
-		if err != nil {
-			return
-		}
-		request = *r
-	}
-	uconn := uot.NewConn(stream, request)
 	flows := map[M.Socksaddr]*transport.Link{}
 	var responses sync.WaitGroup
 	var writeMu sync.Mutex
@@ -47,7 +37,7 @@ func (s *Server) handleUDP(parent context.Context, stream *anysession.Stream, ve
 		responses.Wait()
 	}()
 	idle := s.policy.ForLevel(session.InboundFromContext(ctx).User.Level).Timeouts.ConnectionIdle
-	stream.SetReadDeadline(time.Time{})
+
 	timer := signal.CancelAfterInactivity(ctx, cancel, idle)
 	defer timer.SetTimeout(0)
 	buffer := sbuf.NewSize(65535)
@@ -94,7 +84,10 @@ func (s *Server) handleUDP(parent context.Context, stream *anysession.Stream, ve
 							from = M.ParseSocksaddr(packet.UDP.NetAddr())
 						}
 						writeMu.Lock()
-						writeErr := uconn.WritePacket(sbuf.As(packet.Bytes()), from)
+						out := sbuf.NewSize(int(packet.Len()) + 512)
+						out.Resize(512, 0)
+						out.Write(packet.Bytes())
+						writeErr := uconn.WritePacket(out, from)
 						writeMu.Unlock()
 						timer.Update()
 						packet.Release()

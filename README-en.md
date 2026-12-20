@@ -4,7 +4,7 @@
 
 RelayNode runs on the server that handles client connections. It gets protocols, ports, user permissions and routing rules from [RelayPanel](https://github.com/Albert-Zhan/relay-panel) through the v1 node API. It uses Xray-core to forward traffic, enforces rate limits, audits destinations and reports usage, active IPs and runtime status.
 
-**The standard edition (`main`)** needs only the panel URL, node key and node ID. Omit `LicenseCode` from the configuration. Both editions offer an optional [AnyTLS build](docs/anytls.md).
+**The standard edition (`main`)** accepts static credentials or a panel URL, `MachineID` and `MachineToken` for automatic assignment. The dual-core build uses the sing-box AnyTLS inbound with Xray routing and accounting. Omit `LicenseCode` from the configuration. Both editions offer an optional [AnyTLS build](docs/anytls.md).
 
 ## Quick start
 
@@ -78,4 +78,4 @@ REALITY supports TCP/RAW, gRPC and XHTTP only. Legacy multi-port Shadowsocks, TU
 
 Run `bash scripts/test.sh` and `bash scripts/security.sh` from the source root. See [Contributing](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md) and the [mock panel](https://github.com/Albert-Zhan/relay-node/blob/main/dev/README.md).
 
-RelayNode uses [MPL-2.0](LICENSE). Thanks to the maintainers of XrayR, Xray-core and SSPanel-UIM. AnyTLS builds link sing-anytls and sing under GPL-3.0-or-later. Review the [dependency notices](licenses/README.md) and [distribution guidance](docs/anytls.md#依赖与分发) before distribution.
+RelayNode uses [MPL-2.0](LICENSE). Thanks to the maintainers of XrayR, Xray-core and SSPanel-UIM. AnyTLS builds link sing-box, sing-anytls and sing under GPL-3.0-or-later. Review the [dependency notices](licenses/README.md) and [distribution guidance](docs/anytls.md#依赖与分发) before distribution.

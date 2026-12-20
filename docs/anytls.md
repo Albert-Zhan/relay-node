@@ -2,9 +2,9 @@
 
 [文档目录](README.md) · [面板对接](relaypanel.md) · [证书](certificates.md)
 
-AnyTLS 是独立代理协议。节点通过本地 Xray 入站适配复用 `github.com/anytls/sing-anytls v0.0.13` 的会话、协议协商和 padding 实现，逻辑流继续进入现有的路由、用户限速、设备限制、规则审计和流量计量。无需修改 Xray-core，也不需要 CGO。
+双内核构建直接通过 Go Modules 引入 `github.com/sagernet/sing-box/protocol/anytls`。Xray-core 管理监听、TLS、路由和出站，sing-box 处理 AnyTLS 认证、会话复用、填充与 UoT。适配层处理分片认证头和连接撤权，每条逻辑流复用相同的用户限速、设备限制、规则审计和计量。只启动一个 RelayNode 进程，无需外部 sing-box 进程或 CGO。
 
-依赖固定在 [third_party/sing-anytls](https://github.com/Albert-Zhan/relay-node/tree/main/third_party/sing-anytls)，通过 `replace` 使用保留上游许可证的本地副本；其中包含连接关闭状态、连接池回调及版本协商的同步修复，避免上游 v0.0.13 在并发读写和关闭时的数据竞态。升级时保留回归测试并重新执行 race 检查。
+sing-box 仍依赖上游 `sing-anytls`，互操作测试也使用其客户端。仓库不再维护协议源码副本或本地 `replace`。sing-box v1.14.10 使用的 v0.0.13 在撤权时存在流关闭竞态。`go.mod` 暂时仅对这一版本使用远程 [修复提交](https://github.com/anytls/sing-anytls/pull/6)（`f03c53aa244b`），由 `go.sum` 校验。升级时检查上游是否已包含修复，重新运行双内核构建和竞态测试。
 
 ## 可选构建
 
@@ -72,9 +72,9 @@ UDP 使用 sing 的 UoT v2（兼容 v1）封装在 TLS/TCP 会话内，节点只
 
 ## 依赖与分发
 
-项目自有文件保持 MPL-2.0。启用 `with_anytls` 会链接 GPL-3.0-or-later 的 sing-anytls 和 sing；分发该组合二进制时需按其 GPL 条款提供许可证及对应源码，不能仅按 MPL-2.0 标注。授权版也不能因为使用 build tag 就免除已链接依赖的条款。
+项目自有文件保持 MPL-2.0。启用 `with_anytls` 会链接 GPL-3.0-or-later 的 sing-box、sing-anytls 和 sing；分发该组合二进制时需按其 GPL 条款提供许可证及对应源码，不能仅按 MPL-2.0 标注。授权版也不能因为使用 build tag 就免除已链接依赖的条款。
 
-发布工作流同时提供对应提交的 `relay-node-source.tar.gz`，包含构建脚本及 `go mod vendor` 导出的源码。依赖声明及 GPL 全文位于 [licenses/](../licenses/README.md)，发行归档和容器会附带这些文件。对外提供二进制时，应一并提供匹配构建提交的完整源码和依赖获取方式。默认构建不会链接这两个协议依赖，项目未自动修改现有发行版的许可证。
+发布工作流同时提供对应提交的 `relay-node-source.tar.gz`，包含构建脚本及 `go mod vendor` 导出的源码。依赖声明及 GPL 全文位于 [licenses/](../licenses/README.md)，发行归档和容器会附带这些文件。对外提供二进制时，应一并提供匹配构建提交的完整源码和依赖获取方式。默认构建不会链接这些协议依赖，项目未自动修改现有发行版的许可证。
 
 ## 验证
 
