@@ -336,6 +336,9 @@ func (c *Controller) syncUsers(users *[]api.UserInfo) error {
 }
 
 func (c *Controller) validateUsers(users *[]api.UserInfo, node *api.NodeInfo) error {
+	if node.NodeType == "AnyTLS" {
+		return validateAnyTLSUsers(*users)
+	}
 	oldNode := c.nodeInfo
 	c.nodeInfo = node
 	defer func() { c.nodeInfo = oldNode }()
@@ -357,7 +360,7 @@ func (c *Controller) validateUsers(users *[]api.UserInfo, node *api.NodeInfo) er
 func (c *Controller) protocolUsers(users *[]api.UserInfo, node *api.NodeInfo) ([]*protocol.User, error) {
 	switch node.NodeType {
 	case "AnyTLS":
-		return c.buildAnyTLSUsers(*users)
+		return c.buildAnyTLSUsers(*users), nil
 	case "Vless":
 		return c.buildVlessUser(users), nil
 	case "Vmess":

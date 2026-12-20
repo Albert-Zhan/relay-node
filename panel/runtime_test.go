@@ -29,6 +29,8 @@ type mockState struct {
 	bundle            atomic.Pointer[api.CertificateBundle]
 	port              atomic.Int32
 	userRequests      atomic.Int32
+	nodeKbps          atomic.Int32
+	userKbps          atomic.Int32
 	breakAfterPrepare atomic.Bool
 	broken            atomic.Bool
 	disabled          atomic.Bool
@@ -74,7 +76,7 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 			if state.vision.Load() {
 				custom["flow"] = "xtls-rprx-vision"
 			}
-			data = map[string]any{"sort": sort, "type": "arbitrary-panel-name", "version": "2026.11", "custom_config": custom}
+			data = map[string]any{"node_speedlimit": float64(state.nodeKbps.Load()) / 1000, "sort": sort, "type": "arbitrary-panel-name", "version": "2026.11", "custom_config": custom}
 			if state.bundle.Load() != nil {
 				custom["host"] = "example.com"
 				data.(map[string]any)["extensions"] = map[string]any{"relay_node": map[string]any{"version": 1, "certificate": api.CertificateReference{ID: 1, Revision: 1, Source: "panel", ServerName: "example.com"}}}
@@ -90,7 +92,7 @@ func panelAPI(t *testing.T, port int) (*httptest.Server, *mockState) {
 			json.MarshalWrite(w, map[string]bool{"ok": true})
 			return
 		case "/api/node/v1/users":
-			user := map[string]any{"id": 1, "uuid": testUUID, "node_iplimit": 1}
+			user := map[string]any{"id": 1, "uuid": testUUID, "node_iplimit": 1, "node_speedlimit": float64(state.userKbps.Load()) / 1000}
 			overrides := state.overrides.Load().(map[string]any)
 			if overrides["sort"] == 1 {
 				length := 16

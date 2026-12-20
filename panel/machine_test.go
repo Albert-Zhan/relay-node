@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"crypto/x509"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -13,7 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
+	anytls "github.com/anytls/sing-anytls"
 	"github.com/gorilla/websocket"
+	M "github.com/sagernet/sing/common/metadata"
 )
 
 func TestMachinePushReconcileAndRevoke(t *testing.T) {
@@ -310,4 +315,66 @@ func TestCloseCancelsJoiningNode(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("join blocked shutdown")
 	}
+}
+
+func TestMachineVLESSAndAnyTLSShareUserCap(t *testing.T) {
+	first, second := availablePort(t), availablePort(t)
+	for first == second {
+		second = availablePort(t)
+	}
+	a, _ := panelAPI(t, first)
+	b, state := panelAPI(t, second)
+	state.overrides.Store(map[string]any{"sort": 18, "enable_vless": false, "network": "tcp", "security": "tls"})
+	roots := x509.NewCertPool()
+	roots.AddCert(serveTestCertificate(t, state))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/node/v1/machine" {
+			fmt.Fprint(w, `{"ok":true,"data":{"machine_id":7,"node_ids":[1,2],"limits":{"max_user_connections":1}}}`)
+			return
+		}
+		if r.Header.Get("X-Relay-Node") == "2" {
+			r.URL.Path = strings.Replace(r.URL.Path, "/nodes/2/", "/nodes/1/", 1)
+			b.Config.Handler.ServeHTTP(w, r)
+		} else {
+			a.Config.Handler.ServeHTTP(w, r)
+		}
+	}))
+	defer server.Close()
+	cfg := runtimeConfig(server.URL)
+	cfg.Machine, cfg.NodesConfig = cfg.NodesConfig[0], nil
+	cfg.Machine.ApiConfig.MachineID = 7
+	cfg.Machine.ApiConfig.NodeID = 0
+	cfg.Machine.ApiConfig.Key = strings.Repeat("a", 64)
+	cfg.WebSocket = new(bool)
+	p := New(cfg)
+	if err := p.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	echo := echoServer(t)
+	target := echo.Addr().(*net.TCPAddr).Port
+	client := func() *anytls.Client { return anyTLSClient(t, second, roots, testUUID, nil, new(atomic.Int32)) }
+	vless, err := dialVLESS(t, first, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectAnyTLSRejected(t, client(), M.SocksaddrFromNet(echo.Addr()))
+	vless.Close()
+	d := p.Server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher)
+	tag := p.controllers[0].Tag
+	eventually(t, func() bool {
+		return !d.Limiter.HasActiveUser(tag, api.UserTag(tag, api.UserInfo{UID: 1, UUID: testUUID}))
+	})
+	live := anyTLSRoundTrip(t, client(), M.SocksaddrFromNet(echo.Addr()), []byte("shared"))
+	defer live.Close()
+	if extra, err := dialVLESS(t, first, target); err == nil {
+		extra.Close()
+		t.Fatal("VLESS ignored active AnyTLS connection")
+	}
+	d.SetLimits(api.ConnectionLimits{MaxUserConnections: 2})
+	other, err := dialVLESS(t, first, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.Close()
 }

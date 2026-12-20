@@ -45,6 +45,7 @@ type InboundInfo struct {
 	buckets    map[string]*rate.Limiter
 	nodeBucket *rate.Limiter
 	devices    map[string]map[string]*device
+	occupied   map[string]int // distinct IPs with at least one active or pending reservation
 	global     *GlobalDeviceLimitConfig
 	redis      *redis.Client
 	cancel     context.CancelFunc
@@ -105,6 +106,7 @@ func (l *Limiter) AddInboundLimiter(tag string, nodeLimit uint64, users *[]api.U
 		buckets:    make(map[string]*rate.Limiter, len(*users)),
 		nodeBucket: newBucket(nodeLimit),
 		devices:    make(map[string]map[string]*device),
+		occupied:   make(map[string]int),
 	}
 	for _, u := range *users {
 		key := userKey(tag, u)
@@ -205,10 +207,8 @@ func (info *InboundInfo) pruneBucket(email string) {
 	if _, exists := info.users[email]; exists {
 		return
 	}
-	for _, d := range info.devices[email] {
-		if d.active+d.pending > 0 {
-			return
-		}
+	if info.occupied[email] != 0 {
+		return
 	}
 	delete(info.buckets, email)
 }
@@ -278,16 +278,12 @@ func (l *Limiter) AcquireWithCancel(ctx context.Context, tag, email, ip string, 
 	}
 	d := ips[ip]
 	if d == nil || d.active+d.pending == 0 {
-		count := 0
-		for _, other := range ips {
-			if other.active+other.pending > 0 {
-				count++
-			}
-		}
-		if user.DeviceLimit > 0 && count >= user.DeviceLimit {
+		// The two-minute reporting history is not part of admission.
+		if user.DeviceLimit > 0 && info.occupied[email] >= user.DeviceLimit {
 			info.mu.Unlock()
 			return nil, nil, errors.New("local device limit reached")
 		}
+		info.occupied[email]++
 		if d == nil {
 			d = &device{uid: user.UID}
 			ips[ip] = d
@@ -303,6 +299,7 @@ func (l *Limiter) AcquireWithCancel(ctx context.Context, tag, email, ip string, 
 			info.mu.Lock()
 			defer info.mu.Unlock()
 			d.pending--
+			info.releaseIP(email, d)
 			if d.pending == 0 && d.active == 0 && d.lastSeen.IsZero() {
 				delete(ips, ip)
 				if len(ips) == 0 {
@@ -386,12 +383,24 @@ func (l *Limiter) AcquireWithCancel(ctx context.Context, tag, email, ip string, 
 			info.mu.Lock()
 			defer info.mu.Unlock()
 			d.active--
+			info.releaseIP(email, d)
 			delete(d.reservations, r)
 			d.lastSeen = time.Now()
 			info.pruneBucket(email)
 		})
 	}
 	return buckets, release, nil
+}
+
+// Caller holds mu. A pending admission becoming active keeps its slot.
+func (info *InboundInfo) releaseIP(email string, d *device) {
+	if d.active+d.pending != 0 {
+		return
+	}
+	info.occupied[email]--
+	if info.occupied[email] == 0 {
+		delete(info.occupied, email)
+	}
 }
 
 // GetOnlineDevice snapshots active IPs and IPs seen in the last two minutes.

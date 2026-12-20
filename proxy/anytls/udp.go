@@ -23,7 +23,11 @@ func (s *Server) handleUDP(parent context.Context, uconn N.PacketConn, dispatche
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { uconn.SetDeadline(time.Now()) })
 	defer stop()
-	flows := map[M.Socksaddr]*transport.Link{}
+	const maxFlows = 64
+	flows := make(map[M.Socksaddr]*transport.Link)
+	// One completion per registered flow, including during shutdown. Only
+	// the request loop mutates flows, so no map lock is held across I/O.
+	retired := make(chan M.Socksaddr, maxFlows)
 	var responses sync.WaitGroup
 	var writeMu sync.Mutex
 	defer func() {
@@ -38,7 +42,9 @@ func (s *Server) handleUDP(parent context.Context, uconn N.PacketConn, dispatche
 
 	timer := signal.CancelAfterInactivity(ctx, cancel, idle)
 	defer timer.SetTimeout(0)
-	buffer := sbuf.NewSize(65535)
+	// UoT validates the declared length before reading into the buffer.
+	// Reserve only what Xray can forward, even on long-lived idle streams.
+	buffer := sbuf.NewSize(buf.Size)
 	defer buffer.Release()
 	for {
 		buffer.Reset()
@@ -56,11 +62,16 @@ func (s *Server) handleUDP(parent context.Context, uconn N.PacketConn, dispatche
 		if err != nil {
 			return
 		}
+		// A denied or expired target must go back through admission and
+		// routing on its next packet. It no longer consumes one of the slots.
+		for len(retired) > 0 {
+			delete(flows, <-retired)
+		}
 		link := flows[destination]
 		if link == nil {
 			// Route every destination separately; a shared UDP link would let later
 			// packets bypass target rules and select the first target's outbound.
-			if len(flows) >= 64 {
+			if len(flows) >= maxFlows {
 				return
 			}
 			flowCtx := session.SubContextFromMuxInbound(ctx)
@@ -74,6 +85,10 @@ func (s *Server) handleUDP(parent context.Context, uconn N.PacketConn, dispatche
 			responses.Add(1)
 			go func(link *transport.Link, source M.Socksaddr) {
 				defer responses.Done()
+				defer func() {
+					common.Interrupt(link.Writer)
+					retired <- source
+				}()
 				for {
 					packets, readErr := link.Reader.ReadMultiBuffer()
 					for _, packet := range packets {
@@ -102,7 +117,9 @@ func (s *Server) handleUDP(parent context.Context, uconn N.PacketConn, dispatche
 		packet := buf.NewWithSize(int32(buffer.Len()))
 		packet.Write(buffer.Bytes())
 		if err := link.Writer.WriteMultiBuffer(buf.MultiBuffer{packet}); err != nil {
-			return
+			// A concurrent route rejection can race this write. Drop this
+			// datagram only; the reply worker will retire its destination.
+			common.Interrupt(link.Reader)
 		}
 	}
 }

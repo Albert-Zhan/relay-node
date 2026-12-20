@@ -3,12 +3,14 @@ package panel
 import (
 	"context"
 	"errors"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/api/relaypanel"
 	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
+	"github.com/Albert-Zhan/relay-node/common/poll"
 	"github.com/Albert-Zhan/relay-node/service/controller"
 	log "github.com/sirupsen/logrus"
 )
@@ -45,17 +47,14 @@ func (p *Panel) watchMachine() {
 		})
 	}
 	wg.Go(func() {
-		timer := time.NewTicker(time.Duration(cfg.Machine.ControllerConfig.UpdatePeriodic) * time.Second)
-		defer timer.Stop()
+		interval := time.Duration(cfg.Machine.ControllerConfig.UpdatePeriodic) * time.Second
+		schedule := poll.New(interval, client.APIHost+"|machine|"+strconv.Itoa(client.MachineID))
+		defer schedule.Stop()
 		unavailable, revoked := false, false
 		for {
-			pushed := false
-			select {
-			case <-ctx.Done():
+			pushed, ok := schedule.Next(ctx, wake)
+			if !ok {
 				return
-			case <-wake:
-				pushed = true
-			case <-timer.C:
 			}
 			a, err := client.Discover(ctx)
 			if ctx.Err() != nil {

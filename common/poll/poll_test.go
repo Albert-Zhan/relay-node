@@ -1,9 +1,10 @@
-package controller
+package poll
 
 import (
 	"context"
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -35,11 +36,40 @@ func TestPollScheduleSpreadsNodesAndPreservesPeriod(t *testing.T) {
 }
 
 func TestPollScheduleCancellation(t *testing.T) {
-	schedule := newPollSchedule(time.Hour, "node|reports")
+	schedule := New(time.Hour, "node|reports")
 	defer schedule.Stop()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if schedule.Wait(ctx) {
 		t.Fatal("cancelled worker continued polling")
 	}
+}
+
+func TestPushCoalescesWithoutStarvingFallback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := New(time.Minute, "panel|node")
+		defer s.Stop()
+		wake := make(chan struct{}, 1)
+		// Arrange a tick 100ms after the first push.
+		now := time.Now()
+		time.Sleep(pollDelay(now, s.interval, s.key) + s.interval - 100*time.Millisecond)
+		start := time.Now()
+		wake <- struct{}{}
+		if pushed, ok := s.Next(t.Context(), wake); !pushed || !ok || time.Since(start) > 100*time.Millisecond {
+			t.Fatal("missed first wake")
+		}
+		// A change during the REST request must still get a second pass.
+		wake <- struct{}{}
+		go func() { time.Sleep(50 * time.Millisecond); wake <- struct{}{} }()
+		if pushed, ok := s.Next(t.Context(), wake); !pushed || !ok || time.Since(start) < time.Second || time.Since(start) > 1100*time.Millisecond {
+			t.Fatal("unbounded or dropped push", time.Since(start))
+		}
+		if len(wake) != 0 {
+			t.Fatal("redundant hint left queued")
+		}
+		last := time.Now()
+		if pushed, ok := s.Next(t.Context(), wake); pushed || !ok || time.Since(last) < 58*time.Second || time.Since(last) > time.Minute {
+			t.Fatal("lost regular fallback", time.Since(last))
+		}
+	})
 }

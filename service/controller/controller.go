@@ -11,6 +11,7 @@ import (
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
 	"github.com/Albert-Zhan/relay-node/common/egress"
+	"github.com/Albert-Zhan/relay-node/common/poll"
 	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
 	log "github.com/sirupsen/logrus"
 	"github.com/xtls/xray-core/core"
@@ -243,9 +244,12 @@ func (c *Controller) Start() error {
 
 func (c *Controller) run() {
 	defer c.wg.Done()
-	schedule := newPollSchedule(time.Duration(c.config.UpdatePeriodic)*time.Second, c.Identity()+"|configuration")
+	schedule := poll.New(time.Duration(c.config.UpdatePeriodic)*time.Second, c.Identity()+"|configuration")
 	defer schedule.Stop()
-	for schedule.wait(c.ctx, c.refresh) {
+	for {
+		if _, ok := schedule.Next(c.ctx, c.refresh); !ok {
+			return
+		}
 		err := c.nodeInfoMonitor()
 		if err == nil || !c.RoutingPending() {
 			c.syncRouting()
@@ -264,7 +268,7 @@ func (c *Controller) run() {
 }
 func (c *Controller) runReports() {
 	defer c.wg.Done()
-	schedule := newPollSchedule(time.Duration(c.config.UpdatePeriodic)*time.Second, c.Identity()+"|reports")
+	schedule := poll.New(time.Duration(c.config.UpdatePeriodic)*time.Second, c.Identity()+"|reports")
 	defer schedule.Stop()
 	for {
 		c.reportCycle()
