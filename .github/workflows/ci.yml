@@ -100,20 +100,13 @@ jobs:
         with:
           go-version-file: go.mod
       - run: bash scripts/test.sh
-      - name: Verify optional AnyTLS build and lifecycle
-        run: BUILD_TAGS=with_anytls bash scripts/test.sh
       - name: Verify release archive
         run: |
           VERSION=ci bash scripts/package.sh
-          VERSION=ci BUILD_TAGS=with_anytls bash scripts/package.sh
-          for flavor in standard anytls; do
-            archive=dist/relay-node-linux-64.zip
-            flag=false
-            if [[ $flavor = anytls ]]; then archive=dist/relay-node-linux-64-anytls.zip; flag=true; fi
-            unzip -p "$archive" relay-node > "$RUNNER_TEMP/node-$flavor"
-            chmod +x "$RUNNER_TEMP/node-$flavor"
-            "$RUNNER_TEMP/node-$flavor" version | grep -F "anytls=$flag"
-          done
+          (cd dist && sha256sum --check relay-node-linux-64.zip.sha256)
+          unzip -p dist/relay-node-linux-64.zip relay-node > "$RUNNER_TEMP/relay-node"
+          chmod +x "$RUNNER_TEMP/relay-node"
+          "$RUNNER_TEMP/relay-node" version | grep -F 'sing-box=v'
           python3 - <<'PYTHON'
           import zipfile
           with zipfile.ZipFile('dist/relay-node-linux-64.zip') as archive:
@@ -145,6 +138,18 @@ jobs:
           for arch in amd64 arm64; do
             GOOS=linux GOARCH="$arch" bash scripts/build.sh "dist/relay-node-$arch"
           done
+      - name: Verify Windows development build
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          if go build ./common/trafficqueue >/dev/null 2>&1; then
+            echo 'Windows development must require the windowsdev tag' >&2
+            exit 1
+          fi
+          go build -tags windowsdev -o "$RUNNER_TEMP/relay-node.exe" .
+          go version -m "$RUNNER_TEMP/relay-node.exe" | grep -F 'github.com/sagernet/sing-box'
   docker:
     needs: changes
     name: Docker (${{ matrix.arch }})

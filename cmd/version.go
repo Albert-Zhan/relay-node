@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"runtime/debug"
 
-	"github.com/Albert-Zhan/relay-node/service/controller"
-
 	"github.com/spf13/cobra"
 )
 
@@ -14,7 +12,7 @@ var (
 	commit    = "unknown"
 	buildTime = "unknown"
 	codename  = "RelayNode"
-	intro     = "RelayPanel node backend powered by Xray-core"
+	intro     = "RelayPanel node backend powered by Xray-core and sing-box"
 )
 
 func init() {
@@ -28,16 +26,14 @@ func init() {
 }
 
 func showVersion() {
-	engine := ""
-	if controller.AnyTLSEnabled() {
-		if info, ok := debug.ReadBuildInfo(); ok {
-			for _, dep := range info.Deps {
-				if dep.Path == "github.com/sagernet/sing-box" {
-					engine = " sing-box=" + dep.Version
-					break
-				}
+	engine := "unknown"
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, dep := range info.Deps {
+			if dep.Path == "github.com/sagernet/sing-box" {
+				engine = dep.Version
+				break
 			}
 		}
 	}
-	fmt.Printf("%s %s (%s) commit=%s built=%s readiness=v1 anytls=%t%s\n", codename, version, intro, commit, buildTime, controller.AnyTLSEnabled(), engine)
+	fmt.Printf("%s %s (%s) commit=%s built=%s readiness=v1 sing-box=%s\n", codename, version, intro, commit, buildTime, engine)
 }

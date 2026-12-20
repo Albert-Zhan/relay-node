@@ -1,5 +1,3 @@
-//go:build with_anytls
-
 package panel
 
 import (

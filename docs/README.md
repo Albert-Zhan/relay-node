@@ -5,7 +5,7 @@
 ## 首次部署
 
 1. 在 RelayPanel [创建节点](https://github.com/Albert-Zhan/relay-panel/blob/main/README.md#节点接入)，核对[协议与传输](relaypanel.md#协议范围)并按需[绑定证书](certificates.md)。
-2. 按[快速开始](../README.md#快速开始)准备程序并填写[最小配置](../release/config/config.yml.example)。使用 [AnyTLS](anytls.md) 时，先确认 `relay-node version` 包含 `anytls=true`。
+2. 按[快速开始](../README.md#快速开始)准备程序并填写[最小配置](../release/config/config.yml.example)。使用 [AnyTLS](anytls.md) 时，在面板绑定覆盖 SNI 的证书。
 3. 完成[离线检查与在线预检](deployment.md#部署前检查与验收)，前台运行并用真实客户端验证连接和计量。切换到 [systemd](deployment.md#systemd) 或 [Docker Compose](deployment.md#docker-compose) 前先停止前台实例。
 
 ## 配置与维护

@@ -66,9 +66,6 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
 	// Build Protocol and Protocol setting
 	switch nodeInfo.NodeType {
 	case "AnyTLS":
-		if err := anyTLSAvailable(); err != nil {
-			return nil, err
-		}
 		if !nodeInfo.EnableTLS || nodeInfo.EnableREALITY ||
 			(nodeInfo.TransportProtocol != "tcp" && nodeInfo.TransportProtocol != "raw") ||
 			config.certificate == nil || config.EnableFallback ||

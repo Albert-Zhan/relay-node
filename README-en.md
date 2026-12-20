@@ -4,7 +4,7 @@
 
 RelayNode runs on the server that handles client connections. It gets protocols, ports, user permissions and routing rules from [RelayPanel](https://github.com/Albert-Zhan/relay-panel) through the v1 node API. It uses Xray-core to forward traffic, enforces rate limits, audits destinations and reports usage, active IPs and runtime status.
 
-**The standard edition (`main`)** accepts static credentials or a panel URL, `MachineID` and `MachineToken` for automatic assignment. The dual-core build uses the sing-box AnyTLS inbound with Xray routing and accounting. Omit `LicenseCode` from the configuration. Both editions offer an optional [AnyTLS build](docs/anytls.md).
+**The standard edition (`main`)** accepts static credentials or a panel URL, `MachineID` and `MachineToken` for automatic assignment. RelayNode uses the sing-box [AnyTLS](docs/anytls.md) inbound with Xray routing and accounting. Omit `LicenseCode` from the configuration.
 
 ## Quick start
 
@@ -12,9 +12,9 @@ RelayNode runs on the server that handles client connections. It gets protocols,
 
 ### 1. Get the Linux binary
 
-**If you have an archive**, choose the standard edition for your architecture. The base filenames are `relay-node-linux-64.zip` for amd64 and `relay-node-linux-arm64-v8a.zip` for arm64. AnyTLS archives end in `-anytls.zip`. Verify the checksum, extract the archive and enter the directory containing `relay-node` and `config.yml`. Continue with step 2.
+**If you have an archive**, choose the standard edition for your architecture. Use `relay-node-linux-64.zip` for amd64 and `relay-node-linux-arm64-v8a.zip` for arm64. Verify the checksum, extract the archive and enter the directory containing `relay-node` and `config.yml`. Continue with step 2.
 
-**Building from source.** Install Git, Bash and [Go 1.27](https://github.com/Albert-Zhan/relay-node/blob/main/go.mod). Prebuilt binaries run without Go. To include AnyTLS, replace the build command with `BUILD_TAGS=with_anytls bash scripts/build.sh`.
+**Building from source.** Install Git, Bash and [Go 1.27](https://github.com/Albert-Zhan/relay-node/blob/main/go.mod). Prebuilt binaries run without Go.
 
 ```bash
 git clone --branch main https://github.com/Albert-Zhan/relay-node.git
@@ -28,7 +28,7 @@ cd dist
 
 ### 2. Configure panel access
 
-Run `./relay-node version` to check the build. For AnyTLS, look for `anytls=true`. Edit `config.yml` and replace the example values.
+Run `./relay-node version` to check the build. Edit `config.yml` and replace the example values.
 
 ```yaml
 ApiHost: https://node.example.com
@@ -63,7 +63,7 @@ Run each command only after the preceding one succeeds. **Stop any instance usin
 | VMess | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP | Optional TLS |
 | Trojan | TCP/RAW, WebSocket, gRPC, HTTPUpgrade, XHTTP | TLS required |
 | Hysteria2 | QUIC over UDP | TLS, multi-user authentication, optional Salamander |
-| AnyTLS | TCP/RAW | TLS, session reuse and UDP-over-TCP. Requires `with_anytls`. |
+| AnyTLS | TCP/RAW | TLS, session reuse and UDP-over-TCP. |
 | SS2022 | TCP and UDP | AES-128 or AES-256, multiple users |
 
 REALITY supports TCP/RAW, gRPC and XHTTP only. Legacy multi-port Shadowsocks, TUIC, `h2/http` transports and `security: xtls` are unsupported. Before deploying Hysteria2, review the [known upstream race during UDP shutdown](docs/deployment.md#hy2-已知限制).
@@ -78,4 +78,4 @@ REALITY supports TCP/RAW, gRPC and XHTTP only. Legacy multi-port Shadowsocks, TU
 
 Run `bash scripts/test.sh` and `bash scripts/security.sh` from the source root. See [Contributing](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md) and the [mock panel](https://github.com/Albert-Zhan/relay-node/blob/main/dev/README.md).
 
-RelayNode uses [MPL-2.0](LICENSE). Thanks to the maintainers of XrayR, Xray-core and SSPanel-UIM. AnyTLS builds link sing-box, sing-anytls and sing under GPL-3.0-or-later. Review the [dependency notices](licenses/README.md) and [distribution guidance](docs/anytls.md#依赖与分发) before distribution.
+RelayNode uses [MPL-2.0](LICENSE). Thanks to the maintainers of XrayR, Xray-core and SSPanel-UIM. RelayNode binaries link sing-box, sing-anytls and sing under GPL-3.0-or-later. Review the [dependency notices](licenses/README.md) and [distribution guidance](docs/anytls.md#依赖与分发) before distribution.

@@ -20,12 +20,10 @@ ARG TARGETVARIANT
 ARG VERSION=dev
 ARG COMMIT=unknown
 ARG BUILD_TIME=unknown
-ARG BUILD_TAGS=
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     if [ "$TARGETARCH" = arm ]; then export GOARM="${TARGETVARIANT#v}"; fi; \
     CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath -buildvcs=false \
-    -tags "$BUILD_TAGS" \
     -ldflags "-s -w -buildid= -X github.com/Albert-Zhan/relay-node/cmd.version=${VERSION} -X github.com/Albert-Zhan/relay-node/cmd.commit=${COMMIT} -X github.com/Albert-Zhan/relay-node/cmd.buildTime=${BUILD_TIME}" \
     -o /out/relay-node .
 
@@ -37,10 +35,9 @@ RUN apk --no-cache add tzdata ca-certificates && mkdir -p /etc/relay-node
 FROM alpine:3.23
 ARG VERSION=dev
 ARG COMMIT=unknown
-ARG IMAGE_LICENSES=MPL-2.0
 LABEL org.opencontainers.image.title="RelayNode" \
       org.opencontainers.image.source="https://github.com/Albert-Zhan/relay-node" \
-      org.opencontainers.image.licenses="$IMAGE_LICENSES" \
+      org.opencontainers.image.licenses="MPL-2.0 AND GPL-3.0-or-later" \
       org.opencontainers.image.version="$VERSION" \
       org.opencontainers.image.revision="$COMMIT"
 COPY --from=runtime-files /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

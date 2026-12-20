@@ -29,14 +29,14 @@
 | 11   | VMess / VLESS | TCP/RAW、WS、gRPC、HTTPUpgrade、XHTTP，VLESS 可选 REALITY |
 | 14   | Trojan | TCP/RAW、WS、gRPC、HTTPUpgrade、XHTTP，强制 TLS |
 | 15   | Hysteria2                       | QUIC / UDP + TLS，用户 UUID 认证               |
-| 18   | AnyTLS（扩展）                  | 可选 `with_anytls` 构建，TCP/RAW + TLS、UoT    |
+| 18   | AnyTLS（扩展）                  | TCP/RAW + TLS、UoT    |
 | 0    | 传统 SS                         | 不支持，拒绝启动                               |
 | 2    | TUIC                            | 不支持，拒绝启动                               |
 | 其他 | 包括模型中的 WireGuard 占位类型 | 不支持，明确报错                               |
 
 面板通过 `sort` 和 `custom_config` 描述协议。以下 JSON 是接口下发示例，后台使用对应的协议表单。`offset_port_node` 是实际监听端口，`offset_port_user` 是订阅端口，两者可因中转而不同。
 
-AnyTLS 的构建、部署条件与字段见 [AnyTLS](anytls.md)。
+AnyTLS 的部署条件与字段见 [AnyTLS](anytls.md)。
 
 ## VMess
 

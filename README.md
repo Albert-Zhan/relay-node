@@ -2,9 +2,9 @@
 
 [English](README-en.md) · [快速开始](#快速开始) · [协议支持](#协议支持) · [部署与运维](#部署与运维) · [文档目录](docs/README.md) · [授权版](https://github.com/Albert-Zhan/relay-node/blob/licensed/README.md)
 
-RelayNode 是 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 的节点服务。它通过节点 API v1 获取协议、端口、用户权限与路由规则，使用 Xray-core 统一转发，可通过 sing-box 接入 AnyTLS，执行限速和访问审计，并向面板上报流量、在线 IP 和实际运行状态。
+RelayNode 是 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 的节点服务。它通过节点 API v1 获取协议、端口、用户权限与路由规则，使用 Xray-core 统一转发，通过 sing-box 接入 [AnyTLS](docs/anytls.md)，执行限速和访问审计，并向面板上报流量、在线 IP 和实际运行状态。
 
-**普通版（`main`）** 可填写面板地址、节点密钥和节点 ID，也可使用[机器模式](docs/configuration.md#机器模式)自动同步多个节点。配置中请省略 `LicenseCode`。两种版本均提供可选的 [AnyTLS 构建](docs/anytls.md)。
+**普通版（`main`）** 可填写面板地址、节点密钥和节点 ID，也可使用[机器模式](docs/configuration.md#机器模式)自动同步多个节点。配置中请省略 `LicenseCode`。
 
 ## 快速开始
 
@@ -12,9 +12,9 @@ RelayNode 是 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 的节点
 
 ### 1. 准备 Linux 二进制文件
 
-**已有发行包时**，选择普通版对应的架构，amd64 使用 `relay-node-linux-64.zip`，arm64 使用 `relay-node-linux-arm64-v8a.zip`。AnyTLS 包以 `-anytls.zip` 结尾。校验文件摘要后解压，进入包含 `relay-node` 和 `config.yml` 的目录，直接前往第 2 步。
+**已有发行包时**，选择普通版对应的架构，amd64 使用 `relay-node-linux-64.zip`，arm64 使用 `relay-node-linux-arm64-v8a.zip`。校验文件摘要后解压，进入包含 `relay-node` 和 `config.yml` 的目录，直接前往第 2 步。
 
-**从源码构建时**，需要 Git、Bash 和 [Go 1.27](https://github.com/Albert-Zhan/relay-node/blob/main/go.mod)。运行已编译的节点无需安装 Go。要启用 AnyTLS，将构建命令换成 `BUILD_TAGS=with_anytls bash scripts/build.sh`。
+**从源码构建时**，需要 Git、Bash 和 [Go 1.27](https://github.com/Albert-Zhan/relay-node/blob/main/go.mod)。运行已编译的节点无需安装 Go。
 
 ```bash
 git clone --branch main https://github.com/Albert-Zhan/relay-node.git
@@ -28,7 +28,7 @@ cd dist
 
 ### 2. 填写接入配置
 
-运行 `./relay-node version` 核对版本。部署 AnyTLS 时，确认输出包含 `anytls=true`。编辑 `config.yml`，用实际接入信息替换示例值。
+运行 `./relay-node version` 核对版本。编辑 `config.yml`，用实际接入信息替换示例值。
 
 ```yaml
 ApiHost: https://node.example.com
@@ -63,7 +63,7 @@ NodeID: 1
 | VMess | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP | 可选 TLS |
 | Trojan | TCP/RAW、WebSocket、gRPC、HTTPUpgrade、XHTTP | 必须使用 TLS |
 | Hysteria2 | QUIC / UDP | TLS、多用户认证、可选 Salamander |
-| AnyTLS | TCP/RAW | TLS、连接复用、UDP-over-TCP，需 `with_anytls` 构建 |
+| AnyTLS | TCP/RAW | TLS、连接复用、UDP-over-TCP |
 | SS2022 | TCP / UDP | AES-128 或 AES-256，多用户 |
 
 REALITY 仅支持 TCP/RAW、gRPC 和 XHTTP。当前不支持传统多端口 Shadowsocks、TUIC、`h2/http` 传输和 `security: xtls`。使用 Hysteria2 前请查看[上游 UDP 并发关闭的已知问题](docs/deployment.md#hy2-已知限制)。
@@ -78,4 +78,4 @@ REALITY 仅支持 TCP/RAW、gRPC 和 XHTTP。当前不支持传统多端口 Shad
 
 在源码根目录运行 `bash scripts/test.sh` 和 `bash scripts/security.sh`。参见[贡献指南](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md)和[模拟面板](https://github.com/Albert-Zhan/relay-node/blob/main/dev/README.md)。
 
-项目采用 [MPL-2.0](LICENSE)。感谢 XrayR、Xray-core 和 SSPanel-UIM 的维护者。启用 AnyTLS 时会链接 GPL-3.0-or-later 的 sing-box、sing-anytls 和 sing，发布前请查看[依赖许可](licenses/README.md)和[分发说明](docs/anytls.md#依赖与分发)。
+项目采用 [MPL-2.0](LICENSE)。感谢 XrayR、Xray-core 和 SSPanel-UIM 的维护者。节点程序默认链接 GPL-3.0-or-later 的 sing-box、sing-anytls 和 sing，发布前请查看[依赖许可](licenses/README.md)和[分发说明](docs/anytls.md#依赖与分发)。

@@ -14,4 +14,4 @@
 python3 scripts/check-vulnerabilities.py dist/security/govulncheck.json security/vuln-baseline.json --update-baseline
 ```
 
-CI 不自动修改基线。扫描指定构建时，将对应二进制路径传给 `bash scripts/security.sh`。默认构建与 `with_anytls` 构建应分别验证，脚本每次会覆盖上次的 JSON 报告。
+CI 不自动修改基线。扫描指定构建时，将对应二进制路径传给 `bash scripts/security.sh`。脚本每次会覆盖上次的 JSON 报告。

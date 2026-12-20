@@ -12,15 +12,10 @@ go mod download
 go mod tidy -diff
 go vet -tags "${BUILD_TAGS:-}" ./...
 go test -tags "${BUILD_TAGS:-}" -timeout 3m ./...
-build_tags=" ${BUILD_TAGS:-} "
-if [[ "${build_tags//,/ }" == *" with_anytls "* ]]; then
-  go test -timeout 1m github.com/anytls/sing-anytls/session
-fi
+go test -timeout 1m github.com/anytls/sing-anytls/session
 if [[ "${RELAY_NODE_RACE:-1}" == 1 ]]; then
   CGO_ENABLED=1 go test -tags "${BUILD_TAGS:-}" -race -timeout 3m ./...
-  if [[ "${build_tags//,/ }" == *" with_anytls "* ]]; then
-    CGO_ENABLED=1 go test -race -timeout 1m github.com/anytls/sing-anytls/session
-  fi
+  CGO_ENABLED=1 go test -race -timeout 1m github.com/anytls/sing-anytls/session
 fi
 bash scripts/build.sh dist/relay-node
 # Exercise the real Cobra command tree and both embedded configuration examples.

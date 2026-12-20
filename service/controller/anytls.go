@@ -1,5 +1,3 @@
-//go:build with_anytls
-
 package controller
 
 import (
@@ -13,8 +11,6 @@ import (
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/infra/conf"
 )
-
-func anyTLSAvailable() error { return nil }
 
 // AnyTLS uses the same receiver settings as the native TCP/TLS protocols. Its
 // proxy configuration is built locally because Xray's JSON loader is private.

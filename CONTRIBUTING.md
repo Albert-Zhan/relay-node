@@ -13,7 +13,7 @@
 | `api/` | RelayPanel 节点 API v1、数据转换和诊断 |
 | `service/controller/` | 用户同步、计量、证书及节点生命周期 |
 | `app/mydispatcher/` | 出站管理器上的用户策略 |
-| `proxy/anytls/` | 可选 AnyTLS 入站、会话和 UoT 到 Xray 的适配 |
+| `proxy/anytls/` | AnyTLS 入站、会话和 UoT 到 Xray 的适配 |
 | `common/limiter/` / `common/rule/` | 限速、来源 IP 租约和目标规则 |
 | `common/trafficqueue/` | 流量与审计事件持久化 |
 | `common/managedcert/` | 面板证书校验与缓存 |
@@ -26,7 +26,6 @@
 
 ```bash
 bash scripts/test.sh
-BUILD_TAGS=with_anytls bash scripts/test.sh
 python3 scripts/test_vulnerability_baseline.py
 bash scripts/security.sh
 ```
@@ -55,15 +54,14 @@ go test ./common/rule ./common/trafficqueue ./common/limiter ./service/controlle
 VERSION=dev bash scripts/build.sh
 GOOS=linux GOARCH=arm64 bash scripts/build.sh dist/relay-node-arm64
 VERSION=dev bash scripts/package.sh
-VERSION=dev BUILD_TAGS=with_anytls bash scripts/package.sh
 bash scripts/package-source.sh
 ```
 
-发布时从干净的同一提交构建标准包和 AnyTLS 包。源码归档从 `HEAD` 导出，包含 vendor 依赖，不包含工作区未提交的内容。构建注入版本、提交和时间。打包还需 `jq`、`zip`、`sha256sum`，正式 ZIP 仅发布 Linux amd64、arm64，其他可用平台可按需手动打包。当前 SQLite 依赖不支持 MIPS。归档包含 YAML 模板和使用文档，不附带开发示例或默认离线 Geo 文件；`scripts/release-targets.json` 定义文件名。`SOURCE_DATE_EPOCH` 可指定归档时间。
+发布时从同一份干净的提交为每种架构构建一个内置 AnyTLS 的发行包。源码归档从 `HEAD` 导出，包含 vendor 依赖，不包含工作区未提交的内容。构建注入版本、提交和时间。打包还需 `jq`、`zip`、`sha256sum`，正式 ZIP 仅发布 Linux amd64、arm64，其他可用平台可按需手动打包。当前 SQLite 依赖不支持 MIPS。归档包含 YAML 模板和使用文档，不附带开发示例或默认离线 Geo 文件；`scripts/release-targets.json` 定义文件名。`SOURCE_DATE_EPOCH` 可指定归档时间。
 
 | 工作流 | 内容 |
 | --- | --- |
-| `ci.yml` | 测试、漏洞检查、发行包与 Linux amd64/arm64 构建；amd64 容器运行回归 |
+| `ci.yml` | 测试、漏洞检查、发行包、Linux amd64/arm64 和 Windows 本地开发构建；amd64 容器运行回归 |
 | `release.yml` | 发布前验证、交叉编译、ZIP / 校验和及镜像发布；手动运行仅生成工作流产物 |
 | `docker.yml` | Release 工作流调用，构建并发布以仓库名命名的多架构 GHCR 镜像 |
 | `codeql-analysis.yml` | 公开仓库运行 CodeQL；受支持的私有仓库可通过 `ENABLE_CODEQL` 或手动入口启用 |

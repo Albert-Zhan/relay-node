@@ -23,8 +23,6 @@ cp release/config/config.yml.example "$stage/config.yml"
 epoch="${SOURCE_DATE_EPOCH:-$(git show -s --format=%ct HEAD)}"
 find "$stage" -exec touch -d "@$epoch" {} +
 mkdir -p dist
-tags=" ${BUILD_TAGS:-} "
-if [[ "${tags//,/ }" == *" with_anytls "* ]]; then name+="-anytls"; fi
 archive="relay-node-$name.zip"
 archive_path="$(pwd)/dist/$archive"
 (cd "$stage" && zip -X -q -9 -r "$archive_work/$archive" ./*)
