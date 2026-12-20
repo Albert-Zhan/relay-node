@@ -47,6 +47,7 @@ func (p *Panel) watchMachine() {
 	wg.Go(func() {
 		timer := time.NewTicker(time.Duration(cfg.Machine.ControllerConfig.UpdatePeriodic) * time.Second)
 		defer timer.Stop()
+		unavailable, revoked := false, false
 		for {
 			pushed := false
 			select {
@@ -63,12 +64,23 @@ func (p *Panel) watchMachine() {
 			if err != nil {
 				var denied *api.NodeUnavailableError
 				if !errors.As(err, &denied) {
-					log.Warn("Machine discovery unavailable; retaining assignments until retry")
+					if !unavailable {
+						log.Warn("Machine discovery unavailable; retaining assignments until retry")
+					}
+					unavailable = true
 					continue
 				}
-				log.Warn("Machine authorization revoked; stopping assigned listeners")
+				if !revoked {
+					log.Warn("Machine authorization revoked; stopping assigned listeners")
+				}
+				revoked = true
 				a = relaypanel.Assignment{Limits: &api.ConnectionLimits{}}
+			} else if unavailable || revoked {
+				log.Info("Machine synchronization restored")
+				revoked = false
+				pushed = true
 			}
+			unavailable = false
 			p.reconcile(ctx, a, pushed)
 		}
 	})
@@ -84,13 +96,20 @@ func (p *Panel) stopMachine() {
 // Only the supervisor owns the controller slice until stopMachine joins it.
 // A bad new listener is retried on the next sync without restarting healthy ones.
 func (p *Panel) reconcile(ctx context.Context, a relaypanel.Assignment, pushed bool) {
-	p.panelConfig.ConnectionLimits = *a.Limits
-	p.Server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher).SetLimits(*a.Limits)
+	expected := len(a.NodeIDs)
+	if a.NodeIDs == nil {
+		// Keep the previous caps until every revoked listener is closed.
+		expected = -1
+	} else if p.panelConfig.ConnectionLimits != *a.Limits {
+		p.panelConfig.ConnectionLimits = *a.Limits
+		p.Server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher).SetLimits(*a.Limits)
+	}
 	wanted := map[int]bool{}
 	for _, id := range a.NodeIDs {
 		wanted[id] = true
 	}
 	keep := make([]*controller.Controller, 0, len(a.NodeIDs))
+	var retired []*controller.Controller
 	for _, c := range p.controllers {
 		if wanted[c.NodeID()] {
 			delete(wanted, c.NodeID())
@@ -99,30 +118,62 @@ func (p *Panel) reconcile(ctx context.Context, a relaypanel.Assignment, pushed b
 			}
 			keep = append(keep, c)
 		} else {
-			if err := c.Detach(); err != nil {
-				log.WithField("node", c.NodeID()).Warn("Node detached with pending cleanup or reports")
-			}
-			p.savePending(c)
+			retired = append(retired, c)
 		}
 	}
+	if len(retired) == 0 && len(wanted) == 0 {
+		p.publishListeners(expected)
+		return
+	}
+	// Do not mark an unchanged assignment unready on every poll or push.
+	p.listeners.Store(nil)
+	defer p.publishListeners(expected)
+	if err := controller.CloseGroup(retired, true); err != nil {
+		log.WithField("count", len(retired)).Warn("Some detached nodes have pending cleanup or reports")
+	}
+	for _, c := range retired {
+		p.savePending(c)
+	}
 	p.controllers = keep
+	// Keep core changes serialized. Preparation can overlap slow panel I/O
+	// without starting a goroutine per assignment or changing bind priority.
+	var additions []*controller.Controller
 	for _, id := range a.NodeIDs {
-		if ctx.Err() != nil {
-			return
+		if wanted[id] {
+			cfg := p.panelConfig.assigned(id)
+			c := controller.New(p.Server, newClient(cfg), cfg.ControllerConfig)
+			c.SetTrafficQueue(p.trafficQueue)
+			additions = append(additions, c)
 		}
-		if !wanted[id] {
-			continue
+	}
+	for len(additions) > 0 && ctx.Err() == nil {
+		size := min(4, len(additions))
+		batch := additions[:size]
+		additions = additions[size:]
+		errs := make([]error, size)
+		var jobs sync.WaitGroup
+		for i, c := range batch {
+			jobs.Go(func() { errs[i] = c.PrepareContext(ctx) })
 		}
-		cfg := p.panelConfig.assigned(id)
-		c := controller.New(p.Server, newClient(cfg), cfg.ControllerConfig)
-		c.SetTrafficQueue(p.trafficQueue)
-		p.adoptPending(c)
-		if err := c.Start(); err != nil {
-			c.Detach()
-			p.savePending(c)
-			log.WithField("node", id).WithError(err).Warn("Assigned node not ready; will retry")
-			continue
+		jobs.Wait()
+		for i, c := range batch {
+			err := errs[i]
+			if err == nil {
+				err = ctx.Err()
+			}
+			if err == nil {
+				p.adoptPending(c)
+				err = c.Start()
+			}
+			if err != nil {
+				c.Detach()
+				p.savePending(c)
+				if ctx.Err() == nil {
+					log.WithField("node", c.NodeID()).WithError(err).Warn("Assigned node not ready; will retry")
+				}
+				continue
+			}
+			p.controllers = append(p.controllers, c)
 		}
-		p.controllers = append(p.controllers, c)
 	}
 }

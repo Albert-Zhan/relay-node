@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
@@ -22,6 +23,7 @@ import (
 
 // Panel Structure
 type Panel struct {
+	listeners         atomic.Pointer[listenerSet]
 	stopEvents        func()
 	pendingAudits     map[string][]api.DetectResult
 	pendingAuditDrops map[string]int64

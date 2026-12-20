@@ -20,6 +20,16 @@ func (c *Controller) fetchedRulesRevision() string {
 	}
 	return ""
 }
+func (c *Controller) ListenerReady() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.listenerReadyLocked(c.certificateExpired(time.Now()))
+}
+
+func (c *Controller) listenerReadyLocked(expired bool) bool {
+	return !expired && c.running && !c.suspended && !c.waitingRouting && !c.nodeDirty && c.plan != nil
+}
+
 func (c *Controller) reportRuntimeContext(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -29,7 +39,7 @@ func (c *Controller) reportRuntimeContext(ctx context.Context) {
 	}
 	state := "running"
 	expired := c.certificateExpired(time.Now())
-	ready := !expired && c.running && !c.suspended && !c.waitingRouting && !c.nodeDirty && c.plan != nil
+	ready := c.listenerReadyLocked(expired)
 	if !c.running {
 		state = "stopped"
 	} else if c.waitingCertificate || expired {

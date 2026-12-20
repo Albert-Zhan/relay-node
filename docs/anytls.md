@@ -4,6 +4,8 @@
 
 双内核构建直接通过 Go Modules 引入 `github.com/sagernet/sing-box/protocol/anytls`。Xray-core 管理监听、TLS、路由和出站，sing-box 处理 AnyTLS 认证、会话复用、填充与 UoT。适配层处理分片认证头和连接撤权，每条逻辑流复用相同的用户限速、设备限制、规则审计和计量。只启动一个 RelayNode 进程，无需外部 sing-box 进程或 CGO。
 
+同一用户的并发连接共享一个按需创建的 sing-box 入站对象。最后一条连接关闭后释放引用。更新其他用户无需重新加载整份用户表。
+
 sing-box 仍依赖上游 `sing-anytls`，互操作测试也使用其客户端。仓库不再维护协议源码副本或本地 `replace`。sing-box v1.14.10 使用的 v0.0.13 在撤权时存在流关闭竞态。`go.mod` 暂时仅对这一版本使用远程 [修复提交](https://github.com/anytls/sing-anytls/pull/6)（`f03c53aa244b`），由 `go.sum` 校验。升级时检查上游是否已包含修复，重新运行双内核构建和竞态测试。
 
 ## 可选构建

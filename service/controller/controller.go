@@ -111,6 +111,11 @@ func (c *Controller) bindContext(ctx context.Context) {
 
 // Prepare fetches and validates a complete node without opening its listener.
 func (c *Controller) Prepare() error {
+	return c.PrepareContext(context.Background())
+}
+
+// PrepareContext lets a machine cancel an in-flight join during shutdown.
+func (c *Controller) PrepareContext(parent context.Context) error {
 	c.lifecycle.Lock()
 	defer c.lifecycle.Unlock()
 	if c.prepared {
@@ -119,7 +124,7 @@ func (c *Controller) Prepare() error {
 	if c.config == nil || c.config.UpdatePeriodic <= 0 {
 		return errors.New("UpdatePeriodic must be positive")
 	}
-	c.ctx, c.cancel = context.WithCancel(context.Background())
+	c.ctx, c.cancel = context.WithCancel(parent)
 	c.bindContext(c.ctx)
 	if client, ok := c.apiClient.(api.CacheInvalidator); ok {
 		client.InvalidateCache()
@@ -286,35 +291,6 @@ func (c *Controller) runAudit() {
 		}
 	}
 }
-func (c *Controller) Close() error {
-	c.lifecycle.Lock()
-	defer c.lifecycle.Unlock()
-	if c.cancel != nil {
-		c.cancel()
-	}
-	c.wg.Wait()
-	c.mu.Lock()
-	if !c.running {
-		c.mu.Unlock()
-		return nil
-	}
-	c.running = false
-	var errs []error
-	errs = append(errs, c.cleanupHandlers())
-	// Use a fresh, bounded context for the final report after cancelling polls.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	c.bindContext(ctx)
-	c.collectTraffic()
-	c.mu.Unlock()
-	errs = append(errs, c.flushTrafficContext(ctx), c.flushAuditFinalContext(ctx))
-	c.mu.Lock()
-	errs = append(errs, c.dispatcher.Limiter.DeleteInboundLimiter(c.Tag))
-	c.mu.Unlock()
-	c.reportRuntimeContext(ctx)
-	return errors.Join(errs...)
-}
-
 func (c *Controller) nodeInfoMonitor() (err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -587,17 +563,3 @@ func (c *Controller) Refresh() {
 	}
 }
 func (c *Controller) NodeID() int { return c.clientInfo.NodeID }
-
-// Detach retires a dynamically assigned node without stopping its siblings.
-func (c *Controller) Detach() error {
-	err := c.Close()
-	if c.Tag == "" {
-		return err
-	}
-	c.dispatcher.ForgetNode(c.Tag)
-	c.dispatcher.RuleManager.Forget(c.Tag)
-	if mgr := c.dispatcher.Egress; mgr != nil {
-		err = errors.Join(err, mgr.Apply(context.Background(), c.Identity(), c.Tag, egress.Config{Version: egress.Version, FailurePolicy: "block"}, false))
-	}
-	return err
-}

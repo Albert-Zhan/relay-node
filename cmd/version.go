@@ -39,5 +39,5 @@ func showVersion() {
 			}
 		}
 	}
-	fmt.Printf("%s %s (%s) commit=%s built=%s anytls=%t%s\n", codename, version, intro, commit, buildTime, controller.AnyTLSEnabled(), engine)
+	fmt.Printf("%s %s (%s) commit=%s built=%s readiness=v1 anytls=%t%s\n", codename, version, intro, commit, buildTime, controller.AnyTLSEnabled(), engine)
 }

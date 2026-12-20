@@ -113,7 +113,11 @@ func TestMachinePushReconcileAndRevoke(t *testing.T) {
 	}
 	for _, v := range []int32{2, 3} {
 		trigger(v)
-		time.Sleep(100 * time.Millisecond)
+		if v == 2 {
+			eventually(t, func() bool { r, n := p.ListenerCounts(); return r == 1 && n == 2 })
+		} else {
+			time.Sleep(100 * time.Millisecond)
+		}
 		conn.SetDeadline(time.Now().Add(time.Second))
 		_, err := conn.Write([]byte("ok"))
 		if err != nil {
@@ -125,6 +129,7 @@ func TestMachinePushReconcileAndRevoke(t *testing.T) {
 		}
 	}
 	trigger(4)
+	eventually(t, func() bool { r, n := p.ListenerCounts(); return r == 0 && n == -1 })
 	eventually(t, func() bool {
 		c, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(port), time.Millisecond*100)
 		if err != nil {
@@ -174,5 +179,135 @@ func TestMachinePollWithoutWebSocket(t *testing.T) {
 	f.NodeID = 2
 	if _, err = f.RuntimeConfig(t.TempDir()); err == nil {
 		t.Fatal("accepted mixed mode")
+	}
+}
+
+func TestStopAllListenersBeforeSlowTrafficFlush(t *testing.T) {
+	first, second := availablePort(t), availablePort(t)
+	for second == first {
+		second = availablePort(t)
+	}
+	a, _ := panelAPI(t, first)
+	b, _ := panelAPI(t, second)
+	block := make(chan struct{}, 1)
+	flushing := make(chan struct{}, 1)
+	var slow atomic.Bool
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/node/v1/machine":
+			fmt.Fprint(w, `{"ok":true,"data":{"machine_id":7,"node_ids":[1,2],"limits":{}}}`)
+			return
+		case "/api/node/v1/traffic":
+			if slow.Load() && r.Header.Get("X-Relay-Node") == "1" {
+				select {
+				case flushing <- struct{}{}:
+				default:
+				}
+				select {
+				case <-block:
+				case <-r.Context().Done():
+					return
+				}
+			}
+		}
+		if r.Header.Get("X-Relay-Node") == "2" {
+			r.URL.Path = strings.Replace(r.URL.Path, "/nodes/2/", "/nodes/1/", 1)
+			b.Config.Handler.ServeHTTP(w, r)
+		} else {
+			a.Config.Handler.ServeHTTP(w, r)
+		}
+	}))
+	defer s.Close()
+	defer close(block)
+	cfg := runtimeConfig(s.URL)
+	cfg.Machine = cfg.NodesConfig[0]
+	cfg.NodesConfig = nil
+	cfg.Machine.ApiConfig.NodeID = 0
+	cfg.Machine.ApiConfig.MachineID = 7
+	cfg.Machine.ApiConfig.Key = strings.Repeat("e", 64)
+	cfg.WebSocket = new(bool)
+	cfg.StateDir = t.TempDir()
+	p := New(cfg)
+	if err := p.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if ready, n := p.ListenerCounts(); ready != 2 || n != 2 {
+		t.Fatalf("listeners %d/%d", ready, n)
+	}
+	echo := echoServer(t)
+	conn, err := dialVLESS(t, first, echo.Addr().(*net.TCPAddr).Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	slow.Store(true)
+	done := make(chan error, 1)
+	go func() { done <- p.Close() }()
+	select {
+	case <-flushing:
+	case <-time.After(4 * time.Second):
+		t.Fatal("missing final traffic")
+	}
+	if other, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(second), time.Second); err == nil {
+		other.Close()
+		t.Fatal("sibling listener still open during final network flush")
+	}
+	block <- struct{}{}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCloseCancelsJoiningNode(t *testing.T) {
+	blocked := make(chan struct{}, 1)
+	var polls atomic.Int32
+	release := make(chan struct{})
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/node/v1/machine" {
+			ids := "[]"
+			if polls.Add(1) > 1 {
+				ids = "[5]"
+			}
+			fmt.Fprintf(w, `{"ok":true,"data":{"machine_id":7,"node_ids":%s,"limits":{}}}`, ids)
+			return
+		}
+		select {
+		case blocked <- struct{}{}:
+		default:
+		}
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer s.Close()
+	defer close(release)
+	f := FileConfig{Connection: Connection{APIHost: s.URL}, MachineID: 7, MachineToken: strings.Repeat("b", 64), Backend: &BackendConfig{}}
+	f.WebSocket = new(bool)
+	f.Backend.Controller.UpdatePeriodic = 1
+	f.Backend.RequestTimeout = 20
+	cfg, err := f.RuntimeConfig(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(cfg)
+	if err = p.Start(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-blocked:
+	case <-time.After(4 * time.Second):
+		t.Fatal("no assignment fetch")
+	}
+	done := make(chan error, 1)
+	go func() { done <- p.Close() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("join blocked shutdown")
 	}
 }

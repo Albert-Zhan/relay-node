@@ -45,7 +45,8 @@ func init() {
 }
 
 // Xray owns TLS, sockets and policy. sing-box owns the authenticated multiplexed
-// session. Its immutable inbound is replaced lazily after a change in membership.
+// session. Only live credentials have an inbound, shared until their last
+// connection closes. A long-lived client never pins a snapshot of all users.
 type Server struct {
 	mu          sync.Mutex
 	users       map[string]*protocol.MemoryUser
@@ -53,9 +54,41 @@ type Server struct {
 	connections map[*connection]bool
 	closed      bool
 	scheme      []string
-	inbound     *box.Inbound
+	active      map[*protocol.MemoryUser]*activeUser
 	policy      policy.Manager
 	disableUDP  bool
+}
+
+type activeUser struct {
+	connections map[*connection]struct{}
+	inbound     func() (*box.Inbound, error)
+}
+
+// The caller holds s.mu. Construct sing-box outside the server lock.
+func (s *Server) attach(c *connection) *activeUser {
+	if s.active == nil {
+		s.active = make(map[*protocol.MemoryUser]*activeUser)
+	}
+	group := s.active[c.user]
+	if group == nil {
+		user := c.user
+		group = &activeUser{
+			connections: make(map[*connection]struct{}),
+			inbound: sync.OnceValues(func() (*box.Inbound, error) {
+				opts := option.AnyTLSInboundOptions{PaddingScheme: s.scheme, Users: []option.AnyTLSUser{
+					{Name: user.Email, Password: user.Account.(*MemoryAccount).Password},
+				}}
+				ib, err := box.NewInbound(context.Background(), &bridge{server: s}, log.NewNOPFactory().Logger(), "anytls", opts)
+				if err != nil {
+					return nil, err
+				}
+				return ib.(*box.Inbound), nil
+			}),
+		}
+		s.active[user] = group
+	}
+	group.connections[c] = struct{}{}
+	return group
 }
 
 type connection struct {
@@ -110,7 +143,6 @@ func (s *Server) AddUser(_ context.Context, user *protocol.MemoryUser) error {
 	if s.users[user.Email] != nil || s.passwords[hash] != nil {
 		return fmt.Errorf("duplicate AnyTLS user or credential")
 	}
-	s.inbound = nil
 	s.users[user.Email], s.passwords[hash] = user, user
 	return nil
 }
@@ -122,12 +154,12 @@ func (s *Server) RemoveUser(_ context.Context, email string) error {
 		s.mu.Unlock()
 		return fmt.Errorf("AnyTLS user does not exist")
 	}
-	s.inbound = nil
 	delete(s.users, email)
 	delete(s.passwords, sha256.Sum256([]byte(user.Account.(*MemoryAccount).Password)))
 	var connections []net.Conn
-	for c := range s.connections {
-		if c.user == user {
+	if group := s.active[user]; group != nil {
+		delete(s.active, user)
+		for c := range group.connections {
 			c.closing = true
 			connections = append(connections, c.conn)
 		}
@@ -177,6 +209,7 @@ func (s *Server) Close() error {
 }
 
 func (s *Server) Process(ctx context.Context, _ xnet.Network, conn stat.Connection, dispatcher routing.Dispatcher) error {
+	var group *activeUser
 	c := &connection{conn: conn, dispatcher: dispatcher}
 	s.mu.Lock()
 	if s.closed {
@@ -191,6 +224,12 @@ func (s *Server) Process(ctx context.Context, _ xnet.Network, conn stat.Connecti
 		s.mu.Lock()
 		c.closing = true
 		delete(s.connections, c)
+		if group != nil {
+			delete(group.connections, c)
+			if len(group.connections) == 0 && s.active[c.user] == group {
+				delete(s.active, c.user)
+			}
+		}
 		s.mu.Unlock()
 		cancel()
 		conn.Close()
@@ -209,6 +248,9 @@ func (s *Server) Process(ctx context.Context, _ xnet.Network, conn stat.Connecti
 	s.mu.Lock()
 	c.user = s.passwords[hash]
 	valid := c.user != nil && !c.closing && !s.closed
+	if valid {
+		group = s.attach(c)
+	}
 	s.mu.Unlock()
 	if !valid {
 		return fmt.Errorf("invalid AnyTLS credential")
@@ -224,20 +266,11 @@ func (s *Server) Process(ctx context.Context, _ xnet.Network, conn stat.Connecti
 		s.mu.Unlock()
 		return net.ErrClosed
 	}
-	if s.inbound == nil {
-		opts := option.AnyTLSInboundOptions{PaddingScheme: s.scheme, Users: make([]option.AnyTLSUser, 0, len(s.users))}
-		for _, u := range s.users {
-			opts.Users = append(opts.Users, option.AnyTLSUser{Name: u.Email, Password: u.Account.(*MemoryAccount).Password})
-		}
-		ib, err := box.NewInbound(context.Background(), &bridge{server: s}, log.NewNOPFactory().Logger(), "anytls", opts)
-		if err != nil {
-			s.mu.Unlock()
-			return err
-		}
-		s.inbound = ib.(*box.Inbound)
-	}
-	inbound := s.inbound
 	s.mu.Unlock()
+	inbound, err := group.inbound()
+	if err != nil {
+		return err
+	}
 	// sing-box reads the authentication packet once. Replay its exact digest with
 	// zero padding after consuming fragmented padding above, before any frames.
 	header[32], header[33] = 0, 0

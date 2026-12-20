@@ -136,6 +136,8 @@ func run() (err error) {
 	}
 	defer func() { err = errors.Join(err, p.Close()) }()
 
+	stopReadiness := monitorReadiness(p)
+	defer stopReadiness()
 	events := make(chan struct{}, 1)
 	watch := viper.New()
 	watch.SetConfigFile(filename)

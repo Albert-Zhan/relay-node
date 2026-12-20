@@ -163,6 +163,8 @@ func (p *Panel) start() error {
 	}
 	if coldMachine {
 		p.reconcile(context.Background(), initial, false)
+	} else {
+		p.publishListeners(len(p.controllers))
 	}
 	p.Running = true
 	return nil
@@ -176,9 +178,10 @@ func (p *Panel) Close() error {
 
 func (p *Panel) close() error {
 	p.stopMachine()
+	p.listeners.Store(nil)
 	var errs []error
+	errs = append(errs, controller.CloseGroup(p.controllers, false))
 	for _, c := range p.controllers {
-		errs = append(errs, c.Close())
 		p.savePending(c)
 	}
 	p.controllers = nil
@@ -222,6 +225,7 @@ func (p *Panel) Reload(config *Config) error {
 	p.stopMachine()
 	defer p.watchMachine()
 	oldControllers := p.controllers
+	oldListeners := p.listeners.Load()
 	if err := p.close(); err != nil {
 		log.WithError(err).Warn("Closing old instance during reload")
 	}
@@ -253,6 +257,11 @@ func (p *Panel) Reload(config *Config) error {
 		}
 		restoreErr := rollback.start()
 		p.adopt(rollback)
+		// A rollback snapshot includes only installed controllers, not failed
+		// assignments. Keep the original readiness target until rediscovery.
+		if restoreErr == nil && oldListeners != nil {
+			p.publishListeners(oldListeners.expected)
+		}
 		return errors.Join(fmt.Errorf("activate reload: %w", err), restoreErr)
 	}
 	p.adopt(candidate)
@@ -273,6 +282,7 @@ func (p *Panel) adopt(other *Panel) {
 	p.pendingAudits = other.pendingAudits
 	p.pendingAuditDrops = other.pendingAuditDrops
 	p.Running, p.prepared, p.pending = other.Running, other.prepared, other.pending
+	p.listeners.Store(other.listeners.Load())
 }
 
 // Preflight fetches the real panel configuration and compiles routing and
