@@ -71,8 +71,6 @@ Run each command only after the preceding one succeeds. **Stop any instance usin
 | AnyTLS | TCP/RAW | TLS, session reuse and UDP-over-TCP. |
 | SS2022 | TCP and UDP | AES-128 or AES-256, multiple users |
 
-REALITY supports TCP/RAW, gRPC and XHTTP only. Legacy multi-port Shadowsocks, TUIC, `h2/http` transports and `security: xtls` are unsupported. Before deploying Hysteria2, review the [known upstream race during UDP shutdown](docs/deployment.md#hy2-已知限制).
-
 ## Operations
 
 - **Service setup.** Use [systemd](docs/deployment.md#systemd) or [Docker Compose](docs/deployment.md#docker-compose). Persist [the queue, certificates and Geo cache](docs/deployment.md#持久化与备份). The queue defaults to `data/` beside the configuration file.

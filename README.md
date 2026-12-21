@@ -69,8 +69,6 @@ MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
 | AnyTLS | TCP/RAW | TLS、连接复用、UDP-over-TCP |
 | SS2022 | TCP / UDP | AES-128 或 AES-256，多用户 |
 
-REALITY 仅支持 TCP/RAW、gRPC 和 XHTTP。当前不支持传统多端口 Shadowsocks、TUIC、`h2/http` 传输和 `security: xtls`。使用 Hysteria2 前请查看[上游 UDP 并发关闭的已知问题](docs/deployment.md#hy2-已知限制)。
-
 ## 部署与运维
 
 - **长期运行**可选 [systemd](docs/deployment.md#systemd) 或 [Docker Compose](docs/deployment.md#docker-compose)。持久保存[队列、证书和 Geo 缓存](docs/deployment.md#持久化与备份)。默认队列目录为配置文件旁的 `data/`。

@@ -42,9 +42,13 @@ Linux amd64、arm64 是持续构建目标。请先阅读[授权说明](licensing
 
 完整的可执行步骤和验收记录要求统一在 [RelayPanel 部署验收清单](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/deployment-checklist.md)。
 
-### HY2 已知限制
+<a name="hy2-已知限制"></a>
 
-Hysteria2 的 UDP 并发关闭修复由 `bash scripts/build.sh` 和 Dockerfile 在构建时应用。直接执行 `go build .` 或 `go run .` 会绕过修复。使用 `bash scripts/test.sh` 运行竞态回归，原理见[构建与发布](https://github.com/Albert-Zhan/relay-node/blob/licensed/CONTRIBUTING.md#构建与发布)。
+### HY2 构建说明
+
+Hysteria2 的 UDP 会话并发关闭竞态已修复。使用本分支的 `bash scripts/build.sh`、`bash scripts/package.sh` 或 Dockerfile 构建时会自动应用修复，无需修改节点配置。
+
+在源码根目录直接运行 `go build .` 或 `go run .` 会绕过修复。使用 `bash scripts/test.sh` 运行竞态回归，原理见[构建与发布](https://github.com/Albert-Zhan/relay-node/blob/licensed/CONTRIBUTING.md#构建与发布)。
 
 ## Windows 本地开发
 
