@@ -20,16 +20,31 @@ func (c *Controller) fetchedRulesRevision() string {
 	}
 	return ""
 }
+func (c *Controller) ListenerReady() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.listenerReadyLocked(c.certificateExpired(time.Now()))
+}
+
+func (c *Controller) listenerReadyLocked(expired bool) bool {
+	return !expired && c.running && !c.suspended && !c.waitingRouting && !c.nodeDirty && c.plan != nil
+}
+
 func (c *Controller) reportRuntimeContext(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.dispatcher != nil {
+		if active, refused := c.dispatcher.DrainLimitStats(c.Tag); refused > 0 {
+			c.logger.WithField("active", active).WithField("refused", refused).Warn("Connection limits reached since last report")
+		}
+	}
 	client, ok := c.requestClient(ctx).(api.RuntimeClient)
 	if !ok || c.nodeInfo == nil || c.nodeInfo.StatusVersion != 1 {
 		return
 	}
 	state := "running"
 	expired := c.certificateExpired(time.Now())
-	ready := !expired && c.running && !c.suspended && !c.waitingRouting && !c.nodeDirty && c.plan != nil
+	ready := c.listenerReadyLocked(expired)
 	if !c.running {
 		state = "stopped"
 	} else if c.waitingCertificate || expired {
@@ -39,7 +54,7 @@ func (c *Controller) reportRuntimeContext(ctx context.Context) {
 	} else if c.waitingRouting || c.nodeDirty || c.syncError != "" || c.routingError != "" {
 		state = "degraded"
 	}
-	status := api.RuntimeStatus{RulesDisabled: c.config.DisableGetRule, ObservedAt: time.Now().Unix(), State: state, ListenerReady: ready, AppliedConfigRevision: c.appliedConfigRevision, AppliedRulesRevision: c.appliedRulesRevision, RelayNodeVersion: api.RuntimeVersion, CoreVersion: core.Version(), ReportInterval: c.config.UpdatePeriodic, LastError: c.syncError, TrafficError: c.trafficError, StorageError: c.storageError}
+	status := api.RuntimeStatus{ObservedAt: time.Now().Unix(), State: state, ListenerReady: ready, AppliedConfigRevision: c.appliedConfigRevision, AppliedRulesRevision: c.appliedRulesRevision, RelayNodeVersion: api.RuntimeVersion, CoreVersion: core.Version(), ReportInterval: c.config.UpdatePeriodic, LastError: c.syncError, TrafficError: c.trafficError, StorageError: c.storageError}
 	if c.nodeInfo.RoutingVersion == 1 {
 		status.RoutingVersion = 1
 		if c.nodeInfo.GeodataVersion == 1 {

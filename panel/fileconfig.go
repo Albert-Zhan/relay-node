@@ -1,7 +1,6 @@
 package panel
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 
@@ -9,27 +8,20 @@ import (
 	"github.com/Albert-Zhan/relay-node/service/controller"
 )
 
-// Connection is everything a node needs to discover its RelayPanel configuration.
-type Connection struct {
-	APIHost string `mapstructure:"ApiHost"`
-	Key     string `mapstructure:"ApiKey"`
-	NodeID  int    `mapstructure:"NodeID"`
-}
-
 type BackendConfig struct {
 	Controller     controller.Config `mapstructure:",squash"`
 	RequestTimeout int               `mapstructure:"RequestTimeout"`
 	RuleListPath   string            `mapstructure:"RuleListPath"`
 }
 
-// FileConfig accepts either a single connection or a Nodes list, never both.
-// Protocol, port and transport deliberately have no local override.
+// RelayPanel assigns all logical nodes, including single-node machines.
 type FileConfig struct {
-	CoreConfig  `mapstructure:",squash"`
-	Connection  `mapstructure:",squash"`
-	LicenseCode string         `mapstructure:"LicenseCode"`
-	Backend     *BackendConfig `mapstructure:"Backend"`
-	Nodes       []Connection   `mapstructure:"Nodes"`
+	LicenseCode  string `mapstructure:"LicenseCode"`
+	MachineID    int    `mapstructure:"MachineID"`
+	MachineToken string `mapstructure:"MachineToken"`
+	CoreConfig   `mapstructure:",squash"`
+	APIHost      string         `mapstructure:"ApiHost"`
+	Backend      *BackendConfig `mapstructure:"Backend"`
 }
 
 func (f *FileConfig) RuntimeConfig(directory string) (*Config, error) {
@@ -43,13 +35,6 @@ func (f *FileConfig) RuntimeConfig(directory string) (*Config, error) {
 			return path
 		}
 		return filepath.Join(directory, path)
-	}
-	nodes := f.Nodes
-	if f.APIHost != "" || f.Key != "" || f.NodeID != 0 {
-		if len(nodes) != 0 {
-			return nil, fmt.Errorf("use either ApiHost/ApiKey/NodeID or Nodes, not both")
-		}
-		nodes = []Connection{f.Connection}
 	}
 	c := &Config{CoreConfig: f.CoreConfig}
 	if c.StateDir == "" {
@@ -66,15 +51,13 @@ func (f *FileConfig) RuntimeConfig(directory string) (*Config, error) {
 		log.AccessPath, log.ErrorPath = resolve(log.AccessPath), resolve(log.ErrorPath)
 		c.LogConfig = &log
 	}
-	for _, node := range nodes {
-		backend := new(controller.Config)
-		client := &api.Config{APIHost: node.APIHost, Key: node.Key, NodeID: node.NodeID}
-		if f.Backend != nil {
-			*backend = f.Backend.Controller
-			client.Timeout, client.RuleListPath = f.Backend.RequestTimeout, resolve(f.Backend.RuleListPath)
-		}
-		c.NodesConfig = append(c.NodesConfig, &NodesConfig{ApiConfig: client, ControllerConfig: backend})
+	backend := new(controller.Config)
+	client := &api.Config{APIHost: f.APIHost, Key: f.MachineToken, MachineID: f.MachineID}
+	if f.Backend != nil {
+		*backend = f.Backend.Controller
+		client.Timeout, client.RuleListPath = f.Backend.RequestTimeout, resolve(f.Backend.RuleListPath)
 	}
+	c.Machine = &NodeConfig{ApiConfig: client, ControllerConfig: backend}
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}

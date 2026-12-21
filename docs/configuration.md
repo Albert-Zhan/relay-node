@@ -4,50 +4,62 @@
 
 主配置使用 `.yml` 或 `.yaml`，接入 RelayPanel 节点 API v1；未知字段会报错。协议和端口由面板下发，本地填写连接信息及可选的进程设置。
 
-## 最小配置
+## 机器模式
+
+在面板的「节点管理 → 机器管理」创建机器并分配节点。v1.1.0 起，即使只运行一个节点也需要机器凭据。旧配置中的 `NodeID`、`ApiKey`、`Nodes` 和本地 `ConnectionLimits` 会被拒绝。请按[逐台迁移与回滚](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/deploy/node-machine.md)切换。令牌请替换为面板生成的 64 位十六进制字符串。
 
 ```yaml
-LicenseCode: ""
-ApiHost: https://panel.example.com
-ApiKey: CHANGE_ME
-NodeID: 1
+LicenseCode: "REPLACE_WITH_LICENSE_CODE"
+ApiHost: https://node.example.com
+MachineID: 7
+MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
 ```
+
+单机最多分配 256 个节点。每个节点使用独立的监听地址和端口组合。面板的 `GET /api/node/v1/machine` 返回可用的节点 ID 和限制，后续访问每个节点仍须通过归属和来源 IP 校验。支持空分配。首次启动需要成功获取分配列表，运行中遇到网络故障会保留原列表，明确撤权则关闭对应监听。新增节点失败会单独重试。`--check` 仅校验本地配置，`--preflight` 检查面板与已分配节点的配置。
+
+机器模式按每批最多 4 个节点并行获取新增配置，按分配顺序安装监听。撤销多个节点或退出时先关闭该批监听，再将待报流量和审计记录写入本地队列。最后一轮网络上报并发最多 8 路，共用 10 秒超时。超时不清空未确认的批次。迁移到另一台机器前请先停止引入新流量，确认旧机器已完成上报。未确认数据保存在原机，重新分配不会搬迁队列。
+
+## 本机就绪检查
+
+`relay-node version` 输出 `readiness=v1` 表示支持就绪文件。部署模板用 systemd 设置 `RELAY_NODE_READY_DIR=/run/relay-node`。进程每 2 秒原子替换目录中的 `ready` 文件，按顺序写入 PID、已就绪监听数量、期望数量。手动部署可省略此环境变量。目录应由运行用户独占且可写。
+
+面板授权的空分配为 `0 0`，撤权或切换期间为 `0 -1`。分配中有节点启动失败、暂停或等待证书和路由时，就绪数会小于期望数。此状态只反映本机监听情况，业务可用性还需从客户端验证。
+
+## 推送与连接限制
+
+默认每个进程建立一条 WebSocket。顶层 `WebSocket: false` 强制使用 REST。反向代理需转发 `/api/node/v1/events` 的 WebSocket 升级请求和 `Sec-WebSocket-Protocol`。双方协商 `relay.control.v1` 后使用双向通信。旧面板只发送 `refresh` 提示，节点仍通过 REST 获取数据。断线会自动重连。
+
+| 数据 | 双向连接正常时 | 回退方式 |
+| --- | --- | --- |
+| 机器分配、节点配置、用户 | 首次通过 REST 获取。收到通知或到达同步周期后，通过 WebSocket 检查版本。节点配置按顶层字段更新，用户按 ID 新增、替换或删除 | 缺少基线、版本冲突或合并后的摘要不匹配时，通过 REST 获取完整数据 |
+| 审计规则、路由 | 按资源版本检查，仅在变化时传回新快照 | 大消息、超时或断线时走 REST |
+| 运行状态、在线 IP | 等待对应请求的确认。在线 IP 每批最多 1,000 条，确认后才移动游标 | 无法确认时用剩余时间走 REST，失败留待下一轮 |
+| 证书、Geo、探测任务、流量计费、审计记录 | 继续使用 REST | 流量批次 ID 和持久化队列保持不变 |
+
+每个资源距上次 REST 校验达到 5 分钟时，在下次同步用 REST 校验。未改变的版本可以返回 304。WebSocket 单条消息和增量基线各限 256 KiB，更大的用户列表继续走 REST。每条连接同时等待确认的请求最多 8 个，超出后走 REST。等待确认最多 2 秒，且不超过请求超时和剩余上报时间各自的一半。确认超时后该连接暂停发送请求 15 秒，期间使用 REST。明确撤权直接生效。
+
+`UpdatePeriodic` 默认 60 秒。机器发现和节点配置各自合并短时间内的推送，并分别错开最多 500 毫秒发起查询。同一任务两次刷新开始时间至少间隔 1 秒或轮询周期的一半，取较小值。查询期间收到的变更会触发下一轮刷新。流量上报仍按原周期执行。
+
+在面板的「机器管理」设置进程并发、每节点并发、同一面板同一用户跨节点并发、该用户每秒新建数、进程 UDP 会话数。取值 0 到 10000000。限制针对已认证的逻辑转发连接，复用流独立计数，UDP 按转发会话计数。降低限额仅限制新连接。计数仅在本进程共享，不包含未认证的套接字，也不替代跨机器来源 IP 限制。
+
+## 最小配置
+
+上方[机器模式](#机器模式)示例已包含三个必填字段。请勿将机器令牌提交到版本库。
 
 | 字段      | 要求                                                                                     |
 | --------- | ---------------------------------------------------------------------------------------- |
-| `LicenseCode` | 必填，由[授权服务](https://github.com/Albert-Zhan/license-server)签发，应用于当前进程的所有节点 |
+| `LicenseCode` | 必填，详见[授权说明](licensing.md) |
 | `ApiHost` | 必填 HTTPS 根地址，本机回环允许 HTTP；允许端口和尾部 `/`，不接受路径、查询参数、URL 用户名密码或 fragment |
-| `ApiKey`  | 必填，RelayPanel 节点独立接入密钥                           |
-| `NodeID`  | 必填正整数，面板后台节点 ID                                                              |
-
-授权码和面板接入密钥分别填写。续期沿用原授权码，更换授权码后重启进程。
+| `MachineID` | 机器管理中生成的正整数 ID |
+| `MachineToken` | 对应机器的 64 位十六进制令牌，建议使用引号包裹 |
 
 用户密码、UUID、SS2022 用户密钥及限制由用户接口提供。面板字段见[面板对接](relaypanel.md)。
 
 RelayPanel 中转线路可通过 `extensions.relay_node.listen_ip_version=1` 与 `listen_ip` 下发该节点的私网 IPv4 监听地址。该地址优先于本地 `Backend.ListenIP`，只覆盖相应节点入站，不改变 WAN 出站来源。接口和回程由独立的 [RelayForward](https://github.com/Albert-Zhan/relay-forward) Agent 管理；隧道地址未就绪时节点会等待/重试。移除线路后恢复本地监听设置。
 
-## 面板地址与授权
-
-`ApiHost` 可填写域名或 IP 地址。域名的 A 记录可指向面板 IPv4，AAAA 记录可指向面板 IPv6，两种记录可同时使用。请关闭 CDN 或 DNS 提供商的代理功能，将记录设为仅 DNS，直接解析到面板 IP。直接填写 IPv6 时，使用 `https://[2001:db8::20]:8443` 这样的格式。
-
-同一个授权码可用于多台节点服务器。进程启动时解析所有面板域名，返回的每个地址都须在授权里登记。面板 API 直连已校验的地址，域名形式的 `ApiHost` 仍用于 HTTP Host、TLS SNI 和证书校验。请填写最终提供 API 的地址，面板连接禁止重定向。增加或更换面板 IP 时，先更新授权绑定，再重启节点以重新解析并校验地址。
-
 ## 多节点
 
-保留顶层 `LicenseCode`，用 `Nodes` 列表替换 `ApiHost`、`ApiKey` 和 `NodeID`。两种连接写法不能混用。同一面板和节点 ID 不允许重复：
-
-```yaml
-LicenseCode: ""
-Nodes:
-  - ApiHost: https://panel.example.com
-    ApiKey: CHANGE_ME
-    NodeID: 1
-  - ApiHost: https://panel.example.com
-    ApiKey: CHANGE_ME
-    NodeID: 2
-Backend:
-  UpdatePeriodic: 60
-```
+在面板中将节点分配到同一台机器。新增、移除和限额更新无需重写本机配置。
 
 `Backend` 是进程级设置，对所有节点生效。同一地址、端口和网络（TCP 或 UDP）不能重复占用，通配监听会覆盖对应端口的具体地址。不同隧道 IP 可以复用端口。SS2022 默认同时占用 TCP 和 UDP，HY2 只占用 UDP。每个普通 TLS 节点独立绑定面板证书。
 
@@ -68,8 +80,6 @@ Backend:
 | `DisableSniffing`                    | `false`，关闭核心嗅探                                                                         |
 | `EnableProxyProtocol`                | `false`，需要前置服务配合                                                                     |
 | `RuleListPath`                       | 空；逐行 Go 正则；空行与 `#` 注释忽略，本地规则不上传为面板违规记录                           |
-| `DisableGetRule`                     | `false`；开启后同时跳过面板和本地规则安装                                                     |
-| `DisableUploadTraffic`               | `false`；开启后丢弃待报流量，不是暂停后补报                                                   |
 | `RejectUnknownSni` | 默认 `false`，开启后拒绝未知 SNI |
 | `GlobalDeviceLimitConfig`            | 可选 Redis 跨节点来源 IP 限制                                                                 |
 | `EnableFallback` / `FallBackConfigs` | 可选 VLESS / Trojan 回落，需要匹配传输与核心限制                                              |
@@ -77,10 +87,10 @@ Backend:
 `Log`、`ConnectionConfig` 和核心 JSON 文件路径放在顶层：
 
 ```yaml
-LicenseCode: ""
+LicenseCode: "REPLACE_WITH_LICENSE_CODE"
 ApiHost: https://panel.example.com
-ApiKey: CHANGE_ME
-NodeID: 1
+MachineID: 1
+MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
 Log:
   Level: warning
 # 使用面板托管分流时无需填写以下路径。
@@ -97,7 +107,11 @@ Log:
 
 ## 面板限速与来源 IP 限制
 
+面板的「机器总带宽」以 Mbps 计，默认 0 表示不限。该进程内所有受管节点的上下行合计使用同一个令牌桶，调低或解除限制也会作用于已有连接。控制面请求和宿主机其他程序不计入此限额。此项与节点、用户限额同时生效。
+
 节点总带宽和用户带宽上限由面板分别下发，单位为 Mbps。节点总带宽由该节点的用户共享，同一用户在该节点的连接共享用户上限。某一项为 0 表示该项不限速。流量采集和上报不会改变这些上限。
+
+AnyTLS 的每条 TCP 逻辑流和每个 UDP 目标都经过 Xray 调度器的准入、路由和计量。同一用户在不同节点使用的带宽分别计算，`MaxUserConnections` 只限制并发数。来源 IP 以调度器收到的地址为准。本地在线上报包含活跃 IP 和最近两分钟的历史 IP，最后一个连接关闭且没有待准入连接时即释放本地名额。跨节点 Redis 租约在停止续约后按 `Expiry` 过期。
 
 升级前请删除旧配置中的 `Backend.AutoSpeedLimitConfig` 整段，再运行 `relay-node -c config.yml --check`。保留旧字段会导致配置校验失败。仅使用面板限速的节点无需改动。
 

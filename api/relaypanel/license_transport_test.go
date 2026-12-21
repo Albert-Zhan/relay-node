@@ -53,7 +53,7 @@ func TestLicensedV1Transport(t *testing.T) {
 			if host == "::1" {
 				ips = append([]netip.Addr{netip.MustParseAddr("127.0.0.1")}, ips...)
 			}
-			c := New(&api.Config{APIHost: "https://" + origin, Key: "test", NodeID: 1, PanelIPs: ips})
+			c := New(&api.Config{MachineID: 1, APIHost: "https://" + origin, Key: "test", NodeID: 1, PanelIPs: ips})
 			clear(ips)
 			tr := c.client.Transport.(*http.Transport)
 			defer tr.CloseIdleConnections()
@@ -88,7 +88,7 @@ func TestInvalidLicenseBindingDoesNotFallBackToDefaultTransport(t *testing.T) {
 	var contacted atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { contacted.Store(true) }))
 	defer srv.Close()
-	c := New(&api.Config{APIHost: srv.URL, PanelIPs: []netip.Addr{{}}})
+	c := New(&api.Config{MachineID: 1, APIHost: srv.URL, PanelIPs: []netip.Addr{{}}})
 	if _, err := c.GetCertificate(&api.CertificateReference{}); err == nil {
 		t.Fatal("accepted an invalid panel address")
 	}

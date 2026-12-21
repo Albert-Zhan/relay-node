@@ -78,3 +78,17 @@ func (d *DefaultDispatcher) KeepListener(owner string, keep Listener) {
 		}
 	}
 }
+
+// ForgetNode is called only after stopping the node's workers and handlers.
+// Keep the admission fence for any late dispatch from an old connection.
+func (d *DefaultDispatcher) ForgetNode(tag string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for socket, owner := range d.listeners {
+		if owner == tag {
+			delete(d.listeners, socket)
+		}
+	}
+	delete(d.budget.panels, tag)
+	delete(d.budget.denied, tag)
+}

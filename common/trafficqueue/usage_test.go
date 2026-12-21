@@ -1,6 +1,7 @@
 package trafficqueue
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/Albert-Zhan/relay-node/api"
@@ -47,7 +48,7 @@ func TestUsageTracksRollbackPurgeAndReopen(t *testing.T) {
 	if err := q.AckAudit("panel|1", []api.DetectResult{event}); err != nil {
 		t.Fatal(err)
 	}
-	if err := q.Purge("panel|1"); err != nil {
+	if err := func() error { _, err := q.db.Exec("DELETE FROM batches WHERE identity=?", "panel|1"); return err }(); err != nil {
 		t.Fatal(err)
 	}
 	assertUsage("panel|1", 0, 0)
@@ -77,4 +78,56 @@ func TestUsageTracksRollbackPurgeAndReopen(t *testing.T) {
 	}
 	assertUsage("panel|1", 0, 0)
 	assertUsage("panel|2", 1, 1)
+}
+
+func TestMachineQueueSharesAndResize(t *testing.T) {
+	q, err := Open(t.TempDir(), 512, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	q.SetNodeCount(2)
+	rows := []api.UserTraffic{{UID: 1, Upload: 5, Download: 7}}
+	for range 50 {
+		if err = q.Enqueue("panel|1", "v1", rows); err != nil {
+			break
+		}
+	}
+	if err != ErrFull {
+		t.Fatal(err)
+	}
+	if err = q.Enqueue("panel|2", "v1", rows); err != nil {
+		t.Fatal("sibling starved", err)
+	}
+	event := auditEvent()
+	if err = q.EnqueueAudit("panel|1", []api.DetectResult{event}); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.SetLimits(128, 128); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.EnqueueAudit("panel|1", []api.DetectResult{event}); err != nil {
+		t.Fatal("retry after shrink", err)
+	}
+	if err = q.Enqueue("panel|1", "v1", rows); err != ErrFull {
+		t.Fatal(err)
+	}
+	if err = q.SetLimits(4096, 1024); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Enqueue("panel|1", "v1", rows); err != nil {
+		t.Fatal(err)
+	}
+	for j := 0; j < 10; j++ {
+		event.EventID = fmt.Sprintf("12345678-1234-4321-8123-%012d", j)
+		if err = q.EnqueueAudit("panel|1", []api.DetectResult{event}); err != nil {
+			break
+		}
+	}
+	if err != ErrFull {
+		t.Fatal(err)
+	}
+	if err = q.EnqueueAudit("panel|2", []api.DetectResult{event}); err != nil {
+		t.Fatal("audit sibling starved", err)
+	}
 }

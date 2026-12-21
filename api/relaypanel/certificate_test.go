@@ -41,7 +41,7 @@ func TestCertificateTransportAuthenticationAndRedirect(t *testing.T) {
 		http.Redirect(w, r, destination.URL, http.StatusFound)
 	}))
 	defer server.Close()
-	c := New(&api.Config{APIHost: server.URL, Key: "secret", Timeout: 2})
+	c := New(&api.Config{MachineID: 7, APIHost: server.URL, Key: "secret", Timeout: 2})
 	if _, err := c.GetCertificate(&api.CertificateReference{ID: 1}); err == nil || redirected {
 		t.Fatal("redirect followed or accepted")
 	}
@@ -82,7 +82,7 @@ func TestTLSBindingRequiredBeforeCachingNode(t *testing.T) {
 				fmt.Fprintf(w, `{"ok":true,"data":{"sort":%d,"custom_config":{"security":"tls","offset_port_node":443%s}}}`, kind, options)
 			}))
 			defer srv.Close()
-			c := New(&api.Config{NodeID: 1, APIHost: srv.URL})
+			c := New(&api.Config{MachineID: 7, NodeID: 1, APIHost: srv.URL})
 			_, err := c.GetNodeInfo()
 			var cfg *api.NodeConfigError
 			if !errors.As(err, &cfg) || cfg.Reason != "TLS requires a managed certificate binding in RelayPanel" || c.etag("node") != "" {

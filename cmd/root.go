@@ -65,7 +65,7 @@ func readConfig(filename string) (*nodeConfig, error) {
 	}
 	if err := decoder.Decode(fields); err != nil {
 		// mapstructure errors can echo unknown map keys from untrusted YAML.
-		return nil, fmt.Errorf("decode configuration: unsupported fields or invalid values; use LicenseCode and ApiHost/ApiKey/NodeID or Nodes (see docs/configuration.md)")
+		return nil, fmt.Errorf("decode configuration: unsupported fields or invalid values; use LicenseCode and ApiHost/MachineID/MachineToken (see docs/configuration.md)")
 	}
 	directory, err := filepath.Abs(filepath.Dir(filename))
 	if err != nil {
@@ -176,6 +176,7 @@ func run() (err error) {
 	}
 	defer func() { err = errors.Join(err, p.Close()) }()
 
+	defer monitorReadiness(p)()
 	events := make(chan struct{}, 1)
 	watch := viper.New()
 	watch.SetConfigFile(filename)

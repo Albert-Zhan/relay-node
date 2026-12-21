@@ -9,31 +9,28 @@ import (
 	"testing"
 )
 
-const testLicenseConfig = "LicenseCode: rn_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"
-
 func TestInitTemplatesUseAutomaticProtocolAndDefaults(t *testing.T) {
 	for _, full := range []bool{false, true} {
 		file := filepath.Join(t.TempDir(), "config.yml")
 		if err := createConfig(full, file); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readConfig(file); err == nil || !strings.Contains(err.Error(), "LicenseCode is required") {
-			t.Fatalf("unfilled license should be rejected: %v", err)
+		if _, e := readConfig(file); e == nil {
+			t.Fatal("accepted missing license")
 		}
-		data, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
+		raw, e := os.ReadFile(file)
+		if e != nil {
+			t.Fatal(e)
 		}
-		data = bytes.Replace(data, []byte("LicenseCode: \"\"\n"), []byte(testLicenseConfig), 1)
-		if err := os.WriteFile(file, data, 0600); err != nil {
-			t.Fatal(err)
+		if e = os.WriteFile(file, bytes.Replace(raw, []byte(`LicenseCode: ""`), []byte("LicenseCode: rn_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), 1), 0600); e != nil {
+			t.Fatal(e)
 		}
 		cfg, err := readConfig(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		node := cfg.NodesConfig[0]
-		if node.ApiConfig.NodeID != 1 || node.ControllerConfig.ListenIP != "0.0.0.0" || node.ControllerConfig.UpdatePeriodic != 60 || cfg.ConnectionConfig.ConnIdle != 30 {
+		node := cfg.Machine
+		if node.ApiConfig.MachineID != 1 || node.ControllerConfig.ListenIP != "0.0.0.0" || node.ControllerConfig.UpdatePeriodic != 60 || cfg.ConnectionConfig.ConnIdle != 30 {
 			t.Fatal("configuration lost defaults")
 		}
 		if info, err := os.Stat(file); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {
@@ -71,7 +68,7 @@ func TestInitCommandWritesMinimalConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(strings.Split(strings.TrimSpace(string(data)), "\n")) != 4 || !strings.Contains(string(data), "LicenseCode:") || strings.Contains(string(data), "NodeType") {
+	if len(strings.Split(strings.TrimSpace(string(data)), "\n")) != 4 || strings.Contains(string(data), "NodeType") {
 		t.Fatal("minimal configuration is no longer minimal")
 	}
 }

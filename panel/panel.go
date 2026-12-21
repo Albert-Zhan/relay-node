@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Albert-Zhan/relay-node/api"
+	"github.com/Albert-Zhan/relay-node/api/relaypanel"
 	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
 	_ "github.com/Albert-Zhan/relay-node/cmd/distro/all"
 	"github.com/Albert-Zhan/relay-node/common/egress"
@@ -24,6 +26,12 @@ import (
 // Panel Structure
 type Panel struct {
 	lifetime          context.Context
+	control           *relaypanel.ControlLink
+	listeners         atomic.Pointer[listenerSet]
+	stopEvents        func()
+	stopPush          func()
+	wake              func(relaypanel.Hint)
+	limits            api.ConnectionLimits
 	pendingAudits     map[string][]api.DetectResult
 	pendingAuditDrops map[string]int64
 	trafficQueue      *trafficqueue.Queue
@@ -39,10 +47,9 @@ type Panel struct {
 func New(panelConfig *Config) *Panel {
 	return NewWithContext(context.Background(), panelConfig)
 }
-
-// NewWithContext ties the data plane and panel calls to the process lifetime.
 func NewWithContext(ctx context.Context, panelConfig *Config) *Panel {
-	return &Panel{lifetime: ctx, panelConfig: panelConfig}
+	p := &Panel{lifetime: ctx, panelConfig: panelConfig.clone(), control: new(relaypanel.ControlLink)}
+	return p
 }
 
 func (p *Panel) loadCore(panelConfig *Config) (*core.Instance, error) {
@@ -155,6 +162,7 @@ func (p *Panel) loadCore(panelConfig *Config) (*core.Instance, error) {
 	}
 
 	server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher).Egress = egress.NewManager(server, coreRouterConfig, panelConfig.RouteConfigPath != "" || panelConfig.OutboundConfigPath != "" || panelConfig.InboundConfigPath != "")
+	server.GetFeature(mydispatcher.Type()).(*mydispatcher.DefaultDispatcher).SetLimits(p.limits)
 	return server, nil
 }
 

@@ -13,8 +13,6 @@ type Config struct {
 	certificate             *managedcert.Material
 	RejectUnknownSNI        bool                             `mapstructure:"RejectUnknownSni"`
 	DNSType                 string                           `mapstructure:"DNSType"`
-	DisableUploadTraffic    bool                             `mapstructure:"DisableUploadTraffic"`
-	DisableGetRule          bool                             `mapstructure:"DisableGetRule"`
 	EnableProxyProtocol     bool                             `mapstructure:"EnableProxyProtocol"`
 	EnableFallback          bool                             `mapstructure:"EnableFallback"`
 	DisableSniffing         bool                             `mapstructure:"DisableSniffing"`

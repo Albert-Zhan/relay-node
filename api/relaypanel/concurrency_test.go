@@ -29,7 +29,7 @@ func TestRequestScopedDeadlineDoesNotCancelOtherWorkers(t *testing.T) {
 	}))
 	defer s.Close()
 	defer close(stop)
-	client := New(&api.Config{APIHost: s.URL})
+	client := New(&api.Config{MachineID: 7, APIHost: s.URL})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	report := client.WithContext(ctx).(*APIClient)

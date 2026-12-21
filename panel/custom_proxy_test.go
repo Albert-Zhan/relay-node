@@ -15,7 +15,7 @@ func TestCustomInboundAndOutboundProxyChain(t *testing.T) {
 	echo := echoServer(t)
 	port := availablePort(t)
 	server, _ := panelAPI(t, port)
-	cfg := runtimeConfig(server.URL)
+	cfg := fixtureConfig(t, server)
 	socksPort := availablePort(t)
 	forwardPort := availablePort(t)
 	dir := t.TempDir()

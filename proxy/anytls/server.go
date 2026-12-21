@@ -1,5 +1,3 @@
-//go:build with_anytls
-
 package anytls
 
 import (
@@ -13,12 +11,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/anytls/sing-anytls/padding"
-	anysession "github.com/anytls/sing-anytls/session"
-	"github.com/sagernet/sing/common/atomic"
-	"github.com/sagernet/sing/common/logger"
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/option"
+	box "github.com/sagernet/sing-box/protocol/anytls"
 	M "github.com/sagernet/sing/common/metadata"
-	"github.com/sagernet/sing/common/uot"
+	N "github.com/sagernet/sing/common/network"
+
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
 	xnet "github.com/xtls/xray-core/common/net"
@@ -43,33 +42,71 @@ func init() {
 	}))
 }
 
-// Server reuses sing-anytls framing and session negotiation. Authentication is
-// owned here so user updates are synchronized and revoke pooled TLS sessions.
+// Xray owns TLS, sockets and policy. sing-box owns the authenticated multiplexed
+// session. Only live credentials have an inbound, shared until their last
+// connection closes. A long-lived client never pins a snapshot of all users.
 type Server struct {
 	mu          sync.Mutex
 	users       map[string]*protocol.MemoryUser
 	passwords   map[[32]byte]*protocol.MemoryUser
 	connections map[*connection]bool
 	closed      bool
-	padding     atomic.TypedValue[*padding.PaddingFactory]
+	scheme      []string
+	active      map[*protocol.MemoryUser]*activeUser
 	policy      policy.Manager
 	disableUDP  bool
 }
 
+type activeUser struct {
+	connections map[*connection]struct{}
+	inbound     func() (*box.Inbound, error)
+}
+
+// The caller holds s.mu. Construct sing-box outside the server lock.
+func (s *Server) attach(c *connection) *activeUser {
+	if s.active == nil {
+		s.active = make(map[*protocol.MemoryUser]*activeUser)
+	}
+	group := s.active[c.user]
+	if group == nil {
+		user := c.user
+		group = &activeUser{
+			connections: make(map[*connection]struct{}),
+			inbound: sync.OnceValues(func() (*box.Inbound, error) {
+				opts := option.AnyTLSInboundOptions{PaddingScheme: s.scheme, Users: []option.AnyTLSUser{
+					{Name: user.Email, Password: user.Account.(*MemoryAccount).Password},
+				}}
+				ib, err := box.NewInbound(context.Background(), &bridge{server: s}, log.NewNOPFactory().Logger(), "anytls", opts)
+				if err != nil {
+					return nil, err
+				}
+				return ib.(*box.Inbound), nil
+			}),
+		}
+		s.active[user] = group
+	}
+	group.connections[c] = struct{}{}
+	return group
+}
+
 type connection struct {
-	conn    net.Conn
-	user    *protocol.MemoryUser
-	closing bool // guarded by Server.mu, including the Add/Wait boundary below
-	streams sync.WaitGroup
+	conn       net.Conn
+	dispatcher routing.Dispatcher
+	user       *protocol.MemoryUser
+	closing    bool // guarded by Server.mu, including the Add/Wait boundary below
+	streams    sync.WaitGroup
 }
 
 func ValidateConfig(config *ServerConfig) error {
-	scheme := padding.DefaultPaddingScheme
-	if len(config.PaddingScheme) > 0 {
-		scheme = []byte(strings.Join(config.PaddingScheme, "\n"))
+	if len(config.PaddingScheme) == 0 {
+		return nil
 	}
-	if len(scheme) > 65535 || padding.NewPaddingFactory(scheme) == nil {
+	if len(strings.Join(config.PaddingScheme, "\n")) > 65535 {
 		return fmt.Errorf("invalid AnyTLS padding scheme")
+	}
+	_, err := box.NewInbound(context.Background(), &bridge{}, log.NewNOPFactory().Logger(), "validate", option.AnyTLSInboundOptions{PaddingScheme: config.PaddingScheme})
+	if err != nil {
+		return fmt.Errorf("invalid AnyTLS padding scheme: %w", err)
 	}
 	return nil
 }
@@ -81,11 +118,7 @@ func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
 	s := &Server{users: map[string]*protocol.MemoryUser{}, passwords: map[[32]byte]*protocol.MemoryUser{},
 		connections: map[*connection]bool{}, disableUDP: config.DisableUdp,
 		policy: core.MustFromContext(ctx).GetFeature(policy.ManagerType()).(policy.Manager)}
-	scheme := padding.DefaultPaddingScheme
-	if len(config.PaddingScheme) > 0 {
-		scheme = []byte(strings.Join(config.PaddingScheme, "\n"))
-	}
-	padding.UpdatePaddingScheme(scheme, &s.padding)
+	s.scheme = config.PaddingScheme
 	return s, nil
 }
 
@@ -122,8 +155,9 @@ func (s *Server) RemoveUser(_ context.Context, email string) error {
 	delete(s.users, email)
 	delete(s.passwords, sha256.Sum256([]byte(user.Account.(*MemoryAccount).Password)))
 	var connections []net.Conn
-	for c := range s.connections {
-		if c.user == user {
+	if group := s.active[user]; group != nil {
+		delete(s.active, user)
+		for c := range group.connections {
 			c.closing = true
 			connections = append(connections, c.conn)
 		}
@@ -173,7 +207,8 @@ func (s *Server) Close() error {
 }
 
 func (s *Server) Process(ctx context.Context, _ xnet.Network, conn stat.Connection, dispatcher routing.Dispatcher) error {
-	c := &connection{conn: conn}
+	var group *activeUser
+	c := &connection{conn: conn, dispatcher: dispatcher}
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -187,6 +222,12 @@ func (s *Server) Process(ctx context.Context, _ xnet.Network, conn stat.Connecti
 		s.mu.Lock()
 		c.closing = true
 		delete(s.connections, c)
+		if group != nil {
+			delete(group.connections, c)
+			if len(group.connections) == 0 && s.active[c.user] == group {
+				delete(s.active, c.user)
+			}
+		}
 		s.mu.Unlock()
 		cancel()
 		conn.Close()
@@ -205,6 +246,9 @@ func (s *Server) Process(ctx context.Context, _ xnet.Network, conn stat.Connecti
 	s.mu.Lock()
 	c.user = s.passwords[hash]
 	valid := c.user != nil && !c.closing && !s.closed
+	if valid {
+		group = s.attach(c)
+	}
 	s.mu.Unlock()
 	if !valid {
 		return fmt.Errorf("invalid AnyTLS credential")
@@ -215,31 +259,76 @@ func (s *Server) Process(ctx context.Context, _ xnet.Network, conn stat.Connecti
 	if err := conn.SetReadDeadline(time.Time{}); err != nil {
 		return err
 	}
-	ss := anysession.NewServerSession(conn, func(stream *anysession.Stream) {
-		s.mu.Lock()
-		valid := !s.closed && !c.closing && s.users[c.user.Email] == c.user
-		if valid {
-			c.streams.Add(1)
-		}
+	s.mu.Lock()
+	if s.closed || c.closing || s.users[c.user.Email] != c.user {
 		s.mu.Unlock()
-		if !valid {
-			stream.Close()
-			return
-		}
-		defer c.streams.Done()
-		defer stream.Close()
-		s.handleStream(ctx, c.user, stream, dispatcher)
-	}, &s.padding, logger.NOP())
-	ss.Run()
-	ss.Close()
+		return net.ErrClosed
+	}
+	s.mu.Unlock()
+	inbound, err := group.inbound()
+	if err != nil {
+		return err
+	}
+	// sing-box reads the authentication packet once. Replay its exact digest with
+	// zero padding after consuming fragmented padding above, before any frames.
+	header[32], header[33] = 0, 0
+	inbound.NewConnection(context.WithValue(ctx, sessionKey{}, c), &prefixedConn{conn, header[:]}, adapter.InboundContext{Source: M.SocksaddrFromNet(conn.RemoteAddr())}, nil)
 	return nil
 }
 
-func (s *Server) handleStream(parent context.Context, user *protocol.MemoryUser, stream *anysession.Stream, dispatcher routing.Dispatcher) {
+type prefixedConn struct {
+	net.Conn
+	prefix []byte
+}
+
+func (c *prefixedConn) Read(p []byte) (int, error) {
+	if len(c.prefix) == 0 {
+		return c.Conn.Read(p)
+	}
+	n := copy(p, c.prefix)
+	c.prefix = c.prefix[n:]
+	return n, nil
+}
+
+type sessionKey struct{}
+
+// The AnyTLS inbound calls only the two ConnectionRouterEx methods.
+type bridge struct {
+	adapter.Router
+	server *Server
+}
+
+func (b *bridge) RouteConnectionEx(ctx context.Context, conn net.Conn, meta adapter.InboundContext, closeFn N.CloseHandlerFunc) {
+	b.forward(ctx, conn, nil, meta, closeFn)
+}
+func (b *bridge) RoutePacketConnectionEx(ctx context.Context, conn N.PacketConn, meta adapter.InboundContext, closeFn N.CloseHandlerFunc) {
+	b.forward(ctx, nil, conn, meta, closeFn)
+}
+func (b *bridge) forward(parent context.Context, stream net.Conn, packets N.PacketConn, meta adapter.InboundContext, closeFn N.CloseHandlerFunc) {
+	if closeFn != nil {
+		defer closeFn(nil)
+	}
+	if stream != nil {
+		defer stream.Close()
+	} else {
+		defer packets.Close()
+	}
+	s := b.server
+	c := parent.Value(sessionKey{}).(*connection)
+	s.mu.Lock()
+	user := c.user
+	valid := !s.closed && !c.closing && meta.User == user.Email && s.users[user.Email] == user
+	if valid {
+		c.streams.Add(1)
+	}
+	s.mu.Unlock()
+	if !valid {
+		return
+	}
+	defer c.streams.Done()
+	dispatcher := c.dispatcher
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	stop := context.AfterFunc(ctx, func() { stream.SetDeadline(time.Now()) })
-	defer stop()
 	// Each logical request needs separate routing, sniffing and statistics state.
 	ctx = session.SubContextFromMuxInbound(ctx)
 	in := &session.Inbound{}
@@ -248,34 +337,31 @@ func (s *Server) handleStream(parent context.Context, user *protocol.MemoryUser,
 	}
 	in.User, in.Name, in.CanSpliceCopy = user, "anytls", 3
 	ctx = session.ContextWithInbound(ctx, in)
-	stream.SetReadDeadline(time.Now().Add(s.policy.ForLevel(user.Level).Timeouts.Handshake))
-	destination, err := M.SocksaddrSerializer.ReadAddrPort(stream)
-	if err != nil {
-		return
-	}
-	stream.SetReadDeadline(time.Time{})
-	if destination.Fqdn == uot.MagicAddress || destination.Fqdn == uot.LegacyMagicAddress {
+	if packets != nil {
 		if s.disableUDP {
-			stream.HandshakeFailure(fmt.Errorf("UDP is disabled"))
+			N.ReportHandshakeFailure(packets, fmt.Errorf("UDP is disabled"))
 			return
 		}
-		stream.HandshakeSuccess()
-		s.handleUDP(ctx, stream, destination.Fqdn == uot.MagicAddress, dispatcher)
+		if N.ReportHandshakeSuccess(packets) == nil {
+			s.handleUDP(ctx, packets, dispatcher)
+		}
 		return
 	}
-	target, err := destinationFor(destination, xnet.Network_TCP)
+	stop := context.AfterFunc(ctx, func() { stream.SetDeadline(time.Now()) })
+	defer stop()
+	target, err := destinationFor(meta.Destination, xnet.Network_TCP)
 	if err != nil {
-		stream.HandshakeFailure(err)
+		N.ReportHandshakeFailure(stream, err)
 		return
 	}
 	link, err := dispatcher.Dispatch(ctx, target)
 	if err != nil {
-		stream.HandshakeFailure(err)
+		N.ReportHandshakeFailure(stream, err)
 		return
 	}
 	defer common.Interrupt(link.Reader)
 	defer common.Interrupt(link.Writer)
-	if err := stream.HandshakeSuccess(); err != nil {
+	if err := N.ReportHandshakeSuccess(stream); err != nil {
 		return
 	}
 	timer := signal.CancelAfterInactivity(ctx, cancel, s.policy.ForLevel(user.Level).Timeouts.ConnectionIdle)

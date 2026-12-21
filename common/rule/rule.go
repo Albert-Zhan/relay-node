@@ -149,3 +149,11 @@ func (m *Manager) Buffered(tag string) (int64, int64) {
 	}
 	return int64(len(m.results[tag])), hits
 }
+
+func (m *Manager) Forget(tag string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.rules, tag)
+	delete(m.results, tag)
+	delete(m.dropped, tag)
+}

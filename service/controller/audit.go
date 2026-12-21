@@ -80,22 +80,7 @@ func (c *Controller) flushAuditContext(ctx context.Context) error {
 	defer c.mu.Unlock()
 	client := c.requestClient(ctx)
 	if c.trafficQueue == nil {
-		c.captureAudit(false)
-		for len(c.pendingDetect) > 0 {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			rows := c.auditChunk()
-			if err := sendWithoutStateLock(c, func() error { return client.ReportIllegal(&rows) }); err != nil {
-				c.auditError = "audit_report_failed"
-				return err
-			}
-			for _, r := range rows {
-				delete(c.pendingDetect, r)
-			}
-		}
-		c.auditError = ""
-		return nil
+		return errors.New("audit queue not initialized")
 	}
 	stageErr := c.persistAudit()
 

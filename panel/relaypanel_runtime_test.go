@@ -81,7 +81,7 @@ func TestRelayPanelNestedTransportSettingsForwardAndReport(t *testing.T) {
 				json.MarshalWrite(w, map[string]any{"ok": true, "data": data})
 			}))
 			defer server.Close()
-			cfg := runtimeConfig(server.URL)
+			cfg := fixtureConfig(t, server)
 			p := New(cfg)
 			if err := p.Start(); err != nil {
 				t.Fatal(err)

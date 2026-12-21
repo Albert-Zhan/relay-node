@@ -19,8 +19,8 @@ func TestHTTPUpgradeProxyProtocolUsesBackendSetting(t *testing.T) {
 	port := availablePort(t)
 	server, state := panelAPI(t, port)
 	state.overrides.Store(map[string]any{"network": "httpupgrade", "path": "/proxy", "host": "example.test"})
-	cfg := runtimeConfig(server.URL)
-	cfg.NodesConfig[0].ControllerConfig.EnableProxyProtocol = true
+	cfg := fixtureConfig(t, server)
+	cfg.Machine.ControllerConfig.EnableProxyProtocol = true
 	p := New(cfg)
 	if err := p.Start(); err != nil {
 		t.Fatal(err)

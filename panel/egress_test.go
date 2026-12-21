@@ -80,8 +80,8 @@ func TestManagedEgressRealProxyPoliciesAndLiveUpdate(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	cfg := runtimeConfig(server.URL)
-	cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
+	cfg := fixtureConfig(t, server)
+	cfg.Machine.ControllerConfig.UpdatePeriodic = 1
 	p := New(cfg)
 	if e = p.Start(); e != nil {
 		t.Fatal(e)

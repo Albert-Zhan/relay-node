@@ -35,8 +35,8 @@ func TestFailedInstallCleanupIsRetriedBeforeCachedRecovery(t *testing.T) {
 	echo := echoServer(t)
 	port := availablePort(t)
 	server, state := panelAPI(t, port)
-	cfg := runtimeConfig(server.URL)
-	cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
+	cfg := fixtureConfig(t, server)
+	cfg.Machine.ControllerConfig.UpdatePeriodic = 1
 	p := New(cfg)
 	if err := p.Prepare(); err != nil {
 		t.Fatal(err)
@@ -104,8 +104,8 @@ func TestNodeRemovalFailureRecoversWithoutPanel(t *testing.T) {
 				next = availablePort(t)
 			}
 			server, state := panelAPI(t, port)
-			cfg := runtimeConfig(server.URL)
-			cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
+			cfg := fixtureConfig(t, server)
+			cfg.Machine.ControllerConfig.UpdatePeriodic = 1
 			p := New(cfg)
 			if err := p.Prepare(); err != nil {
 				t.Fatal(err)
@@ -152,8 +152,8 @@ func TestNodePortConflictRestoresAndRetries(t *testing.T) {
 	echo := echoServer(t)
 	port := availablePort(t)
 	server, state := panelAPI(t, port)
-	cfg := runtimeConfig(server.URL)
-	cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
+	cfg := fixtureConfig(t, server)
+	cfg.Machine.ControllerConfig.UpdatePeriodic = 1
 	p := New(cfg)
 	if err := p.Start(); err != nil {
 		t.Fatal(err)

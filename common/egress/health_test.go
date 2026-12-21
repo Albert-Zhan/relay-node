@@ -128,8 +128,35 @@ func TestAutomaticHealthRetriesDoNotStarveOtherOutbounds(t *testing.T) {
 	}
 	m.probeSlots <- struct{}{}
 	defer func() { <-m.probeSlots }()
-	m.check(t.Context(), "node", now.Add(time.Minute), func(context.Context, string, uint64) Health {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	m.check(ctx, "node", now.Add(time.Minute), func(context.Context, string, uint64) Health {
 		t.Fatal("automatic check bypassed the process-wide probe limit")
 		return Health{}
 	})
+}
+
+func TestBusyProbeWaitsForSlot(t *testing.T) {
+	m := testManager(t)
+	if err := m.Apply(t.Context(), "node", "in", testRoutingConfig(), false); err != nil {
+		t.Fatal(err)
+	}
+	m.probeSlots <- struct{}{}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	done := make(chan bool, 1)
+	go func() {
+		ran := false
+		m.check(ctx, "node", time.Now().Add(time.Minute), func(context.Context, string, uint64) Health { ran = true; return Health{Ready: true} })
+		done <- ran
+	}()
+	select {
+	case <-done:
+		t.Fatal("busy slot dropped the check")
+	case <-time.After(25 * time.Millisecond):
+	}
+	<-m.probeSlots
+	if !<-done {
+		t.Fatal("waiting node did not probe")
+	}
 }

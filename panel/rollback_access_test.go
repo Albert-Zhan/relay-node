@@ -29,8 +29,8 @@ func TestListenerRollbackKeepsRevocations(t *testing.T) {
 		server.Config.Handler.ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	cfg := runtimeConfig(srv.URL)
-	cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
+	cfg := fixtureConfig(t, srv)
+	cfg.Machine.ControllerConfig.UpdatePeriodic = 1
 	cfg.StateDir = t.TempDir()
 	p := New(cfg)
 	if err := p.Start(); err != nil {

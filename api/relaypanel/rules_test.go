@@ -25,7 +25,7 @@ func TestPanelRuleValidationAndETag(t *testing.T) {
 		fmt.Fprintf(w, `{"ok":true,"data":%s}`, payload)
 	}))
 	defer server.Close()
-	client := New(&api.Config{APIHost: server.URL, NodeID: 7, Key: "test"})
+	client := New(&api.Config{MachineID: 7, APIHost: server.URL, NodeID: 7, Key: "test"})
 	for _, value := range []string{`[{"id":1,"regex":"old-style"}]`, `[{"id":1,"regex":""}]`, `[{"id":1,"regex":"   "}]`, `[{"id":1,"regex":"["}]`, `[{"id":1,"regex":"abc","type":0}]`, `[{"id":1,"match_type":"domain","value":"https://example.com","action":"block"}]`, `[{"id":1,"match_type":"domain","value":"example.com","action":"ban"}]`} {
 		payload = value
 		if _, err := client.GetNodeRule(); err == nil {
@@ -50,7 +50,7 @@ func TestInvalidRefreshDoesNotOverwritePreviousSlice(t *testing.T) {
 		fmt.Fprintf(w, `{"ok":true,"data":%s}`, payload)
 	}))
 	defer server.Close()
-	client := New(&api.Config{APIHost: server.URL, NodeID: 7, Key: "test"})
+	client := New(&api.Config{MachineID: 7, APIHost: server.URL, NodeID: 7, Key: "test"})
 	client.LocalRuleList = make([]api.DetectRule, 1, 8)
 	client.LocalRuleList[0] = api.DetectRule{ID: -1, Pattern: regexp.MustCompile("local")}
 	previous, err := client.GetNodeRule()

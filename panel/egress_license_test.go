@@ -57,7 +57,7 @@ func TestLicenseCancellationStopsManagedEgressConnection(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
-	p := NewWithContext(ctx, runtimeConfig(server.URL))
+	p := NewWithContext(ctx, fixtureConfig(t, server))
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
 	}

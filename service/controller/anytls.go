@@ -1,9 +1,8 @@
-//go:build with_anytls
-
 package controller
 
 import (
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/proxy/anytls"
@@ -13,8 +12,6 @@ import (
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/infra/conf"
 )
-
-func anyTLSAvailable() error { return nil }
 
 // AnyTLS uses the same receiver settings as the native TCP/TLS protocols. Its
 // proxy configuration is built locally because Xray's JSON loader is private.
@@ -44,15 +41,24 @@ func buildAnyTLSInbound(node *api.NodeInfo, config *conf.InboundDetourConfig) (*
 	return &core.InboundHandlerConfig{Tag: config.Tag, ReceiverSettings: serial.ToTypedMessage(receiver), ProxySettings: serial.ToTypedMessage(settings)}, nil
 }
 
-func (c *Controller) buildAnyTLSUsers(info []api.UserInfo) ([]*protocol.User, error) {
-	users := make([]*protocol.User, len(info))
-	seen := map[string]bool{}
-	for i, user := range info {
-		if user.UUID == "" || seen[user.UUID] {
-			return nil, fmt.Errorf("empty or duplicate AnyTLS credential for user %d", user.UID)
+// AnyTLS passwords are opaque protobuf strings. Check uniqueness against the
+// entire snapshot without serializing unchanged accounts on each addition.
+func validateAnyTLSUsers(info []api.UserInfo) error {
+	seen := make(map[string]struct{}, len(info))
+	for _, user := range info {
+		if _, duplicate := seen[user.UUID]; duplicate || user.UUID == "" || !utf8.ValidString(user.UUID) {
+			return fmt.Errorf("invalid or duplicate AnyTLS credential for user %d", user.UID)
 		}
-		seen[user.UUID] = true
+		seen[user.UUID] = struct{}{}
+	}
+	return nil
+}
+
+// Called after snapshot validation. The inbound also enforces uniqueness.
+func (c *Controller) buildAnyTLSUsers(info []api.UserInfo) []*protocol.User {
+	users := make([]*protocol.User, len(info))
+	for i, user := range info {
 		users[i] = &protocol.User{Email: c.buildUserTag(&user), Account: serial.ToTypedMessage(&anytls.Account{Password: user.UUID})}
 	}
-	return users, nil
+	return users
 }

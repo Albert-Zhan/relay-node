@@ -38,7 +38,7 @@ func TestOnlineBatchesResumeAfterFailureAndChangingSnapshot(t *testing.T) {
 		json.MarshalWrite(w, map[string]any{"ok": true, "data": nil})
 	}))
 	defer server.Close()
-	client := New(&api.Config{APIHost: server.URL, NodeID: 1, Key: "test"})
+	client := New(&api.Config{MachineID: 7, APIHost: server.URL, NodeID: 1, Key: "test"})
 	rows := make([]api.OnlineUser, 6501)
 	for i := range rows {
 		rows[i] = api.OnlineUser{UID: i + 2, IP: "203.0.113.1"}
@@ -95,7 +95,7 @@ func TestOnlineEmptyAndCancelledReports(t *testing.T) {
 		fmt.Fprint(w, `{"ok":true,"data":null}`)
 	}))
 	defer server.Close()
-	client := New(&api.Config{APIHost: server.URL, NodeID: 1, Key: "test"})
+	client := New(&api.Config{MachineID: 7, APIHost: server.URL, NodeID: 1, Key: "test"})
 	empty := []api.OnlineUser{}
 	if err := client.ReportNodeOnlineUsers(&empty); err != nil {
 		t.Fatal(err)

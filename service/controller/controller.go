@@ -11,6 +11,7 @@ import (
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/app/mydispatcher"
 	"github.com/Albert-Zhan/relay-node/common/egress"
+	"github.com/Albert-Zhan/relay-node/common/poll"
 	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
 	log "github.com/sirupsen/logrus"
 	"github.com/xtls/xray-core/core"
@@ -23,6 +24,11 @@ import (
 // Controller owns independent configuration, reporting and audit persistence
 // workers. mu protects state; panel requests release it while in flight.
 type Controller struct {
+	lifetime                 context.Context
+	refreshMu                sync.Mutex
+	resource                 string
+	hinted                   bool
+	refresh                  chan struct{}
 	routingConfig            *egress.Config
 	attemptedRoutingRevision string
 	appliedRoutingRevision   string
@@ -62,19 +68,18 @@ type Controller struct {
 	trafficIndexSource       *[]api.UserInfo
 	trafficCounters          map[string]trafficCounterNames
 	pending                  map[int]api.UserTraffic
-	memoryBatch              *trafficqueue.Batch
-	pendingDetect            map[api.DetectResult]bool
-	ibm                      inbound.Manager
-	obm                      outbound.Manager
-	stm                      stats.Manager
-	dispatcher               *mydispatcher.DefaultDispatcher
-	logger                   *log.Entry
-	lifetime                 context.Context
-	ctx                      context.Context
-	cancel                   context.CancelFunc
-	wg                       sync.WaitGroup
-	prepared                 bool
-	running                  bool
+
+	pendingDetect map[api.DetectResult]bool
+	ibm           inbound.Manager
+	obm           outbound.Manager
+	stm           stats.Manager
+	dispatcher    *mydispatcher.DefaultDispatcher
+	logger        *log.Entry
+	ctx           context.Context
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
+	prepared      bool
+	running       bool
 }
 
 func New(server *core.Instance, client api.API, config *Config) *Controller {
@@ -89,7 +94,8 @@ func New(server *core.Instance, client api.API, config *Config) *Controller {
 		config = &copyConfig
 	}
 	return &Controller{
-		server: server, config: config, apiClient: client,
+		refresh: make(chan struct{}, 1),
+		server:  server, config: config, apiClient: client,
 		clientInfo:    info,
 		ibm:           server.GetFeature(inbound.ManagerType()).(inbound.Manager),
 		obm:           server.GetFeature(outbound.ManagerType()).(outbound.Manager),
@@ -109,14 +115,14 @@ func (c *Controller) bindContext(ctx context.Context) {
 }
 
 // Prepare fetches and validates a complete node without opening its listener.
-func (c *Controller) Prepare() error { return c.PrepareContext(context.Background()) }
+func (c *Controller) Prepare() error {
+	return c.PrepareContext(context.Background())
+}
 
+// PrepareContext lets a machine cancel an in-flight join during shutdown.
 func (c *Controller) PrepareContext(parent context.Context) error {
 	c.lifecycle.Lock()
 	defer c.lifecycle.Unlock()
-	if err := parent.Err(); err != nil {
-		return err
-	}
 	if c.prepared {
 		return nil
 	}
@@ -157,41 +163,46 @@ func (c *Controller) PrepareContext(parent context.Context) error {
 	if err := c.validateUsers(users, node); err != nil {
 		return err
 	}
-	if !c.config.DisableGetRule {
-		rules, err := c.apiClient.GetNodeRule()
-		if err != nil {
-			return err
-		}
-		if rules == nil {
-			return errors.New("panel returned nil rule list")
-		}
-		c.rules = *rules
+	rules, err := c.apiClient.GetNodeRule()
+	if err != nil {
+		return err
 	}
+	if rules == nil {
+		return errors.New("panel returned nil rule list")
+	}
+	c.rules = *rules
 	c.prepared = true
 	return nil
 }
 
 func (c *Controller) Start() error { return c.StartContext(context.Background()) }
-
 func (c *Controller) StartContext(parent context.Context) error {
+	if err := parent.Err(); err != nil {
+		return err
+	}
 	if err := c.PrepareContext(parent); err != nil {
 		return err
 	}
 	c.lifecycle.Lock()
 	defer c.lifecycle.Unlock()
-	if err := parent.Err(); err != nil {
-		return err
-	}
 	if c.running {
 		return nil
 	}
 	if err := c.ReserveListener(); err != nil {
 		return err
 	}
+	if err := parent.Err(); err != nil {
+		return err
+	}
 	c.lifetime = parent
 	if c.ctx == nil || c.ctx.Err() != nil {
 		c.ctx, c.cancel = context.WithCancel(parent)
 		c.bindContext(c.ctx)
+	}
+	// Reject invalid rules before opening a listener, even when a dynamic
+	// assignment fails and its siblings keep using this core.
+	if err := c.dispatcher.RuleManager.UpdateRule(c.Tag, c.rules); err != nil {
+		return err
 	}
 	if c.waitingRouting {
 		// Keep the configuration and reporting workers alive, without a listener.
@@ -217,9 +228,6 @@ func (c *Controller) StartContext(parent context.Context) error {
 			c.logger.WithError(err).Warn("Managed routing activation failed; this node will retry without a listener")
 		}
 	}
-	if err := c.dispatcher.RuleManager.UpdateRule(c.Tag, c.rules); err != nil {
-		return err
-	}
 	c.running = true
 	if !c.suspended && !c.waitingRouting {
 		c.appliedConfigRevision = c.nodeInfo.ConfigRevision
@@ -240,11 +248,28 @@ func (c *Controller) StartContext(parent context.Context) error {
 
 func (c *Controller) run() {
 	defer c.wg.Done()
-	schedule := newPollSchedule(time.Duration(c.config.UpdatePeriodic)*time.Second, c.Identity()+"|configuration")
+	schedule := poll.New(time.Duration(c.config.UpdatePeriodic)*time.Second, c.Identity()+"|configuration")
 	defer schedule.Stop()
-	for schedule.Wait(c.ctx) {
-		err := c.nodeInfoMonitor()
-		if err == nil || !c.RoutingPending() {
+	lastFull := time.Now()
+	for {
+		pushed, ok := schedule.Next(c.ctx, c.refresh)
+		if !ok {
+			return
+		}
+		c.refreshMu.Lock()
+		resource := c.resource
+		c.resource = ""
+		c.hinted = false
+		c.refreshMu.Unlock()
+		// A stream of partial hints must never starve the normal fallback pass.
+		if !pushed || time.Since(lastFull) >= time.Duration(c.config.UpdatePeriodic)*time.Second {
+			resource = ""
+		}
+		if resource == "" {
+			lastFull = time.Now()
+		}
+		err := c.syncResource(resource)
+		if resource == "" && (err == nil || !c.RoutingPending()) {
 			c.syncRouting()
 		}
 		c.mu.Lock()
@@ -261,7 +286,7 @@ func (c *Controller) run() {
 }
 func (c *Controller) runReports() {
 	defer c.wg.Done()
-	schedule := newPollSchedule(time.Duration(c.config.UpdatePeriodic)*time.Second, c.Identity()+"|reports")
+	schedule := poll.New(time.Duration(c.config.UpdatePeriodic)*time.Second, c.Identity()+"|reports")
 	defer schedule.Stop()
 	for {
 		c.reportCycle()
@@ -288,41 +313,8 @@ func (c *Controller) runAudit() {
 		}
 	}
 }
-func (c *Controller) Close() error {
-	c.lifecycle.Lock()
-	defer c.lifecycle.Unlock()
-	if c.cancel != nil {
-		c.cancel()
-	}
-	c.wg.Wait()
-	c.mu.Lock()
-	if !c.running {
-		c.mu.Unlock()
-		return nil
-	}
-	c.running = false
-	var errs []error
-	errs = append(errs, c.cleanupHandlers())
-	// Allow final reports on normal shutdown. A failed lifetime, including
-	// license denial or expiry, can persist queued data but cannot send it.
-	parent := c.lifetime
-	if parent == nil || errors.Is(context.Cause(parent), context.Canceled) {
-		parent = context.Background()
-	}
-	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
-	defer cancel()
-	c.bindContext(ctx)
-	c.collectTraffic()
-	c.mu.Unlock()
-	errs = append(errs, c.flushTrafficContext(ctx), c.flushAuditFinalContext(ctx))
-	c.mu.Lock()
-	errs = append(errs, c.dispatcher.Limiter.DeleteInboundLimiter(c.Tag))
-	c.mu.Unlock()
-	c.reportRuntimeContext(ctx)
-	return errors.Join(errs...)
-}
-
-func (c *Controller) nodeInfoMonitor() (err error) {
+func (c *Controller) nodeInfoMonitor() error { return c.syncResource("") }
+func (c *Controller) syncResource(resource string) (err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	applyingUsers := false
@@ -336,6 +328,35 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 			}
 		}
 	}()
+	if !c.suspended && !c.nodeDirty && !c.waitingRouting && c.syncError == "" && c.nodeInfo != nil && c.prepared {
+		switch resource {
+		case "rules":
+			return c.syncRulesLocked()
+		case "users":
+			users, e := withoutStateLock(c, c.apiClient.GetUserList)
+			if e != nil {
+				if e.Error() == api.UserNotModified {
+					return nil
+				}
+				c.usersError = "users_fetch_failed"
+				var denied *api.NodeUnavailableError
+				if errors.As(e, &denied) {
+					return errors.Join(e, c.suspendNode())
+				}
+				return e
+			}
+			applyingUsers = true
+			if e = validateUserIDs(users); e != nil {
+				return e
+			}
+			if e = c.syncAuthorizedUsers(users); e != nil {
+				return e
+			}
+			c.appliedUsersRevision = c.fetchedUsersRevision()
+			c.usersError = ""
+			return nil
+		}
+	}
 	if c.nodeDirty {
 		repair := c.restoreNode
 		if c.suspended || c.waitingRouting {
@@ -456,23 +477,29 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		c.appliedUsersRevision = c.fetchedUsersRevision()
 		c.usersError = ""
 	}
-	if !c.config.DisableGetRule {
-		rules, err := withoutStateLock(c, c.apiClient.GetNodeRule)
-		if err != nil {
-			if err.Error() == api.RuleNotModified {
-				return nil
-			}
-			return err
+	return c.syncRulesLocked()
+}
+
+func (c *Controller) syncRulesLocked() error {
+	rules, e := withoutStateLock(c, c.apiClient.GetNodeRule)
+	if e != nil {
+		if e.Error() == api.RuleNotModified {
+			return nil
 		}
-		if rules == nil {
-			return errors.New("panel returned nil rules")
+		var denied *api.NodeUnavailableError
+		if errors.As(e, &denied) {
+			return errors.Join(e, c.suspendNode())
 		}
-		if err := c.dispatcher.RuleManager.UpdateRule(c.Tag, *rules); err != nil {
-			return err
-		}
-		c.rules = *rules // An empty list explicitly removes old rules.
-		c.appliedRulesRevision = c.fetchedRulesRevision()
+		return e
 	}
+	if rules == nil {
+		return errors.New("panel returned nil rules")
+	}
+	if e = c.dispatcher.RuleManager.UpdateRule(c.Tag, *rules); e != nil {
+		return e
+	}
+	c.rules = *rules
+	c.appliedRulesRevision = c.fetchedRulesRevision()
 	return nil
 }
 
@@ -564,15 +591,9 @@ func validateUserIDs(users *[]api.UserInfo) error {
 	return nil
 }
 
-// AnyTLSEnabled reports whether this binary supports AnyTLS in offline checks.
-func AnyTLSEnabled() bool { return anyTLSAvailable() == nil }
-
 func validateNodeInfo(node *api.NodeInfo) error {
 	if node == nil || node.Port == 0 || node.Port > 65535 {
 		return errors.New("node port must be between 1 and 65535")
-	}
-	if node.NodeType == "AnyTLS" {
-		return anyTLSAvailable()
 	}
 	return nil
 }
@@ -584,3 +605,24 @@ func (c *Controller) addNewUser(users *[]api.UserInfo, node *api.NodeInfo) error
 	}
 	return c.addUsers(built, c.Tag)
 }
+
+// Refresh coalesces push hints with the regular polling worker. There is
+// only one writer for node configuration, revisions, and cached ETags.
+func (c *Controller) Refresh() { c.RefreshResource("") }
+func (c *Controller) RefreshResource(resource string) {
+	if resource != "users" && resource != "rules" {
+		resource = ""
+	}
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+	if c.hinted && c.resource != resource {
+		resource = ""
+	}
+	c.hinted = true
+	c.resource = resource
+	select {
+	case c.refresh <- struct{}{}:
+	default:
+	}
+}
+func (c *Controller) NodeID() int { return c.clientInfo.NodeID }

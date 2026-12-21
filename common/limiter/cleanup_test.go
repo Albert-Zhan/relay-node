@@ -97,3 +97,27 @@ func TestRemovingPendingUserDefersBucketCleanup(t *testing.T) {
 		t.Fatal("cancelled retired admission retained its bucket")
 	}
 }
+
+func BenchmarkAdmissionWithRecentIPs(b *testing.B) {
+	l := New()
+	defer l.Close()
+	users := []api.UserInfo{{UID: 1, DeviceLimit: 1}}
+	if err := l.AddInboundLimiter("node", 0, &users, nil); err != nil {
+		b.Fatal(err)
+	}
+	key := userKey("node", users[0])
+	acquire := func(ip string) {
+		_, release, err := l.Acquire(b.Context(), "node", key, ip)
+		if err != nil {
+			b.Fatal(err)
+		}
+		release()
+	}
+	for i := range 1000 {
+		acquire(fmt.Sprintf("2001:db8::%x", i))
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		acquire("192.0.2.1")
+	}
+}

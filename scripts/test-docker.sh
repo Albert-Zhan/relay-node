@@ -65,8 +65,8 @@ done
 if [[ "$ready" != 1 ]]; then cat "$work/mockpanel.log"; exit 1; fi
 { printf '%s\n' "$license_line"; cat <<'YAML'
 ApiHost: http://127.0.0.1:19897
-ApiKey: dev-token
-NodeID: 1
+MachineID: 1
+MachineToken: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 Backend:
   ListenIP: 127.0.0.1
   UpdatePeriodic: 1

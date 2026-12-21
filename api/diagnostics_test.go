@@ -65,7 +65,7 @@ func TestAdapterErrorsOmitCredentialsAndBodies(t *testing.T) {
 				}
 			}))
 			defer s.Close()
-			cfg := &api.Config{APIHost: s.URL, NodeID: 7, Key: secrets[0]}
+			cfg := &api.Config{MachineID: 7, APIHost: s.URL, NodeID: 7, Key: secrets[0]}
 			var logs bytes.Buffer
 			logger := log.StandardLogger()
 			oldOutput, oldLevel := logger.Out, logger.GetLevel()
@@ -103,7 +103,7 @@ func TestAdapterErrorsOmitCredentialsAndBodies(t *testing.T) {
 func TestAdapterTransportFailuresOmitRequestURLs(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	s.Close()
-	cfg := &api.Config{APIHost: s.URL + "/private-url-secret", NodeID: 7, Key: "api-key-secret", Timeout: 1}
+	cfg := &api.Config{MachineID: 7, APIHost: s.URL + "/private-url-secret", NodeID: 7, Key: "api-key-secret", Timeout: 1}
 	for name, client := range diagnosticClients(cfg) {
 		t.Run(name, func(t *testing.T) {
 			_, err := client.GetNodeInfo()
@@ -120,7 +120,7 @@ func TestAdapterTransportFailuresOmitRequestURLs(t *testing.T) {
 func TestClosedPanelDoesNotLookLikeInvalidJSON(t *testing.T) {
 	s := httptest.NewServer(nil)
 	s.Close()
-	_, err := relaypanel.New(&api.Config{APIHost: s.URL, NodeID: 2, Key: "redact-me"}).GetNodeInfo()
+	_, err := relaypanel.New(&api.Config{MachineID: 7, APIHost: s.URL, NodeID: 2, Key: "redact-me"}).GetNodeInfo()
 	var problem *api.PanelError
 	if !errors.As(err, &problem) || problem.Reason != "network request failed" || strings.Contains(err.Error(), s.URL) {
 		t.Fatal(err)

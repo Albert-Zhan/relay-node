@@ -26,13 +26,15 @@ import (
 // require its concrete type. Every outbound, including custom routes, passes
 // through this manager.
 type DefaultDispatcher struct {
-	Egress *egress.Manager
+	lifetime context.Context
+	budget   admissions
+	Egress   *egress.Manager
 	outbound.Manager
-	lifetime    context.Context
 	Limiter     *limiter.Limiter
 	RuleManager *rule.Manager
 	mu          sync.Mutex
-	active      map[*activeLink]bool
+	active      map[string]map[string]map[*activeLink]struct{}
+	activeCount int
 	blocked     map[string]bool
 	admitted    map[string]map[string]bool
 	listeners   map[Listener]string
@@ -44,12 +46,11 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
-		return &DefaultDispatcher{
+		return &DefaultDispatcher{lifetime: ctx,
 			Manager:     manager,
-			lifetime:    ctx,
 			Limiter:     limiter.New(),
 			RuleManager: rule.New(),
-			active:      make(map[*activeLink]bool), blocked: make(map[string]bool),
+			blocked:     make(map[string]bool),
 		}, nil
 	}))
 }
@@ -61,6 +62,8 @@ func (d *DefaultDispatcher) Close() error {
 }
 
 type activeLink struct {
+	scope  userScope
+	udp    bool
 	tag    string
 	user   string
 	reader buf.Reader
@@ -88,9 +91,19 @@ func (d *DefaultDispatcher) CloseInbound(tag string) error {
 		d.admitted[tag] = nil
 	}
 	var links []*activeLink
-	for link := range d.active {
-		if tag == "" || link.tag == tag {
-			links = append(links, link)
+	if tag == "" {
+		for _, users := range d.active {
+			for _, group := range users {
+				for link := range group {
+					links = append(links, link)
+				}
+			}
+		}
+	} else {
+		for _, group := range d.active[tag] {
+			for link := range group {
+				links = append(links, link)
+			}
 		}
 	}
 	d.mu.Unlock()
@@ -111,9 +124,11 @@ func (d *DefaultDispatcher) SetUserAccess(tag string, users []string) error {
 	}
 	d.admitted[tag] = next
 	var links []*activeLink
-	for link := range d.active {
-		if link.tag == tag && !next[link.user] {
-			links = append(links, link)
+	for user, group := range d.active[tag] {
+		if !next[user] {
+			for link := range group {
+				links = append(links, link)
+			}
 		}
 	}
 	d.mu.Unlock()
@@ -237,6 +252,10 @@ func (h *policyHandler) Dispatch(ctx context.Context, link *transport.Link) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	active := &activeLink{tag: in.Tag, user: in.User.Email, reader: link.Reader, writer: link.Writer, cancel: cancel, done: make(chan struct{})}
+	outbounds := session.OutboundsFromContext(ctx)
+	if len(outbounds) > 0 {
+		active.udp = outbounds[len(outbounds)-1].Target.Network.String() == "udp"
+	}
 	h.owner.mu.Lock()
 	if h.owner.blocked[""] || h.owner.blocked[in.Tag] || !h.owner.userAdmitted(in.Tag, in.User.Email) {
 		h.owner.mu.Unlock()
@@ -244,20 +263,23 @@ func (h *policyHandler) Dispatch(ctx context.Context, link *transport.Link) {
 		reject(ctx, link, fmt.Errorf("node or user is no longer admitted"))
 		return
 	}
-	if h.owner.active == nil {
-		h.owner.active = make(map[*activeLink]bool)
+	if !h.owner.budget.acquire(active, h.owner.activeCount, time.Now()) {
+		h.owner.mu.Unlock()
+		cancel()
+		reject(ctx, link, fmt.Errorf("connection limit reached"))
+		return
 	}
-	h.owner.active[active] = true
+	h.owner.track(active)
 	h.owner.mu.Unlock()
 	defer func() {
 		cancel()
 		h.owner.mu.Lock()
-		delete(h.owner.active, active)
+		h.owner.untrack(active)
+		h.owner.budget.release(active)
 		h.owner.mu.Unlock()
 		close(active.done)
 	}()
 
-	outbounds := session.OutboundsFromContext(ctx)
 	if len(outbounds) > 0 {
 		ob := outbounds[len(outbounds)-1]
 		original := ob.Target
@@ -329,4 +351,33 @@ func reject(ctx context.Context, link *transport.Link, err error) {
 	session.SubmitOutboundErrorToOriginator(ctx, err)
 	common.Close(link.Writer)
 	common.Interrupt(link.Reader)
+}
+
+// The admission check, indexes and process count share the same mutex.
+func (d *DefaultDispatcher) track(a *activeLink) {
+	if d.active == nil {
+		d.active = make(map[string]map[string]map[*activeLink]struct{})
+	}
+	users := d.active[a.tag]
+	if users == nil {
+		users = make(map[string]map[*activeLink]struct{})
+		d.active[a.tag] = users
+	}
+	if users[a.user] == nil {
+		users[a.user] = make(map[*activeLink]struct{})
+	}
+	users[a.user][a] = struct{}{}
+	d.activeCount++
+}
+func (d *DefaultDispatcher) untrack(a *activeLink) {
+	users := d.active[a.tag]
+	group := users[a.user]
+	delete(group, a)
+	d.activeCount--
+	if len(group) == 0 {
+		delete(users, a.user)
+	}
+	if len(users) == 0 {
+		delete(d.active, a.tag)
+	}
 }

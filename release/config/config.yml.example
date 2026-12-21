@@ -1,4 +1,4 @@
 LicenseCode: ""
 ApiHost: https://panel.example.com
-ApiKey: CHANGE_ME
-NodeID: 1
+MachineID: 1
+MachineToken: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

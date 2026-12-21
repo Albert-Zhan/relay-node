@@ -53,7 +53,7 @@ func TestManagedRoutingColdStartIsolationRecoveryAndReload(t *testing.T) {
 			statuses := map[string]api.RuntimeStatus{}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				key := r.Header.Get("Authorization")
+				key := r.Header.Get("X-Relay-Node")
 				switch r.URL.Path {
 				case "/api/node/v1/nodes/1/info", "/api/node/v1/nodes/2/info":
 					if disabled.Load() && strings.Contains(r.URL.Path, "/1/") {
@@ -74,7 +74,7 @@ func TestManagedRoutingColdStartIsolationRecoveryAndReload(t *testing.T) {
 					json.MarshalWrite(w, map[string]any{"ok": true, "data": users})
 				case "/api/node/v1/routing":
 					cfg := egress.Config{Version: egress.Version, FailurePolicy: "block", Outbounds: []egress.Outbound{}, Rules: []egress.Rule{}}
-					if key == "Bearer test" {
+					if key == "1" {
 						if reloadBroken.Load() {
 							cfg = good.Clone()
 							cfg.Geosite.SHA256 = strings.Repeat("f", 64)
@@ -105,12 +105,8 @@ func TestManagedRoutingColdStartIsolationRecoveryAndReload(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			cfg := runtimeConfig(server.URL)
-			cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
-			second := runtimeConfig(server.URL).NodesConfig[0]
-			second.ApiConfig.NodeID, second.ApiConfig.Key = 2, "other"
-			second.ControllerConfig.UpdatePeriodic = 1
-			cfg.NodesConfig = append(cfg.NodesConfig, second)
+			cfg := fixtureConfig(t, server, server)
+			cfg.Machine.ControllerConfig.UpdatePeriodic = 1
 			p := New(cfg)
 			if failure == "activation-failure" {
 				if err := p.Prepare(); err != nil {
@@ -140,7 +136,7 @@ func TestManagedRoutingColdStartIsolationRecoveryAndReload(t *testing.T) {
 			eventually(t, func() bool {
 				mu.Lock()
 				defer mu.Unlock()
-				s := statuses["Bearer test"]
+				s := statuses["1"]
 				return s.RoutingVersion == 1 && !s.ListenerReady && s.RoutingError != "" && s.AppliedRoutingRevision == ""
 			})
 			echo := echoServer(t)
@@ -154,7 +150,7 @@ func TestManagedRoutingColdStartIsolationRecoveryAndReload(t *testing.T) {
 			eventually(t, func() bool {
 				mu.Lock()
 				defer mu.Unlock()
-				return statuses["Bearer test"].State == "suspended"
+				return statuses["1"].State == "suspended"
 			})
 			if err := os.WriteFile(filepath.Join(root, "geosite.dat"), data, 0600); err != nil {
 				t.Fatal(err)
@@ -168,7 +164,7 @@ func TestManagedRoutingColdStartIsolationRecoveryAndReload(t *testing.T) {
 			eventually(t, func() bool {
 				mu.Lock()
 				defer mu.Unlock()
-				s := statuses["Bearer test"]
+				s := statuses["1"]
 				return s.ListenerReady && s.RoutingError == "" && s.AppliedRoutingRevision == good.Revision()
 			})
 			if failure == "activation-failure" {
@@ -192,7 +188,9 @@ func TestManagedRoutingColdStartIsolationRecoveryAndReload(t *testing.T) {
 				recovered.Close()
 			}
 			reloadBroken.Store(true)
-			if err := p.Reload(cfg); err == nil {
+			next := *cfg
+			next.LogConfig = &LogConfig{Level: "error"} // Force a core reload and preflight.
+			if err := p.Reload(&next); err == nil {
 				t.Fatal("invalid routing replaced the running instance during reload")
 			}
 			conn.SetDeadline(time.Now().Add(time.Second))

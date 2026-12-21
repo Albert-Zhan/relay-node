@@ -1,5 +1,3 @@
-//go:build with_anytls
-
 package anytls
 
 import (
@@ -7,10 +5,10 @@ import (
 	"sync"
 	"time"
 
-	anysession "github.com/anytls/sing-anytls/session"
 	sbuf "github.com/sagernet/sing/common/buf"
 	M "github.com/sagernet/sing/common/metadata"
-	"github.com/sagernet/sing/common/uot"
+	N "github.com/sagernet/sing/common/network"
+
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/buf"
 	xnet "github.com/xtls/xray-core/common/net"
@@ -20,22 +18,16 @@ import (
 	"github.com/xtls/xray-core/transport"
 )
 
-func (s *Server) handleUDP(parent context.Context, stream *anysession.Stream, version2 bool, dispatcher routing.Dispatcher) {
+func (s *Server) handleUDP(parent context.Context, uconn N.PacketConn, dispatcher routing.Dispatcher) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	stop := context.AfterFunc(ctx, func() { stream.SetDeadline(time.Now()) })
+	stop := context.AfterFunc(ctx, func() { uconn.SetDeadline(time.Now()) })
 	defer stop()
-	request := uot.Request{}
-	stream.SetReadDeadline(time.Now().Add(s.policy.ForLevel(0).Timeouts.Handshake))
-	if version2 {
-		r, err := uot.ReadRequest(stream)
-		if err != nil {
-			return
-		}
-		request = *r
-	}
-	uconn := uot.NewConn(stream, request)
-	flows := map[M.Socksaddr]*transport.Link{}
+	const maxFlows = 64
+	flows := make(map[M.Socksaddr]*transport.Link)
+	// One completion per registered flow, including during shutdown. Only
+	// the request loop mutates flows, so no map lock is held across I/O.
+	retired := make(chan M.Socksaddr, maxFlows)
 	var responses sync.WaitGroup
 	var writeMu sync.Mutex
 	defer func() {
@@ -47,10 +39,12 @@ func (s *Server) handleUDP(parent context.Context, stream *anysession.Stream, ve
 		responses.Wait()
 	}()
 	idle := s.policy.ForLevel(session.InboundFromContext(ctx).User.Level).Timeouts.ConnectionIdle
-	stream.SetReadDeadline(time.Time{})
+
 	timer := signal.CancelAfterInactivity(ctx, cancel, idle)
 	defer timer.SetTimeout(0)
-	buffer := sbuf.NewSize(65535)
+	// UoT validates the declared length before reading into the buffer.
+	// Reserve only what Xray can forward, even on long-lived idle streams.
+	buffer := sbuf.NewSize(buf.Size)
 	defer buffer.Release()
 	for {
 		buffer.Reset()
@@ -68,11 +62,16 @@ func (s *Server) handleUDP(parent context.Context, stream *anysession.Stream, ve
 		if err != nil {
 			return
 		}
+		// A denied or expired target must go back through admission and
+		// routing on its next packet. It no longer consumes one of the slots.
+		for len(retired) > 0 {
+			delete(flows, <-retired)
+		}
 		link := flows[destination]
 		if link == nil {
 			// Route every destination separately; a shared UDP link would let later
 			// packets bypass target rules and select the first target's outbound.
-			if len(flows) >= 64 {
+			if len(flows) >= maxFlows {
 				return
 			}
 			flowCtx := session.SubContextFromMuxInbound(ctx)
@@ -86,6 +85,10 @@ func (s *Server) handleUDP(parent context.Context, stream *anysession.Stream, ve
 			responses.Add(1)
 			go func(link *transport.Link, source M.Socksaddr) {
 				defer responses.Done()
+				defer func() {
+					common.Interrupt(link.Writer)
+					retired <- source
+				}()
 				for {
 					packets, readErr := link.Reader.ReadMultiBuffer()
 					for _, packet := range packets {
@@ -94,7 +97,10 @@ func (s *Server) handleUDP(parent context.Context, stream *anysession.Stream, ve
 							from = M.ParseSocksaddr(packet.UDP.NetAddr())
 						}
 						writeMu.Lock()
-						writeErr := uconn.WritePacket(sbuf.As(packet.Bytes()), from)
+						out := sbuf.NewSize(int(packet.Len()) + 512)
+						out.Resize(512, 0)
+						out.Write(packet.Bytes())
+						writeErr := uconn.WritePacket(out, from)
 						writeMu.Unlock()
 						timer.Update()
 						packet.Release()
@@ -111,7 +117,9 @@ func (s *Server) handleUDP(parent context.Context, stream *anysession.Stream, ve
 		packet := buf.NewWithSize(int32(buffer.Len()))
 		packet.Write(buffer.Bytes())
 		if err := link.Writer.WriteMultiBuffer(buf.MultiBuffer{packet}); err != nil {
-			return
+			// A concurrent route rejection can race this write. Drop this
+			// datagram only; the reply worker will retire its destination.
+			common.Interrupt(link.Reader)
 		}
 	}
 }

@@ -16,8 +16,10 @@ import (
 	"github.com/Albert-Zhan/relay-node/common/egress"
 )
 
-// APIClient talks to one RelayPanel node using its own credential.
+// APIClient scopes machine credentials to discovery or one assigned node.
 type APIClient struct {
+	link          *ControlLink
+	MachineID     int
 	requestScope  context.Context
 	state         *clientState
 	initErr       error
@@ -30,6 +32,8 @@ type APIClient struct {
 }
 
 type clientState struct {
+	snapshots    map[string]controlSnapshot
+	checked      map[string]time.Time
 	onlineMu     sync.Mutex
 	onlineAfter  *api.OnlineUser
 	mu           sync.RWMutex
@@ -46,13 +50,14 @@ func New(apiConfig *api.Config) *APIClient {
 	}
 	client := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	// Read local rule list
-	localRuleList, initErr := api.ReadLocalRules(apiConfig.RuleListPath)
+	localRuleList, localRuleErr := api.ReadLocalRules(apiConfig.RuleListPath)
 	if len(apiConfig.PanelIPs) > 0 {
-		initErr = errors.Join(initErr, pinPanelTransport(client, apiConfig))
+		localRuleErr = errors.Join(localRuleErr, pinPanelTransport(client, apiConfig))
 	}
 
 	return &APIClient{
-		initErr:       initErr,
+		initErr:       localRuleErr,
+		MachineID:     apiConfig.MachineID,
 		state:         &clientState{},
 		client:        client,
 		NodeID:        apiConfig.NodeID,
@@ -83,7 +88,11 @@ func (c *APIClient) fetch(path, resource, unchanged string, query url.Values) (*
 	if !response.OK || len(response.Data) == 0 || string(response.Data) == "null" {
 		return nil, "", errors.New("missing panel response data")
 	}
-	return &response, respHeaders.Get("ETag"), nil
+	tag := respHeaders.Get("ETag")
+	if resource == "node" || resource == "users" {
+		c.remember(path, tag, response.Data)
+	}
+	return &response, tag, nil
 }
 
 func (c *APIClient) report(path string, rows any) error {
@@ -105,6 +114,9 @@ func (c *APIClient) nodeQuery() url.Values { return url.Values{"node_id": {strco
 // GetNodeInfo fetches the node configuration from RelayPanel.
 func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_node") }()
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 	response, tag, err := c.fetch(fmt.Sprintf("/api/node/v1/nodes/%d/info", c.NodeID), "node", api.NodeNotModified, nil)
 	if err != nil {
 		return nil, err
@@ -142,6 +154,9 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 // GetUserList fetches the authorized users of this node.
 func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_users") }()
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 	response, tag, err := c.fetch("/api/node/v1/users", "users", api.UserNotModified, c.nodeQuery())
 	if err != nil {
 		return nil, err
@@ -172,6 +187,9 @@ func (c *APIClient) ReportNodeOnlineUsers(onlineUserList *[]api.OnlineUser) (err
 // GetNodeRule loads structured audit rules alongside local rules.
 func (c *APIClient) GetNodeRule() (result *[]api.DetectRule, err error) {
 	defer func() { err = api.WrapPanelError(err, c.NodeID, "fetch_rules") }()
+	if c.initErr != nil {
+		return nil, c.initErr
+	}
 	ruleList := append([]api.DetectRule{}, c.LocalRuleList...)
 	auditVersion := c.auditVersion()
 	query := c.nodeQuery()
@@ -274,6 +292,7 @@ func (c *APIClient) InvalidateCache() {
 	c.state.mu.Lock()
 	defer c.state.mu.Unlock()
 	clear(c.eTags)
+	clear(c.state.snapshots)
 }
 func (c *APIClient) etag(key string) string {
 	c.state.mu.RLock()

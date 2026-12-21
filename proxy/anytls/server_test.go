@@ -1,5 +1,3 @@
-//go:build with_anytls
-
 package anytls
 
 import (
@@ -10,7 +8,6 @@ import (
 	"time"
 
 	anytls "github.com/anytls/sing-anytls"
-	"github.com/anytls/sing-anytls/padding"
 	"github.com/sagernet/sing/common/logger"
 	M "github.com/sagernet/sing/common/metadata"
 	xnet "github.com/xtls/xray-core/common/net"
@@ -48,7 +45,6 @@ func (c fragmentedConn) Write(b []byte) (int, error) {
 
 func TestFragmentedAuthenticationAndCredentialRevocation(t *testing.T) {
 	s := &Server{users: map[string]*protocol.MemoryUser{}, passwords: map[[32]byte]*protocol.MemoryUser{}, connections: map[*connection]bool{}, policy: testPolicy{}}
-	padding.UpdatePaddingScheme(padding.DefaultPaddingScheme, &s.padding)
 	user := &protocol.MemoryUser{Email: "node|user|1", Account: &MemoryAccount{Password: "test-password"}}
 	if err := s.AddUser(t.Context(), user); err != nil {
 		t.Fatal(err)
@@ -80,6 +76,28 @@ func TestFragmentedAuthenticationAndCredentialRevocation(t *testing.T) {
 	if _, err := io.ReadFull(conn, buffer); err != nil || string(buffer) != "ping" {
 		t.Fatalf("fragmented authentication: %q %v", buffer, err)
 	}
+	s.mu.Lock()
+	original := s.active[user]
+	s.mu.Unlock()
+	other := &protocol.MemoryUser{Email: "node|other|2", Account: &MemoryAccount{Password: "other-password"}}
+	if err := s.AddUser(t.Context(), other); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveUser(t.Context(), other.Email); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	retained := original != nil && s.active[user] == original && len(s.active) == 1
+	s.mu.Unlock()
+	if !retained {
+		t.Fatal("unrelated credential change replaced an active inbound")
+	}
+	if _, err := conn.Write([]byte("pong")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(conn, buffer); err != nil || string(buffer) != "pong" {
+		t.Fatalf("existing session interrupted: %v", err)
+	}
 	if err := s.RemoveUser(t.Context(), user.Email); err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +105,12 @@ func TestFragmentedAuthenticationAndCredentialRevocation(t *testing.T) {
 	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("revoked TLS session stayed open")
+	}
+	s.mu.Lock()
+	leaked := len(s.active) + len(s.connections)
+	s.mu.Unlock()
+	if leaked != 0 {
+		t.Fatal("closed connection retained")
 	}
 	if s.GetUsersCount(t.Context()) != 0 {
 		t.Fatal("revoked user retained")

@@ -4,6 +4,7 @@
 package trafficqueue
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -21,6 +23,7 @@ import (
 var ErrFull = errors.New("traffic queue capacity reached")
 
 type Queue struct {
+	nodes      atomic.Int64
 	db         *sql.DB
 	lock       *os.File
 	limit      int64
@@ -82,7 +85,7 @@ func Open(directory string, limit int64, auditLimits ...int64) (*Queue, error) {
 		return nil, errors.New("unsupported traffic database format")
 	}
 
-	for _, statement := range []string{"PRAGMA busy_timeout=5000", "PRAGMA journal_mode=WAL", "PRAGMA synchronous=FULL", "PRAGMA wal_autocheckpoint=256", "PRAGMA journal_size_limit=8388608", fmt.Sprintf("PRAGMA max_page_count=%d", (2*(limit+auditLimit)+(16<<20))/4096)} {
+	for _, statement := range []string{"PRAGMA busy_timeout=5000", "PRAGMA journal_mode=WAL", "PRAGMA synchronous=FULL", "PRAGMA wal_autocheckpoint=256", "PRAGMA journal_size_limit=8388608", pageLimit(limit, auditLimit)} {
 		if _, err = db.Exec(statement); err != nil {
 			q.Close()
 			return nil, err
@@ -152,12 +155,8 @@ func (q *Queue) Enqueue(identity, mode string, rows []api.UserTraffic) error {
 		return err
 	}
 	defer tx.Rollback()
-	var count, used int64
-	if err = tx.QueryRow("SELECT items,storage_bytes FROM queue_usage WHERE kind='traffic' AND identity=''").Scan(&count, &used); err != nil {
+	if err = q.reserve(tx, "traffic", identity, 1, int64(len(payload)), q.limit); err != nil {
 		return err
-	}
-	if count >= 100000 || used+int64(len(payload)) > q.limit {
-		return ErrFull
 	}
 	_, err = tx.Exec("INSERT INTO batches(identity,batch_id,mode,payload,bytes,traffic_bytes,created_at) VALUES(?,?,?,?,?,?,?)", identity, uuid.NewV4().String(), mode, payload, len(payload), up+down, time.Now().Unix())
 	if err != nil {
@@ -219,7 +218,33 @@ func Identity(host string, nodeID int) string {
 	return fmt.Sprintf("%s|%d", strings.TrimSuffix(host, "/"), nodeID)
 }
 
-func (q *Queue) Purge(identity string) error {
-	_, err := q.db.Exec("DELETE FROM batches WHERE identity=?", identity)
-	return err
+// The single SQLite connection serializes limit changes with enqueue transactions.
+// Shrinking limits never evicts existing rows; new writes wait for acknowledgements.
+func (q *Queue) SetLimits(traffic, audit int64) error {
+	if traffic <= 0 || audit <= 0 {
+		return errors.New("invalid queue limit")
+	}
+	conn, err := q.db.Conn(context.Background())
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if traffic == q.limit && audit == q.auditLimit {
+		return nil
+	}
+	if _, err = conn.ExecContext(context.Background(), pageLimit(traffic, audit)); err != nil {
+		return err
+	}
+	q.limit, q.auditLimit = traffic, audit
+	return nil
+}
+
+func pageLimit(traffic, audit int64) string {
+	return fmt.Sprintf("PRAGMA max_page_count=%d", (2*(traffic+audit)+(16<<20))/4096)
+}
+
+func (q *Queue) PendingItems(ctx context.Context) (int64, error) {
+	var n int64
+	err := q.db.QueryRowContext(ctx, "SELECT COALESCE(SUM(items),0) FROM queue_usage WHERE identity=''").Scan(&n)
+	return n, err
 }

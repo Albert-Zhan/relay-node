@@ -7,6 +7,7 @@ import (
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/common/egress"
+	"github.com/Albert-Zhan/relay-node/common/poll"
 )
 
 type routingActivationError struct{ error }
@@ -112,7 +113,7 @@ func (c *Controller) syncRouting() {
 func (c *Controller) runEgress() {
 	defer c.wg.Done()
 	interval := time.Duration(max(15, c.config.UpdatePeriodic)) * time.Second
-	schedule := newPollSchedule(interval, c.Identity()+"|egress")
+	schedule := poll.New(interval, c.Identity()+"|egress")
 	defer schedule.Stop()
 	type pendingResult struct {
 		result  egress.ProbeResult

@@ -34,7 +34,7 @@ func TestManagedTrafficIdentityAndConflict(t *testing.T) {
 		fmt.Fprintf(w, `{"ok":true,"batch_id":%q}`, id)
 	}))
 	defer server.Close()
-	client := New(&api.Config{APIHost: server.URL, Key: "secret"})
+	client := New(&api.Config{MachineID: 7, APIHost: server.URL, Key: "secret"})
 	if err := client.ReportTrafficBatch(id, []api.UserTraffic{{UID: 1, Upload: 7}}); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestManagedTrafficPreservesCollectionTime(t *testing.T) {
 		fmt.Fprint(w, `{"ok":true,"batch_id":"timed-batch"}`)
 	}))
 	defer server.Close()
-	c := New(&api.Config{APIHost: server.URL, Key: "secret"})
+	c := New(&api.Config{MachineID: 7, APIHost: server.URL, Key: "secret"})
 	for range 2 {
 		if err := c.ReportTrafficBatchAt("timed-batch", []api.UserTraffic{{UID: 1, Upload: 7}}, at); err != nil {
 			t.Fatal(err)

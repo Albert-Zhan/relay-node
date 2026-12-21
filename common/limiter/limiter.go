@@ -40,21 +40,28 @@ type device struct {
 type reservation struct{ cancel func() }
 
 type InboundInfo struct {
-	mu         sync.Mutex
-	users      map[string]UserInfo
-	buckets    map[string]*rate.Limiter
-	nodeBucket *rate.Limiter
-	devices    map[string]map[string]*device
-	global     *GlobalDeviceLimitConfig
-	redis      *redis.Client
-	cancel     context.CancelFunc
-	done       chan struct{}
-	closed     bool
+	mu          sync.Mutex
+	users       map[string]UserInfo
+	buckets     map[string]*rate.Limiter
+	nodeBucket  *rate.Limiter
+	devices     map[string]map[string]*device
+	occupied    map[string]int // distinct IPs with at least one active or pending reservation
+	global      *GlobalDeviceLimitConfig
+	redis       *redis.Client
+	releasePool func() error
+	cancel      context.CancelFunc
+	done        chan struct{}
+	closed      bool
 }
 
-type Limiter struct{ InboundInfo *sync.Map }
+type Limiter struct {
+	InboundInfo *sync.Map
+	poolMu      sync.Mutex
+	pools       map[redisEndpoint]*sharedRedis
+	machine     *rate.Limiter
+}
 
-func New() *Limiter { return &Limiter{InboundInfo: new(sync.Map)} }
+func New() *Limiter { return &Limiter{InboundInfo: new(sync.Map), machine: newBucket(0)} }
 
 func newBucket(limit uint64) *rate.Limiter {
 	if limit == 0 {
@@ -105,6 +112,7 @@ func (l *Limiter) AddInboundLimiter(tag string, nodeLimit uint64, users *[]api.U
 		buckets:    make(map[string]*rate.Limiter, len(*users)),
 		nodeBucket: newBucket(nodeLimit),
 		devices:    make(map[string]map[string]*device),
+		occupied:   make(map[string]int),
 	}
 	for _, u := range *users {
 		key := userKey(tag, u)
@@ -120,14 +128,7 @@ func (l *Limiter) AddInboundLimiter(tag string, nodeLimit uint64, users *[]api.U
 			cfg.LeaseLossPolicy = "allow"
 		}
 		info.global = &cfg
-		info.redis = redis.NewClient(&redis.Options{
-			Network: cfg.RedisNetwork, Addr: cfg.RedisAddr,
-			Username: cfg.RedisUsername, Password: cfg.RedisPassword, DB: cfg.RedisDB,
-			DialTimeout:           time.Duration(cfg.Timeout) * time.Second,
-			ReadTimeout:           time.Duration(cfg.Timeout) * time.Second,
-			WriteTimeout:          time.Duration(cfg.Timeout) * time.Second,
-			ContextTimeoutEnabled: true,
-		})
+		info.redis, info.releasePool = l.borrowRedis(cfg)
 		ctx, cancel := context.WithCancel(context.Background())
 		info.cancel, info.done = cancel, make(chan struct{})
 		go info.refreshLeases(ctx)
@@ -205,10 +206,8 @@ func (info *InboundInfo) pruneBucket(email string) {
 	if _, exists := info.users[email]; exists {
 		return
 	}
-	for _, d := range info.devices[email] {
-		if d.active+d.pending > 0 {
-			return
-		}
+	if info.occupied[email] != 0 {
+		return
 	}
 	delete(info.buckets, email)
 }
@@ -241,8 +240,8 @@ func (info *InboundInfo) close() error {
 		info.cancel()
 		<-info.done
 	}
-	if info.redis != nil {
-		return info.redis.Close()
+	if info.releasePool != nil {
+		return info.releasePool()
 	}
 	return nil
 }
@@ -278,16 +277,12 @@ func (l *Limiter) AcquireWithCancel(ctx context.Context, tag, email, ip string, 
 	}
 	d := ips[ip]
 	if d == nil || d.active+d.pending == 0 {
-		count := 0
-		for _, other := range ips {
-			if other.active+other.pending > 0 {
-				count++
-			}
-		}
-		if user.DeviceLimit > 0 && count >= user.DeviceLimit {
+		// The two-minute reporting history is not part of admission.
+		if user.DeviceLimit > 0 && info.occupied[email] >= user.DeviceLimit {
 			info.mu.Unlock()
 			return nil, nil, errors.New("local device limit reached")
 		}
+		info.occupied[email]++
 		if d == nil {
 			d = &device{uid: user.UID}
 			ips[ip] = d
@@ -295,7 +290,7 @@ func (l *Limiter) AcquireWithCancel(ctx context.Context, tag, email, ip string, 
 	}
 	d.pending++
 	epoch := d.epoch
-	buckets := []*rate.Limiter{info.nodeBucket, info.buckets[email]}
+	buckets := []*rate.Limiter{info.nodeBucket, info.buckets[email], l.machine}
 	info.mu.Unlock()
 	admitted := false
 	defer func() {
@@ -303,6 +298,7 @@ func (l *Limiter) AcquireWithCancel(ctx context.Context, tag, email, ip string, 
 			info.mu.Lock()
 			defer info.mu.Unlock()
 			d.pending--
+			info.releaseIP(email, d)
 			if d.pending == 0 && d.active == 0 && d.lastSeen.IsZero() {
 				delete(ips, ip)
 				if len(ips) == 0 {
@@ -386,12 +382,24 @@ func (l *Limiter) AcquireWithCancel(ctx context.Context, tag, email, ip string, 
 			info.mu.Lock()
 			defer info.mu.Unlock()
 			d.active--
+			info.releaseIP(email, d)
 			delete(d.reservations, r)
 			d.lastSeen = time.Now()
 			info.pruneBucket(email)
 		})
 	}
 	return buckets, release, nil
+}
+
+// Caller holds mu. A pending admission becoming active keeps its slot.
+func (info *InboundInfo) releaseIP(email string, d *device) {
+	if d.active+d.pending != 0 {
+		return
+	}
+	info.occupied[email]--
+	if info.occupied[email] == 0 {
+		delete(info.occupied, email)
+	}
 }
 
 // GetOnlineDevice snapshots active IPs and IPs seen in the last two minutes.

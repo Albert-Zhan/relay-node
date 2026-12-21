@@ -16,8 +16,9 @@ const (
 
 // Config API config
 type Config struct {
+	PanelIPs     []netip.Addr
+	MachineID    int
 	APIHost      string
-	PanelIPs     []netip.Addr // Resolved addresses verified by the process license.
 	NodeID       int
 	Key          string
 	Timeout      int

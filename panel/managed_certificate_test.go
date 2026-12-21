@@ -62,7 +62,7 @@ func TestManagedCertificateWaitsWithoutBlockingOtherNodes(t *testing.T) {
 		case "/api/node/v1/users":
 			json.MarshalWrite(w, map[string]any{"ok": true, "data": []any{map[string]any{"id": 1, "uuid": testUUID}}})
 		case "/api/node/v1/certificate":
-			if r.Header.Get("Authorization") != "Bearer test" || r.URL.RawQuery != "" {
+			if r.Header.Get("Authorization") != "Bearer "+testMachineToken || r.URL.RawQuery != "" {
 				t.Error("certificate credentials exposed in query")
 			}
 			if !ready.Load() {
@@ -84,12 +84,8 @@ func TestManagedCertificateWaitsWithoutBlockingOtherNodes(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	cfg := runtimeConfig(server.URL)
-	cfg.NodesConfig[0].ControllerConfig.UpdatePeriodic = 1
-	second := runtimeConfig(server.URL).NodesConfig[0]
-	second.ApiConfig.NodeID = 2
-	second.ControllerConfig.UpdatePeriodic = 1
-	cfg.NodesConfig = append(cfg.NodesConfig, second)
+	cfg := fixtureConfig(t, server, server)
+	cfg.Machine.ControllerConfig.UpdatePeriodic = 1
 	p := New(cfg)
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
@@ -120,7 +116,7 @@ func TestReloadWithPendingCertificateKeepsActiveSession(t *testing.T) {
 	t.Setenv("XRAY_LOCATION_CONFIG", t.TempDir())
 	port := availablePort(t)
 	old, _ := panelAPI(t, port)
-	p := New(runtimeConfig(old.URL))
+	p := New(fixtureConfig(t, old))
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +140,9 @@ func TestReloadWithPendingCertificateKeepsActiveSession(t *testing.T) {
 		}
 	}))
 	defer next.Close()
-	if err := p.Reload(runtimeConfig(next.URL)); err == nil || !strings.Contains(err.Error(), "certificate") {
+	candidate := fixtureConfig(t, next)
+	candidate.StateDir = p.panelConfig.StateDir
+	if err := p.Reload(candidate); err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Fatalf("reload must reject a missing certificate: %v", err)
 	}
 	conn.SetDeadline(time.Now().Add(time.Second))

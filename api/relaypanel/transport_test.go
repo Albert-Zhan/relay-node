@@ -13,7 +13,7 @@ import (
 func TestNodeRequestsShareBearerAndRejectRedirects(t *testing.T) {
 	paths := map[string]int{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer test-secret" || r.URL.Query().Has("key") {
+		if r.Header.Get("X-Relay-Machine") != "7" || r.Header.Get("X-Relay-Node") != "7" || r.Header.Get("Authorization") != "Bearer test-secret" || r.URL.Query().Has("key") {
 			t.Error("unexpected credential transport")
 		}
 		if r.URL.Path != "/api/node/v1/nodes/7/info" && r.URL.Query().Get("node_id") != "7" {
@@ -35,7 +35,7 @@ func TestNodeRequestsShareBearerAndRejectRedirects(t *testing.T) {
 		http.Redirect(w, r, "/redirected", http.StatusTemporaryRedirect)
 	}))
 	defer srv.Close()
-	c := New(&api.Config{APIHost: srv.URL, NodeID: 7, Key: "test-secret"})
+	c := New(&api.Config{MachineID: 7, APIHost: srv.URL, NodeID: 7, Key: "test-secret"})
 	_, info := c.GetNodeInfo()
 	_, users := c.GetUserList()
 	_, rules := c.GetNodeRule()
@@ -63,7 +63,7 @@ func TestOnlyExplicitSuspensionStopsNode(t *testing.T) {
 		{`{"code":"node_unavailable"}junk`, false},
 	} {
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(403); w.Write([]byte(tc.body)) }))
-		c := New(&api.Config{APIHost: s.URL, NodeID: 1, Key: "test"})
+		c := New(&api.Config{MachineID: 7, APIHost: s.URL, NodeID: 1, Key: "test"})
 		_, err := c.GetUserList()
 		s.Close()
 		var pause *api.NodeUnavailableError

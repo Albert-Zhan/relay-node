@@ -18,10 +18,10 @@ func TestDeniedRedisLeaseStopsRealVLESSConnection(t *testing.T) {
 	port := availablePort(t)
 	server, _ := panelAPI(t, port)
 	store := miniredis.RunT(t)
-	cfg := runtimeConfig(server.URL)
+	cfg := fixtureConfig(t, server)
 	global := &limiter.GlobalDeviceLimitConfig{Enable: true, Namespace: "lease-policy", RedisAddr: store.Addr(),
 		Timeout: 1, Expiry: 3, LeaseLossPolicy: "disconnect"}
-	cfg.NodesConfig[0].ControllerConfig.GlobalDeviceLimitConfig = global
+	cfg.Machine.ControllerConfig.GlobalDeviceLimitConfig = global
 	p := New(cfg)
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestProcessLifetimeCancellationStopsActiveProxy(t *testing.T) {
 	server, state := panelAPI(t, port)
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
-	p := NewWithContext(ctx, runtimeConfig(server.URL))
+	p := NewWithContext(ctx, fixtureConfig(t, server))
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestLicenseRevocationAfterRollbackPreservesTraffic(t *testing.T) {
 	echo := echoServer(t)
 	port := availablePort(t)
 	srv, state := panelAPI(t, port)
-	cfg := runtimeConfig(srv.URL)
+	cfg := fixtureConfig(t, srv)
 	cfg.StateDir = t.TempDir()
 	active, revoke := context.WithCancelCause(t.Context())
 	defer revoke(nil)
@@ -105,6 +105,7 @@ func TestLicenseRevocationAfterRollbackPreservesTraffic(t *testing.T) {
 	defer p.Close()
 	occupied := echo.Addr().(*net.TCPAddr).Port
 	state.port.Store(int32(occupied))
+	cfg.ConnectionConfig = &ConnectionConfig{Handshake: 9}
 	if err := p.Reload(cfg); err == nil || !p.Running {
 		t.Fatal("failed activation did not restore the original listener")
 	}

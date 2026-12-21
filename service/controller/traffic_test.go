@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
 	"testing"
 
 	"github.com/Albert-Zhan/relay-node/api"
@@ -27,7 +28,7 @@ func (f *fakeAPI) ReportTrafficBatch(_ string, b []api.UserTraffic) error {
 	return nil
 }
 func (*fakeAPI) Describe() api.ClientInfo                { return api.ClientInfo{} }
-func (*fakeAPI) GetNodeRule() (*[]api.DetectRule, error) { return nil, nil }
+func (*fakeAPI) GetNodeRule() (*[]api.DetectRule, error) { return nil, errors.New(api.RuleNotModified) }
 func (*fakeAPI) ReportIllegal(*[]api.DetectResult) error { return nil }
 
 func trafficController(t *testing.T) (*Controller, stats.Counter, *fakeAPI) {
@@ -44,6 +45,12 @@ func trafficController(t *testing.T) (*Controller, stats.Counter, *fakeAPI) {
 	users := []api.UserInfo{{UID: 1}}
 	c := &Controller{stm: m, config: &Config{}, apiClient: client, userList: &users, Tag: "",
 		trafficUsers: map[string]api.UserInfo{"tag": users[0]}, pending: make(map[int]api.UserTraffic)}
+	q, err := trafficqueue.Open(t.TempDir(), 64<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { q.Close() })
+	c.SetTrafficQueue(q)
 	return c, counter, client
 }
 
@@ -79,7 +86,11 @@ func TestFailedReportsAndRemovedUsersRetainTraffic(t *testing.T) {
 	c.userList = &empty
 	counter.Add(25)
 	c.collectTraffic()
-	if got := c.pending[1].Upload; got != 125 {
+	staged, e := c.trafficQueue.Peek(c.Identity())
+	if e != nil || staged == nil {
+		t.Fatal("missing durable batch", e)
+	}
+	if got := c.pending[1].Upload + staged.Rows[0].Upload; got != 125 {
 		t.Fatalf("pending %d, want 125", got)
 	}
 	client.report = nil
@@ -173,7 +184,7 @@ func TestTrafficBatchLimitsAndPartialFailure(t *testing.T) {
 	if c.flushTraffic() == nil {
 		t.Fatal("failure hidden")
 	}
-	if len(c.pending) != 5001 {
+	if stats, err := c.trafficQueue.Stats(c.Identity()); err != nil || stats.Bytes != 5001*3 || len(c.pending) != 0 {
 		t.Fatalf("acknowledged rows replayed or failed rows lost: %d", len(c.pending))
 	}
 	var up, down int64
@@ -224,6 +235,7 @@ func TestTrafficSnapshotRetainsArrivalsDuringReporting(t *testing.T) {
 		if sent == 0 {
 			c.mu.Lock()
 			row := c.pending[1]
+			row.UID = 1
 			row.Upload += 5
 			c.pending[1] = row
 			c.pending[2] = api.UserTraffic{UID: 2, Upload: 9}
@@ -248,12 +260,17 @@ func TestTrafficSnapshotRetainsArrivalsDuringReporting(t *testing.T) {
 	}
 }
 
-func BenchmarkTrafficFlushMemory(b *testing.B) {
+func BenchmarkTrafficFlushSQLite(b *testing.B) {
 	for _, n := range []int{1000, 10000, 50000} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			q, err := trafficqueue.Open(b.TempDir(), 64<<20)
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer q.Close()
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				c := &Controller{config: &Config{}, pending: make(map[int]api.UserTraffic, n), apiClient: &fakeAPI{report: func(*[]api.UserTraffic) error { return nil }}}
+				c := &Controller{trafficQueue: q, config: &Config{}, pending: make(map[int]api.UserTraffic, n), apiClient: &fakeAPI{report: func(*[]api.UserTraffic) error { return nil }}}
 				for j := 1; j <= n; j++ {
 					c.pending[j] = api.UserTraffic{UID: j, Upload: 1, Download: 1}
 				}
@@ -281,7 +298,7 @@ func BenchmarkUserNotModified(b *testing.B) {
 			for i := range users {
 				users[i] = api.UserInfo{UID: i + 1}
 			}
-			c := &Controller{config: &Config{DisableGetRule: true}, apiClient: &unchangedUserAPI{}, nodeInfo: &api.NodeInfo{Port: 443}, userList: &users}
+			c := &Controller{config: &Config{}, apiClient: &unchangedUserAPI{}, nodeInfo: &api.NodeInfo{Port: 443}, userList: &users}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
@@ -310,7 +327,7 @@ func (f *retryTrafficClient) ReportTrafficBatch(id string, rows []api.UserTraffi
 	return nil
 }
 
-func TestMemoryBatchRetryKeepsIDAndSeparatesNewCounters(t *testing.T) {
+func TestSQLiteBatchRetryKeepsIDAndSeparatesNewCounters(t *testing.T) {
 	c, _, f := trafficController(t)
 	retry := &retryTrafficClient{fakeAPI: f}
 	c.apiClient = retry
