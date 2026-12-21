@@ -1,6 +1,6 @@
 # 漏洞检查
 
-[项目首页](../README.md) · [贡献指南（在线）](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md)
+[项目首页](../README.md) · [贡献指南（在线）](https://github.com/Albert-Zhan/relay-node/blob/licensed/CONTRIBUTING.md)
 
 构建后运行 `bash scripts/security.sh`。脚本使用 govulncheck v1.9.0 扫描二进制符号，也可通过 `GOVULNCHECK=/path/to/govulncheck` 指定已安装版本。结果写入 `dist/security/govulncheck.json`，CI 将其作为产物上传。
 

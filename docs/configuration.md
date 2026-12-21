@@ -4,47 +4,9 @@
 
 主配置使用 `.yml` 或 `.yaml`，接入 RelayPanel 节点 API v1；未知字段会报错。协议和端口由面板下发，本地填写连接信息及可选的进程设置。
 
-## 机器模式
-
-在面板的「节点管理 → 机器管理」创建机器并分配节点。v1.1.0 起，即使只运行一个节点也需要机器凭据。旧配置中的 `NodeID`、`ApiKey`、`Nodes` 和本地 `ConnectionLimits` 会被拒绝。请按[逐台迁移与回滚](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/deploy/node-machine.md)切换。令牌请替换为面板生成的 64 位十六进制字符串。
-
-```yaml
-LicenseCode: "REPLACE_WITH_LICENSE_CODE"
-ApiHost: https://node.example.com
-MachineID: 7
-MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
-```
-
-单机最多分配 256 个节点。每个节点使用独立的监听地址和端口组合。面板的 `GET /api/node/v1/machine` 返回可用的节点 ID 和限制，后续访问每个节点仍须通过归属和来源 IP 校验。支持空分配。首次启动需要成功获取分配列表，运行中遇到网络故障会保留原列表，明确撤权则关闭对应监听。新增节点失败会单独重试。`--check` 仅校验本地配置，`--preflight` 检查面板与已分配节点的配置。
-
-机器模式按每批最多 4 个节点并行获取新增配置，按分配顺序安装监听。撤销多个节点或退出时先关闭该批监听，再将待报流量和审计记录写入本地队列。最后一轮网络上报并发最多 8 路，共用 10 秒超时。超时不清空未确认的批次。迁移到另一台机器前请先停止引入新流量，确认旧机器已完成上报。未确认数据保存在原机，重新分配不会搬迁队列。
-
-## 本机就绪检查
-
-`relay-node version` 输出 `readiness=v1` 表示支持就绪文件。部署模板用 systemd 设置 `RELAY_NODE_READY_DIR=/run/relay-node`。进程每 2 秒原子替换目录中的 `ready` 文件，按顺序写入 PID、已就绪监听数量、期望数量。手动部署可省略此环境变量。目录应由运行用户独占且可写。
-
-面板授权的空分配为 `0 0`，撤权或切换期间为 `0 -1`。分配中有节点启动失败、暂停或等待证书和路由时，就绪数会小于期望数。此状态只反映本机监听情况，业务可用性还需从客户端验证。
-
-## 推送与连接限制
-
-默认每个进程建立一条 WebSocket。顶层 `WebSocket: false` 强制使用 REST。反向代理需转发 `/api/node/v1/events` 的 WebSocket 升级请求和 `Sec-WebSocket-Protocol`。双方协商 `relay.control.v1` 后使用双向通信。旧面板只发送 `refresh` 提示，节点仍通过 REST 获取数据。断线会自动重连。
-
-| 数据 | 双向连接正常时 | 回退方式 |
-| --- | --- | --- |
-| 机器分配、节点配置、用户 | 首次通过 REST 获取。收到通知或到达同步周期后，通过 WebSocket 检查版本。节点配置按顶层字段更新，用户按 ID 新增、替换或删除 | 缺少基线、版本冲突或合并后的摘要不匹配时，通过 REST 获取完整数据 |
-| 审计规则、路由 | 按资源版本检查，仅在变化时传回新快照 | 大消息、超时或断线时走 REST |
-| 运行状态、在线 IP | 等待对应请求的确认。在线 IP 每批最多 1,000 条，确认后才移动游标 | 无法确认时用剩余时间走 REST，失败留待下一轮 |
-| 证书、Geo、探测任务、流量计费、审计记录 | 继续使用 REST | 流量批次 ID 和持久化队列保持不变 |
-
-每个资源距上次 REST 校验达到 5 分钟时，在下次同步用 REST 校验。未改变的版本可以返回 304。WebSocket 单条消息和增量基线各限 256 KiB，更大的用户列表继续走 REST。每条连接同时等待确认的请求最多 8 个，超出后走 REST。等待确认最多 2 秒，且不超过请求超时和剩余上报时间各自的一半。确认超时后该连接暂停发送请求 15 秒，期间使用 REST。明确撤权直接生效。
-
-`UpdatePeriodic` 默认 60 秒。机器发现和节点配置各自合并短时间内的推送，并分别错开最多 500 毫秒发起查询。同一任务两次刷新开始时间至少间隔 1 秒或轮询周期的一半，取较小值。查询期间收到的变更会触发下一轮刷新。流量上报仍按原周期执行。
-
-在面板的「机器管理」设置进程并发、每节点并发、同一面板同一用户跨节点并发、该用户每秒新建数、进程 UDP 会话数。取值 0 到 10000000。限制针对已认证的逻辑转发连接，复用流独立计数，UDP 按转发会话计数。降低限额仅限制新连接。计数仅在本进程共享，不包含未认证的套接字，也不替代跨机器来源 IP 限制。
-
 ## 最小配置
 
-上方[机器模式](#机器模式)示例已包含三个必填字段。请勿将机器令牌提交到版本库。
+从[最小模板](../release/config/config.yml.example)开始。以下字段放在 YAML 顶层。仅允许运行账户读取配置，令牌请保存在加密 Vault 中。
 
 | 字段      | 要求                                                                                     |
 | --------- | ---------------------------------------------------------------------------------------- |
@@ -53,21 +15,52 @@ MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
 | `MachineID` | 机器管理中生成的正整数 ID |
 | `MachineToken` | 对应机器的 64 位十六进制令牌，建议使用引号包裹 |
 
-用户密码、UUID、SS2022 用户密钥及限制由用户接口提供。面板字段见[面板对接](relaypanel.md)。
+### 面板地址与授权
 
-RelayPanel 中转线路可通过 `extensions.relay_node.listen_ip_version=1` 与 `listen_ip` 下发该节点的私网 IPv4 监听地址。该地址优先于本地 `Backend.ListenIP`，只覆盖相应节点入站，不改变 WAN 出站来源。接口和回程由独立的 [RelayForward](https://github.com/Albert-Zhan/relay-forward) Agent 管理；隧道地址未就绪时节点会等待/重试。移除线路后恢复本地监听设置。
+`ApiHost` 的所有 A 和 AAAA 记录都应指向已登记、可直连的面板入口。更换地址时先登记新旧地址，再切换 DNS，重启节点并验证授权，最后移除旧地址。构建参数与重新授权条件见[授权说明](licensing.md)。
+
+## 机器模式
+
+面板所有者在「节点管理 → 机器管理」分配节点。每台机器最多 256 个节点，允许空分配。首次启动必须成功获取分配列表。运行中遇到网络错误会保留原列表，明确撤权时关闭对应监听。每次最多并行获取 4 个新增节点的配置，按分配顺序安装监听，单个失败的节点独立重试。
+
+移除节点或停止进程时，先关闭相应监听，再将待报流量和审计写入本地队列。最后一轮上报最多并发 8 路，共用 10 秒超时。未确认批次留在原机，跨机迁移前请按[升级与回退](deployment.md#升级与回退)核对队列。
+
+## 本机就绪检查
+
+`relay-node version` 输出 `readiness=v1` 表示支持就绪文件。如需就绪文件，在 systemd 单元中设置 `RELAY_NODE_READY_DIR=/run/relay-node`。进程每 2 秒原子替换目录中的 `ready` 文件，按顺序写入 PID、已就绪监听数量、期望数量。独立发布包中的服务单元默认不生成此文件。手动启用时，用 `RuntimeDirectory=relay-node` 创建运行目录，确保服务账户可写且目录由该账户独占。
+
+面板授权的空分配为 `0 0`，撤权或切换期间为 `0 -1`。分配中有节点启动失败、暂停或等待证书和路由时，就绪数会小于期望数。此状态只反映本机监听情况，业务可用性还需从客户端验证。
+
+## 推送与连接限制
+
+默认每个进程建立一条 WebSocket。顶层 `WebSocket: false` 强制使用 REST。反向代理需转发 `/api/node/v1/events` 的 WebSocket 升级请求和 `Sec-WebSocket-Protocol`。双方协商 `relay.control.v1` 后使用双向通信。若仅收到 `refresh` 提示，节点通过 REST 获取数据。断线会自动重连。
+
+| 数据 | 双向连接正常时 | 回退方式 |
+| --- | --- | --- |
+| 机器分配、节点配置、用户 | 首次通过 REST 获取。收到通知或到达同步周期后，通过 WebSocket 检查版本。节点配置按顶层字段更新，用户按 ID 新增、替换或删除 | 缺少基线、版本冲突或合并后的摘要不匹配时，通过 REST 获取完整数据 |
+| 审计规则、路由 | 按资源版本检查，仅在变化时传回新快照 | 大消息、超时或断线时走 REST |
+| 运行状态、在线 IP | 等待对应请求的确认。在线 IP 每批最多 1,000 条，确认后才移动游标 | 无法确认时用剩余时间走 REST，失败留待下一轮 |
+| 证书、Geo、探测任务、流量计费、审计记录 | 继续使用 REST | 流量批次 ID 和持久化队列保持不变 |
+
+支持版本检查的资源距上次 REST 校验满 5 分钟后，在下一轮同步中通过 REST 复核。未改变的版本可以返回 304。WebSocket 单条消息和增量基线各限 256 KiB，更大的用户列表继续走 REST。每条连接同时等待确认的请求最多 8 个，超出后走 REST。等待确认最多 2 秒，且不超过请求超时和剩余上报时间各自的一半。确认超时后该连接暂停发送请求 15 秒，期间使用 REST。明确撤权直接生效。
+
+`UpdatePeriodic` 默认 60 秒。节点按通知中的节点和资源范围刷新。机器发现和节点配置各自合并短时间内的推送，并分别错开最多 500 毫秒发起查询。同一任务两次刷新开始时间至少间隔 1 秒或轮询周期的一半，取较小值。查询期间收到的变更会触发下一轮刷新。流量上报仍按原周期执行。
+
+在面板的「机器管理」设置进程并发、每节点并发、同一面板同一用户跨节点并发、该用户每秒新建数、进程 UDP 会话数。取值 0 到 10000000，0 表示不限。限制针对已认证的逻辑转发连接，复用流独立计数，UDP 按转发会话计数。降低限额仅限制新连接。计数仅在本进程共享，不包含未认证的套接字，也不替代跨机器来源 IP 限制。
 
 ## 多节点
 
-在面板中将节点分配到同一台机器。新增、移除和限额更新无需重写本机配置。
+新增、移除节点和更新机器限额无需重写本机配置。
 
 `Backend` 是进程级设置，对所有节点生效。同一地址、端口和网络（TCP 或 UDP）不能重复占用，通配监听会覆盖对应端口的具体地址。不同隧道 IP 可以复用端口。SS2022 默认同时占用 TCP 和 UDP，HY2 只占用 UDP。每个普通 TLS 节点独立绑定面板证书。
 
-内部入站和默认出站标签按面板地址与 NodeID 生成，协议、监听地址、端口和密钥变更不会改变标签。升级前若本地路由使用了旧的“协议_IP_端口”标签，请先调整。新标签为 `relay-node-` 加上 `ApiHost|NodeID` 的 SHA-256 前 16 字节的小写十六进制，ApiHost 不含末尾斜杠。面板托管分流自动使用新标签，无需调整。
+RelayPanel 中转线路可通过 `extensions.relay_node.listen_ip_version=1` 与 `listen_ip` 下发该节点的私网 IPv4 监听地址。该地址优先于本地 `Backend.ListenIP`，只覆盖相应节点入站，不改变 WAN 出站来源。接口和回程由独立的 [RelayForward](https://github.com/Albert-Zhan/relay-forward) Agent 管理；隧道地址未就绪时节点会等待/重试。移除线路后恢复本地监听设置。
+
+内部入站和默认出站标签按面板地址与 NodeID 生成，协议、监听地址、端口和密钥变更不会改变标签。标签为 `relay-node-` 加上 `ApiHost|NodeID` 的 SHA-256 前 16 字节的小写十六进制，ApiHost 不含末尾斜杠。面板托管分流自动使用该标签。
 
 ## 后端参数
 
-以下参数都可省略，需要时在 `Backend` 中填写。
+以下参数都可省略，需要时在 `Backend` 中填写，见[完整模板](../release/config/config.full.yml.example)。
 
 | 参数                                 | 默认值 / 用途                                                                                 |
 | ------------------------------------ | --------------------------------------------------------------------------------------------- |
@@ -84,26 +77,13 @@ RelayPanel 中转线路可通过 `extensions.relay_node.listen_ip_version=1` 与
 | `GlobalDeviceLimitConfig`            | 可选 Redis 跨节点来源 IP 限制                                                                 |
 | `EnableFallback` / `FallBackConfigs` | 可选 VLESS / Trojan 回落，需要匹配传输与核心限制                                              |
 
-`Log`、`ConnectionConfig` 和核心 JSON 文件路径放在顶层：
-
-```yaml
-LicenseCode: "REPLACE_WITH_LICENSE_CODE"
-ApiHost: https://panel.example.com
-MachineID: 1
-MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
-Log:
-  Level: warning
-# 使用面板托管分流时无需填写以下路径。
-# DnsConfigPath: dns.json
-# RouteConfigPath: route.json
-# OutboundConfigPath: custom_outbound.json
-```
+`Log`、`ConnectionConfig` 和核心 JSON 文件路径放在顶层。使用面板托管分流时，先核对[配置互斥条件](#面板托管出站与分流)。
 
 核心日志默认 `warning`；`AccessPath` / `ErrorPath` 默认空。`ConnectionConfig` 默认 `Handshake: 4`、`ConnIdle: 30`、`UplinkOnly: 2`、`DownlinkOnly: 4`（秒），`BufferSize: 64`（KiB）。未填写的字段使用默认值，明确填写的 `0` 原样传给核心。`InboundConfigPath` / `OutboundConfigPath` 可读取 Xray 入站 / 出站数组，它们由运维者管理，不是面板节点的覆盖配置。
 
 ## TLS 证书
 
-普通 TLS 节点必须在 RelayPanel 绑定覆盖 SNI 的证书。旧配置中的 `Backend.CertConfig` 会被拒绝。证书下载、缓存和更新见[证书管理](certificates.md)。
+普通 TLS 节点必须在 RelayPanel 绑定覆盖 SNI 的证书。证书下载、缓存和更新见[证书管理](certificates.md)。
 
 ## 面板限速与来源 IP 限制
 
@@ -113,9 +93,7 @@ Log:
 
 AnyTLS 的每条 TCP 逻辑流和每个 UDP 目标都经过 Xray 调度器的准入、路由和计量。同一用户在不同节点使用的带宽分别计算，`MaxUserConnections` 只限制并发数。来源 IP 以调度器收到的地址为准。本地在线上报包含活跃 IP 和最近两分钟的历史 IP，最后一个连接关闭且没有待准入连接时即释放本地名额。跨节点 Redis 租约在停止续约后按 `Expiry` 过期。
 
-升级前请删除旧配置中的 `Backend.AutoSpeedLimitConfig` 整段，再运行 `relay-node -c config.yml --check`。保留旧字段会导致配置校验失败。仅使用面板限速的节点无需改动。
-
-跨节点限制来源 IP 数时，各节点需使用同一 Redis 和命名空间。
+跨节点限制来源 IP 数时，各节点需使用同一 Redis 和命名空间。以下片段合入现有配置，若已有 `Backend`，只添加其中的 `GlobalDeviceLimitConfig`。
 
 ```yaml
 Backend:
@@ -143,7 +121,6 @@ Redis 的 `Timeout` 为秒且必须 >0，`Expiry` 至少 3 秒。还可设置 `R
 `StateDir` 默认使用配置目录的 `data/`（可由 `RELAY_NODE_STATE_DIR` 环境变量提供默认路径）；`TrafficQueueLimitMiB` 默认 256，范围 16–4096。相对目录相对于主配置文件，运行账户需有写权限。详见[计量与运行状态](reliability.md)。
 
 `AuditQueueLimitMiB` 默认 64，范围 16–1024，独立限制审计事件正文容量；与流量队列共用 `StateDir`，详见[访问审计](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/detection.md)。
-
 
 ## 面板托管出站与分流
 

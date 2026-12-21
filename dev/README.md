@@ -23,6 +23,7 @@ go run ./tools/mocklicense -key-file "$dir/key"
 终端三设置公钥后运行节点。
 
 ```bash
+export RELAY_NODE_LICENSE_PUBLIC_KEY="REPLACE_WITH_TERMINAL_2_PUBLIC_KEY"
 export RELAY_NODE_LICENSE_URL=http://127.0.0.1:19896
 bash scripts/build.sh
 ./dist/relay-node -c ./dev/config.yml --check

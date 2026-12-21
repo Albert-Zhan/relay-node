@@ -1,10 +1,10 @@
 # RelayNode
 
-[中文](README.md) · [Quick start](#quick-start) · [Supported protocols](#supported-protocols) · [Operations](#operations) · [Documentation in Chinese](docs/README.md) · [Licensed edition](https://github.com/Albert-Zhan/relay-node/blob/licensed/README-en.md)
+[中文](README.md) · [Quick start](#quick-start) · [Supported protocols](#supported-protocols) · [Operations](#operations) · [Documentation in Chinese](docs/README.md) · [Standard edition](https://github.com/Albert-Zhan/relay-node/blob/main/README-en.md)
 
-RelayNode runs on the server that handles client connections. It gets protocols, ports, user permissions and routing rules from [RelayPanel](https://github.com/Albert-Zhan/relay-panel) through the v1 node API. It uses Xray-core to forward traffic, enforces rate limits, audits destinations and reports usage, active IPs and runtime status.
+RelayNode runs one or more nodes in a single process. [RelayPanel](https://github.com/Albert-Zhan/relay-panel) assigns nodes to a machine and supplies protocols, ports, access policies and routes. Xray-core handles forwarding, rate limits, auditing and accounting. The sing-box inbound accepts [AnyTLS](docs/anytls.md) connections.
 
-**The licensed edition (`licensed`)** requires a [LicenseCode](docs/licensing.md), a panel URL, `MachineID` and `MachineToken` for automatic assignment. RelayNode uses the sing-box [AnyTLS](docs/anytls.md) inbound with Xray routing and accounting.
+**The licensed edition (`licensed`)** requires one [license code](docs/licensing.md) per process in addition to the machine credentials.
 
 ## Quick start
 
@@ -14,7 +14,7 @@ RelayNode runs on the server that handles client connections. It gets protocols,
 
 **If you have an archive**, choose the licensed edition for your architecture. Use `relay-node-linux-64.zip` for amd64 and `relay-node-linux-arm64-v8a.zip` for arm64. Verify the checksum, extract the archive and enter the directory containing `relay-node` and `config.yml`. Continue with step 2.
 
-**Building from source.** Install Git, Bash and [Go 1.27](https://github.com/Albert-Zhan/relay-node/blob/licensed/go.mod). Prebuilt binaries run without Go.
+**Building from source.** Install Git, Bash and [Go 1.27](https://github.com/Albert-Zhan/relay-node/blob/licensed/go.mod). Prepare the license service URL and `PUBLIC_KEY` as described in the [build instructions](docs/licensing.md#构建).
 
 ```bash
 git clone --branch licensed https://github.com/Albert-Zhan/relay-node.git
@@ -40,9 +40,11 @@ MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
 ```
 
 - Set `ApiHost` to the HTTPS origin of the panel’s node API. Omit the `/api/node/v1` path. HTTP is allowed only on loopback addresses.
-- Assign one or more nodes under Machine Management. Save the one-time token in an encrypted vault. The service account should own `config.yml` with mode `0600`.
+- Ask the panel owner to assign nodes under Machine Management. Save the one-time token in an encrypted vault. The service account should own `config.yml` with mode `0600`.
 
 ### 3. Validate, run preflight and start
+
+The offline check validates the license code format. Preflight and startup require access to the license service.
 
 Run each command only after the preceding one succeeds. **Stop any instance using the same `StateDir` before running preflight.** Use the actual service account and persistent directories.
 
@@ -74,7 +76,7 @@ REALITY supports TCP/RAW, gRPC and XHTTP only. Legacy multi-port Shadowsocks, TU
 ## Operations
 
 - **Service setup.** Use [systemd](docs/deployment.md#systemd) or [Docker Compose](docs/deployment.md#docker-compose). Persist [the queue, certificates and Geo cache](docs/deployment.md#持久化与备份). The queue defaults to `data/` beside the configuration file.
-- **Upgrades.** Drain pending traffic and audit batches, then back up the configuration and SQLite state. Follow the [node API v1 migration guide](docs/deployment.md#升级到节点-api-v1) to upgrade the panel and node together. Support for `/mod_mu` and local `Backend.CertConfig` has been removed.
+- **Upgrades.** Check credentials, queues and rollback requirements in the [upgrade guide](docs/deployment.md#升级与回退).
 - **Connection issues.** Check [runtime status and applied configuration](docs/reliability.md#状态与应用确认), then [troubleshoot](docs/troubleshooting.md) panel access, certificates and listeners. For an optional relay entry point, see the [RelayForward guide](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/forward.md).
 
 ## Development and license
