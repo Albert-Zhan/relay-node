@@ -2,15 +2,17 @@
 
 [文档目录](README.md) · [配置参考](configuration.md)
 
-在 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 创建节点，填写[连接参数](configuration.md#最小配置)。`ApiHost` 为节点 API 的 HTTPS 根地址，例如 `https://node.fastrelay.app`。本机调试可用回环 HTTP。机器使用 `Authorization: Bearer <MachineToken>` 与 `X-Relay-Machine: <MachineID>`，节点请求还需带上 `X-Relay-Node: <NodeID>`，节点不会把密钥放进 URL，也不会跟随重定向。
+在 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 创建节点并分配给机器，填写[连接参数](configuration.md#最小配置)。`ApiHost` 为节点 API 的 HTTPS 根地址，例如 `https://node.fastrelay.app`。本机调试可用回环 HTTP。机器使用 `Authorization: Bearer <MachineToken>` 与 `X-Relay-Machine: <MachineID>`，节点请求还需带上 `X-Relay-Node: <NodeID>`，节点不会把密钥放进 URL，也不会跟随重定向。
 
 ## 节点 API v1
 
-所有路径均以 `/api/node/v1` 开头。Node 与面板必须配套升级，旧版 `/mod_mu` 接口已经移除。反代需保留 Authorization 和条件请求头，覆盖 `X-Forwarded-Proto`，并在面板配置信任的直连代理。
+所有路径均以 `/api/node/v1` 开头。反代需保留 Authorization、机器与节点标识及条件请求头，覆盖 `X-Forwarded-Proto`，并在面板配置信任的直连代理。
 
 | 请求 | 用途 |
 | --- | --- |
-| `GET /machine` | 发现节点列表和机器连接上限 |
+| `GET /machine` | 获取分配列表、机器限额和状态上报能力 |
+| `GET /events` | 建立进程共享的 [WebSocket 控制通道](configuration.md#推送与连接限制) |
+| `POST /machine/status` | 上报[机器状态](reliability.md#机器状态与故障隔离验证)，与逐节点 `POST /status` 分开 |
 | `GET /nodes/<id>/info` | 协议、端口、限制和托管证书引用 |
 | `GET /users?node_id=<id>` | 授权用户、限速与来源 IP 上限，更新心跳 |
 | `GET /rules?node_id=<id>&audit_version=2` | 结构化规则，版本按面板声明选择 1 或 2 |

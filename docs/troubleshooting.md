@@ -2,7 +2,7 @@
 
 [文档目录](README.md) · [使用说明](usage.md) · [面板对接](relaypanel.md)
 
-排查时记录 `relay-node version`、面板版本、部署方式和相关错误。分享配置或日志前移除 机器令牌、用户凭据、REALITY 私钥及 DNS 凭据。
+排查时记录 `relay-node version`、面板版本、部署方式和相关错误。分享配置或日志前移除机器令牌、用户凭据、REALITY 私钥及 DNS 凭据。
 
 ## 配置与启动
 
@@ -12,7 +12,7 @@ sudo journalctl -u relay-node -n 100 --no-pager
 ss -lntup
 ```
 
-- `decode configuration`：核对 YAML 缩进、字段拼写和[配置参考](configuration.md)。
+- `decode configuration`：核对 YAML 缩进与[字段拼写](configuration.md)。升级时检查[不再支持的字段](deployment.md#升级与回退)。
 - 文件读取失败：确认绝对路径和运行账户权限；Docker 中使用容器内路径。
 - 核心配置失败：检查 JSON、出站 tag 与路由引用。
 - 监听失败：检查端口占用、`Backend.ListenIP` / `SendIP` 和低端口绑定权限。
@@ -23,10 +23,12 @@ ss -lntup
 
 | 现象 | 检查项 |
 | --- | --- |
-| HTTP 401 / 403 | `ApiHost`、机器令牌、节点启用状态、出口 IP 白名单与反向代理 |
+| HTTP 401 / 403 | `ApiHost`、机器 ID 和令牌、机器启用状态、节点归属、出口 IP 白名单与反向代理 |
 | HTTP 404 | 确认双方支持 `/api/node/v1`，`ApiHost` 只填节点 API 根地址 |
 | `invalid panel data` | 返回格式、用户资格及面板错误日志 |
 | `invalid JSON field type` | 数字、字符串、布尔值是否符合接口定义 |
+| 机器在线但就绪为 0/0 | 先确认机器是否分配了可用节点，再查[本机就绪检查](configuration.md#本机就绪检查) |
+| 控制通道一直使用 REST | 核对 `WebSocket` 开关、反代的 `/events` 升级请求和子协议头 |
 | 面板显示离线 | 节点同步请求、心跳与运行状态上报 |
 
 检查服务器时间、DNS、HTTPS 信任链和节点到面板的网络。接口故障期间保留的运行状态不表示面板变更已应用，见[状态确认](reliability.md#状态与应用确认)。

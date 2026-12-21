@@ -4,19 +4,19 @@
 
 ## 首次部署
 
-1. 在 RelayPanel [创建节点](https://github.com/Albert-Zhan/relay-panel/blob/main/README.md#节点接入)，核对[协议与传输](relaypanel.md#协议范围)并按需[绑定证书](certificates.md)。
-2. 按[快速开始](../README.md#快速开始)准备程序并填写[最小配置](../release/config/config.yml.example)。使用 [AnyTLS](anytls.md) 时，在面板绑定覆盖 SNI 的证书。
+1. 在 RelayPanel [创建并分配节点](https://github.com/Albert-Zhan/relay-panel/blob/main/README.md#节点接入)，核对[协议与传输](relaypanel.md#协议范围)并按需[绑定证书](certificates.md)。
+2. 按[快速开始](../README.md#快速开始)准备程序并填写[最小配置](../release/config/config.yml.example)。
 3. 完成[离线检查与在线预检](deployment.md#部署前检查与验收)，前台运行并用真实客户端验证连接和计量。切换到 [systemd](deployment.md#systemd) 或 [Docker Compose](deployment.md#docker-compose) 前先停止前台实例。
 
 ## 配置与维护
 
 | 任务 | 操作指南 |
 | --- | --- |
-| 调整本地配置 | [配置参考](configuration.md) · [完整示例](../release/config/config.full.yml.example) · [单进程多节点](configuration.md#多节点) · [状态目录](configuration.md#流量状态目录) |
+| 调整本地配置 | [最小配置](configuration.md#最小配置) · [机器模式](configuration.md#机器模式) · [完整示例](../release/config/config.full.yml.example) · [单进程多节点](configuration.md#多节点) · [状态目录](configuration.md#流量状态目录) |
 | 对接面板 | [节点 API v1](relaypanel.md#节点-api-v1) · [限速与来源 IP](configuration.md#面板限速与来源-ip-限制) · [同步与重载](usage.md#配置更新) |
 | 管理线路和规则 | [托管出站与分流](egress.md) · [Geo 资源与缓存](geodata.md) · [BitTorrent 与 Tracker 审计](bittorrent.md) |
 | 检查用量和在线设备 | [本地队列](reliability.md#本地队列) · [面板计量](reliability.md#面板计量) · [在线记录](reliability.md#在线记录) · [设备租约](reliability.md#配置切换与设备租约) |
-| 升级或迁移 | [命令与日志](usage.md) · [持久化与备份](deployment.md#持久化与备份) · [旧版 API 迁移](deployment.md#升级到节点-api-v1) · [配套部署](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/deployment.md#4-部署-relaynode) |
+| 升级或迁移 | [命令与日志](usage.md) · [持久化与备份](deployment.md#持久化与备份) · [升级与回退](deployment.md#升级与回退) · [配套部署](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/deployment.md#4-部署-relaynode) |
 
 ## 故障排查
 

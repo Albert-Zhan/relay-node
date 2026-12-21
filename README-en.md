@@ -2,9 +2,9 @@
 
 [中文](README.md) · [Quick start](#quick-start) · [Supported protocols](#supported-protocols) · [Operations](#operations) · [Documentation in Chinese](docs/README.md) · [Licensed edition](https://github.com/Albert-Zhan/relay-node/blob/licensed/README-en.md)
 
-RelayNode runs on the server that handles client connections. It gets protocols, ports, user permissions and routing rules from [RelayPanel](https://github.com/Albert-Zhan/relay-panel) through the v1 node API. It uses Xray-core to forward traffic, enforces rate limits, audits destinations and reports usage, active IPs and runtime status.
+RelayNode runs one or more nodes in a single process. [RelayPanel](https://github.com/Albert-Zhan/relay-panel) assigns nodes to a machine and supplies protocols, ports, access policies and routes. Xray-core handles forwarding, rate limits, auditing and accounting. The sing-box inbound accepts [AnyTLS](docs/anytls.md) connections.
 
-**The standard edition (`main`)** requires a panel URL, `MachineID` and `MachineToken` for automatic assignment. RelayNode uses the sing-box [AnyTLS](docs/anytls.md) inbound with Xray routing and accounting. Omit `LicenseCode` from the configuration.
+**The standard edition (`main`)** uses one set of machine credentials per process. Omit `LicenseCode`.
 
 ## Quick start
 
@@ -37,7 +37,7 @@ MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
 ```
 
 - Set `ApiHost` to the HTTPS origin of the panel’s node API. Omit the `/api/node/v1` path. HTTP is allowed only on loopback addresses.
-- Assign one or more nodes under Machine Management. Save the one-time token in an encrypted vault. The service account should own `config.yml` with mode `0600`.
+- Ask the panel owner to assign nodes under Machine Management. Save the one-time token in an encrypted vault. The service account should own `config.yml` with mode `0600`.
 
 ### 3. Validate, run preflight and start
 
@@ -71,7 +71,7 @@ REALITY supports TCP/RAW, gRPC and XHTTP only. Legacy multi-port Shadowsocks, TU
 ## Operations
 
 - **Service setup.** Use [systemd](docs/deployment.md#systemd) or [Docker Compose](docs/deployment.md#docker-compose). Persist [the queue, certificates and Geo cache](docs/deployment.md#持久化与备份). The queue defaults to `data/` beside the configuration file.
-- **Upgrades.** Drain pending traffic and audit batches, then back up the configuration and SQLite state. Follow the [node API v1 migration guide](docs/deployment.md#升级到节点-api-v1) to upgrade the panel and node together. Support for `/mod_mu` and local `Backend.CertConfig` has been removed.
+- **Upgrades.** Check credentials, queues and rollback requirements in the [upgrade guide](docs/deployment.md#升级与回退).
 - **Connection issues.** Check [runtime status and applied configuration](docs/reliability.md#状态与应用确认), then [troubleshoot](docs/troubleshooting.md) panel access, certificates and listeners. For an optional relay entry point, see the [RelayForward guide](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/forward.md).
 
 ## Development and license

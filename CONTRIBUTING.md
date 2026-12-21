@@ -9,7 +9,7 @@
 | 目录 | 职责 |
 | --- | --- |
 | `cmd/` | CLI、配置读取、文件监听和退出信号 |
-| `panel/` | 面板接入、核心组装、实例启动与重载 |
+| `panel/` | 机器发现、核心组装、节点增删、重载与就绪检查 |
 | `api/` | RelayPanel 节点 API v1、数据转换和诊断 |
 | `service/controller/` | 用户同步、计量、证书及节点生命周期 |
 | `app/mydispatcher/` | 出站管理器上的用户策略 |
@@ -50,7 +50,7 @@ go test ./common/rule ./common/trafficqueue ./common/limiter ./service/controlle
 
 ## 构建与发布
 
-请使用 `bash scripts/build.sh` 或 Dockerfile 构建。当前 Xray 固定版本仍使用 RelayNode 的策略分派接口。上游 [b813aa5f](https://github.com/XTLS/Xray-core/commit/b813aa5f) 调整了接口，并修复 HY2 UDP 并发关闭问题。过渡期由 `scripts/xray-workspace.sh` 在临时 Go workspace 校验源文件摘要，把会话和清理协程读写的关闭状态改为原子访问。脚本不会改写模块缓存。升级 Xray 时重新检查并移除此步骤。直接运行 `go build .` 或 `go run .` 不含该修复。`bash scripts/test.sh` 会用相同依赖运行协议和并发回归。
+请使用 `bash scripts/build.sh` 或 Dockerfile 构建。`scripts/xray-workspace.sh` 校验固定版本 Xray 源文件的摘要，在临时 Go 工作区对 HY2 的 UDP 会话关闭状态应用原子读写修复，不改写模块缓存。`bash scripts/test.sh` 使用同一工作区机制运行回归。
 
 ```bash
 VERSION=dev bash scripts/build.sh

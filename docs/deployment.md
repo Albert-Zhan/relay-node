@@ -10,15 +10,19 @@ Linux amd64、arm64 是持续构建目标。节点需要访问面板，客户端
 
 节点程序和容器镜像均内置 [AnyTLS](anytls.md)。同一架构的节点共用一个发行包，运行时由面板下发协议配置。
 
-## 从 v1.0.0 升级到机器模式
+## 升级与回退
 
-先升级面板并分配原有节点，再按[机器部署与回滚](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/deploy/node-machine.md)逐台切换。旧配置不能直接启动新版普通节点。回滚需同时恢复原二进制和配置。
+1. 从 v1.0.0 迁移时，先备份并升级面板，保留回退所需的节点凭据。将原有节点分配给机器，保留节点 ID、协议和端口。使用 Ansible 时按[机器部署与迁移](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/deploy/node-machine.md)操作。
+2. 从[最小配置](configuration.md#最小配置)开始，按下表转换需要保留的设置。使用新程序执行 `--check`。若自定义路由曾按协议、IP 和端口拼接标签，按[多节点](configuration.md#多节点)核对入站标签。
+3. 暂停引入新流量，确认流量和审计队列清空。对没有回执的历史批次先核实入账，避免重复计费。停止原进程，备份二进制、配置和持久目录。逐台预检、启动并验收，同一节点只运行一个实例。
+4. 需要回退时，先检查自动恢复结果、旧凭据有效性和未确认批次，再配套恢复原二进制与配置。不要用旧快照覆盖新增的待报记录。验收通过且回退窗口结束后，再关闭旧版接入。
 
-## 升级到节点 API v1
-
-1. 确认 RelayPanel 和 RelayNode 都支持 `/api/node/v1`。旧节点的 `/mod_mu` 请求无法在新版面板使用。若已有测试环境，先确认旧节点没有待报流量或审计积压，再停机切换。保留配置和 SQLite 状态以便配套回退。
-2. 在面板为每个普通 TLS 节点绑定覆盖 SNI 的证书。删除旧 YAML 中的 `Backend.CertConfig` 整段，需要拒绝未知 SNI 时将对应开关移到 `Backend.RejectUnknownSni`。节点不再读取旧证书目录，也不会自动删除原文件。
-3. 更新面板与反代，确认节点域名可转发 `/api/node/v1/`，保留 Authorization 并设置可信 HTTPS 转发头。更新节点二进制与配置，按下表检查后启动。
+| 原配置（不能直接沿用） | 迁移方式 |
+| --- | --- |
+| `NodeID`、`ApiKey`、`Nodes` | 改用面板生成的机器 ID 和令牌，节点由面板分配 |
+| `ConnectionLimits`、`Backend.AutoSpeedLimitConfig` | 在面板设置机器、节点及用户限额 |
+| `Backend.CertConfig` | 在面板绑定覆盖 SNI 的证书，按需设置 `Backend.RejectUnknownSni` |
+| `Backend.DisableGetRule`、`Backend.DisableUploadTraffic` | 即使值为 `false` 也应删除，流量和审计通过 SQLite 队列上报 |
 
 ## 部署前检查与验收
 
@@ -34,15 +38,13 @@ Linux amd64、arm64 是持续构建目标。节点需要访问面板，客户端
 
 在线预检会下载资源、准备证书并初始化/检查队列，不打开业务监听，也不代表播放或端到端验收通过。必须使用真实持久目录，不能用临时目录替代权限与队列检查。手动执行后应重新启动服务。
 
-[relay-infrastructure](https://github.com/Albert-Zhan/relay-infrastructure) 使用二进制和 systemd，每台主机一套机器凭据。它在切换版本前先离线校验，再停止旧实例、以 `relay-node` 账户在线预检；失败恢复原二进制与配置，成功后要求同一 PID 持续活跃。相同版本且无需重启时保持服务运行。停服预检会造成维护窗口，应先灰度一台。主机资源告警与面板指标接入见该项目的[集中监控](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/monitoring.md)。
+使用 Ansible 部署时，预检、就绪检查和超时见[部署 RelayNode](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/deployment.md#4-部署-relaynode)。
 
 完整的可执行步骤和验收记录要求统一在 [RelayPanel 部署验收清单](https://github.com/Albert-Zhan/relay-panel/blob/main/docs/deployment-checklist.md)。
 
 ### HY2 已知限制
 
-普通版 v1.1.0 的发布包、Dockerfile 和 `bash scripts/build.sh` 均包含 Hysteria2 UDP 并发关闭修复。为保留限速与设备限制依赖的接口，暂时固定 Xray-core `a4a3dff5b20c`，构建时在临时工作区应用修复。直接执行 `go build .` 或 `go run .` 会绕过该步骤，不适合验证或部署 HY2。
-
-使用 `bash scripts/test.sh` 运行包含 HY2 并发关闭用例的竞态检测。[构建与发布](../CONTRIBUTING.md#构建与发布)说明了源码校验和后续升级要求。旧二进制不会自动获得修复，独立授权版需单独核对对应版本。
+Hysteria2 的 UDP 并发关闭修复由 `bash scripts/build.sh` 和 Dockerfile 在构建时应用。直接执行 `go build .` 或 `go run .` 会绕过修复。使用 `bash scripts/test.sh` 运行竞态回归，原理见[构建与发布](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md#构建与发布)。
 
 ## Windows 本地开发
 
@@ -79,17 +81,16 @@ go build -tags=windowsdev -o .\dist\relay-node.exe .
 
 ## systemd
 
-以下以 Debian / Ubuntu 为例，从源码根目录执行。创建运行账户，安装二进制与配置：
+以下以 Debian / Ubuntu 为例，首次安装时从源码根目录执行。先按快速开始生成并填写 `dist/config.yml`，停止前台实例，确认没有待报批次。已有实例先按[升级与回退](#升级与回退)处理。
 
 ```bash
 sudo useradd --system --user-group --home-dir /etc/relay-node --shell /usr/sbin/nologin relay-node
 sudo install -d -m 0750 -o relay-node -g relay-node /etc/relay-node
 sudo install -d -m 0700 -o relay-node -g relay-node /var/lib/relay-node
 sudo install -m 0755 ./dist/relay-node /usr/local/bin/relay-node
-sudo install -m 0640 -o relay-node -g relay-node ./config.yml /etc/relay-node/config.yml
+sudo install -m 0600 -o relay-node -g relay-node ./dist/config.yml /etc/relay-node/config.yml
 sudo install -m 0644 release/relay-node.service /etc/systemd/system/relay-node.service
 sudo -u relay-node /usr/local/bin/relay-node -c /etc/relay-node/config.yml --check
-# 首次部署尚未运行；升级时先停止旧服务
 sudo -u relay-node env RELAY_NODE_STATE_DIR=/var/lib/relay-node /usr/local/bin/relay-node -c /etc/relay-node/config.yml --preflight
 sudo systemctl daemon-reload
 sudo systemctl enable --now relay-node

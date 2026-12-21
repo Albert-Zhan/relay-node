@@ -2,13 +2,13 @@
 
 [English](README-en.md) · [快速开始](#快速开始) · [协议支持](#协议支持) · [部署与运维](#部署与运维) · [文档目录](docs/README.md) · [授权版](https://github.com/Albert-Zhan/relay-node/blob/licensed/README.md)
 
-RelayNode 是 [RelayPanel](https://github.com/Albert-Zhan/relay-panel) 的节点服务。它通过节点 API v1 获取协议、端口、用户权限与路由规则，使用 Xray-core 统一转发，通过 sing-box 接入 [AnyTLS](docs/anytls.md)，执行限速和访问审计，并向面板上报流量、在线 IP 和实际运行状态。
+RelayNode 在一台主机上用一个进程运行一个或多个节点。[RelayPanel](https://github.com/Albert-Zhan/relay-panel) 分配节点并下发协议、端口、用户和路由。Xray-core 统一执行转发、限速、审计和计量，[AnyTLS](docs/anytls.md) 由 sing-box 接入。节点向面板上报流量、在线 IP 和运行状态。
 
-**普通版（`main`）** 从 v1.1.0 起统一使用[机器模式](docs/configuration.md#机器模式)，单节点也由面板分配。配置中请省略 `LicenseCode`。
+**普通版（`main`）** 每个进程使用一组[机器凭据](docs/configuration.md#最小配置)。配置中请省略 `LicenseCode`。
 
 ## 快速开始
 
-在 [RelayPanel 创建节点](https://github.com/Albert-Zhan/relay-panel/blob/main/README.md#节点接入)。Trojan、Hysteria2、AnyTLS 以及开启普通 TLS 的 VMess / VLESS 需要在面板[绑定证书](docs/certificates.md)。REALITY 和 SS2022 无需绑定。
+在 [RelayPanel 创建节点并分配给机器](https://github.com/Albert-Zhan/relay-panel/blob/main/README.md#节点接入)。Trojan、Hysteria2、AnyTLS 以及开启普通 TLS 的 VMess / VLESS 需要在面板[绑定证书](docs/certificates.md)。REALITY 和 SS2022 无需绑定。
 
 ### 1. 准备 Linux 二进制文件
 
@@ -37,7 +37,7 @@ MachineToken: "REPLACE_WITH_MACHINE_TOKEN"
 ```
 
 - `ApiHost` 填面板节点 API 的 HTTPS 根地址，不附加 `/api/node/v1`。仅本机回环地址允许使用 HTTP。
-- 在「节点管理 → 机器管理」分配现有节点，复制机器接入配置。令牌只显示一次，请保存到加密 Vault，并确认运行账户拥有配置文件及 `0600` 权限。
+- 请面板所有者从「节点管理 → 机器管理」复制接入配置。令牌只显示一次，请保存到加密 Vault，并确认运行账户拥有配置文件及 `0600` 权限。
 
 ### 3. 校验、预检并启动
 
@@ -71,7 +71,7 @@ REALITY 仅支持 TCP/RAW、gRPC 和 XHTTP。当前不支持传统多端口 Shad
 ## 部署与运维
 
 - **长期运行**可选 [systemd](docs/deployment.md#systemd) 或 [Docker Compose](docs/deployment.md#docker-compose)。持久保存[队列、证书和 Geo 缓存](docs/deployment.md#持久化与备份)。默认队列目录为配置文件旁的 `data/`。
-- **升级旧节点**前，先确认待报流量和审计已清空，保留配置与 SQLite 状态。旧版 `/mod_mu` 和本地 `Backend.CertConfig` 已移除，按[节点 API v1 升级步骤](docs/deployment.md#升级到节点-api-v1)同步更新面板与节点。
+- **升级或迁移**时按[升级与回退](docs/deployment.md#升级与回退)核对接入凭据、队列和恢复条件。
 - **排查连接问题**时，先核对[运行状态与应用确认](docs/reliability.md#状态与应用确认)，再按[故障排查](docs/troubleshooting.md)检查面板连接、证书和监听。搭配中转入口时参见 [RelayForward 部署](https://github.com/Albert-Zhan/relay-infrastructure/blob/main/docs/forward.md)。
 
 ## 开发与许可
