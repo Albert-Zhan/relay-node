@@ -25,10 +25,9 @@
 | 无法启动或连不上面板 | [配置与端口](troubleshooting.md#配置与启动) · [面板鉴权和返回码](troubleshooting.md#面板连接) |
 | 已同步但客户端无法连接 | [实际应用状态](reliability.md#状态与应用确认) · [证书轮换与缓存](certificates.md#更新与失败) · [客户端连接](troubleshooting.md#客户端连接) |
 | 流量迟迟没有入账 | [待报批次与重试](reliability.md#故障与数据保留) · [限速与计量排查](troubleshooting.md#限速来源-ip-与计量) |
-| Hysteria2 并发关闭异常 | [HY2 已知限制](deployment.md#hy2-已知限制) |
 
 分享日志前请移除机器令牌、用户凭据和私钥。更多问题见[故障排查](troubleshooting.md)。
 
 ## 开发与发布
 
-[贡献指南](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md) · [本地模拟面板](https://github.com/Albert-Zhan/relay-node/blob/main/dev/README.md) · [漏洞检查](../security/README.md) · [AnyTLS 依赖与分发](anytls.md#依赖与分发)
+[贡献指南](https://github.com/Albert-Zhan/relay-node/blob/main/CONTRIBUTING.md) · [本地模拟面板](https://github.com/Albert-Zhan/relay-node/blob/main/dev/README.md) · [漏洞检查](../security/README.md) · [AnyTLS 依赖与分发](anytls.md#依赖与分发) · [HY2 构建说明](deployment.md#hy2-构建说明)

@@ -30,7 +30,7 @@ python3 scripts/test_vulnerability_baseline.py
 bash scripts/security.sh
 ```
 
-`test.sh` 检查格式、模块、vet、普通测试和 race，构建后验证 CLI 初始化与配置校验。race 需要支持的本机目标与 C 编译器；必要时可用 `RELAY_NODE_RACE=0` 跳过，并在 PR 中注明。HY2 的已知上游 race 和升级要求见[部署说明](docs/deployment.md#hy2-已知限制)，遇到该竞态不可将测试标为全部通过。漏洞扫描说明见 [security/README.md](security/README.md)。
+`test.sh` 检查格式、模块、vet、普通测试和 race，构建后验证 CLI 初始化与配置校验。race 需要支持的本机目标与 C 编译器；必要时可用 `RELAY_NODE_RACE=0` 跳过，并在 PR 中注明。启用竞态检测时，脚本还会运行 `TestRelayUDPConcurrentClose`，验证 HY2 在并发写入、关闭和清理 UDP 会话时的行为。漏洞扫描说明见 [security/README.md](security/README.md)。
 
 默认测试使用本地 HTTP/TCP、内存 Redis 和临时证书。证书缓存测试使用临时目录，不申请真实证书。交互调试见[模拟面板](dev/README.md)；与实际节点、客户端的联调由 [RelayPanel 贡献指南](https://github.com/Albert-Zhan/relay-panel/blob/main/CONTRIBUTING.md)说明。
 
