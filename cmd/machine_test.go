@@ -21,7 +21,7 @@ func TestMachineFile(t *testing.T) {
 	if err != nil || cfg.Machine == nil || cfg.Machine.ApiConfig.MachineID != 7 || cfg.WebSocket == nil || *cfg.WebSocket {
 		t.Fatal("machine config", err)
 	}
-	for _, extra := range []string{"ApiKey: legacy", "NodeID: 4", "ConnectionLimits: {MaxUserRate: 10}"} {
+	for _, extra := range []string{"Backend: {DisableUploadTraffic: true}", "Backend: {DisableGetRule: true}", "ApiKey: legacy", "NodeID: 4", "ConnectionLimits: {MaxUserRate: 10}"} {
 		write(base + extra + "\n")
 		if _, err = readConfig(file); err == nil {
 			t.Fatal("mixed identity or local limits accepted")

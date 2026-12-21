@@ -29,6 +29,9 @@ func (d *DefaultDispatcher) SetLimits(l api.ConnectionLimits) {
 	if d.budget.limits.MaxUserRate != l.MaxUserRate {
 		d.budget.rates = nil
 	}
+	if d.Limiter != nil && d.budget.limits.MaxBandwidthMbps != l.MaxBandwidthMbps {
+		d.Limiter.SetMachineMbps(l.MaxBandwidthMbps)
+	}
 	d.budget.limits = l
 }
 func (d *DefaultDispatcher) SetNodeScope(tag, panel string) {
@@ -113,4 +116,10 @@ func (b *admissions) release(a *activeLink) {
 	if a.udp {
 		b.udp--
 	}
+}
+
+func (d *DefaultDispatcher) ConnectionCounts() (active, udp int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.activeCount, d.budget.udp
 }

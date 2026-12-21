@@ -9,8 +9,6 @@ import (
 	"github.com/Albert-Zhan/relay-node/common/egress"
 )
 
-func (c *Controller) Close() error { return CloseGroup([]*Controller{c}, false) }
-
 // Detach releases one dynamically assigned node while the core stays alive.
 func (c *Controller) Detach() error { return CloseGroup([]*Controller{c}, true) }
 
@@ -55,10 +53,7 @@ func CloseGroup(group []*Controller, detach bool) error {
 			continue
 		}
 		c.mu.Lock()
-		if !c.config.DisableUploadTraffic {
-			// The flush below retries failed writes and returns any remaining error.
-			_ = c.stagePendingTraffic()
-		}
+		_ = c.stagePendingTraffic()
 		_ = c.persistAudit()
 		c.mu.Unlock()
 	}

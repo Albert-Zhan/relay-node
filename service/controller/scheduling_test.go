@@ -26,7 +26,6 @@ func (*syncingAPI) FetchedUsersRevision() string            { return "desired-us
 func TestSlowReportDoesNotBlockUserSyncOrAuditPersistence(t *testing.T) {
 	c, _ := recoveryController(t)
 	c.logger = log.NewEntry(log.New())
-	c.config.DisableGetRule = true
 	c.prepared = true
 	q, err := trafficqueue.Open(t.TempDir(), 1<<20)
 	if err != nil {
@@ -112,7 +111,6 @@ func TestExpiredReportBudgetKeepsDurableBatch(t *testing.T) {
 func TestFailedUserApplicationKeepsPreviousAcknowledgement(t *testing.T) {
 	c, m := recoveryController(t)
 	c.prepared = true
-	c.config.DisableGetRule = true
 	c.logger = log.NewEntry(log.New())
 	c.appliedUsersRevision = "old-applied"
 	next := append([]api.UserInfo(nil), (*c.userList)...)
@@ -142,5 +140,39 @@ func TestWaitingForRoutingReportsTrafficWithoutOnlineDevices(t *testing.T) {
 	client.report = func(batch *[]api.UserTraffic) error { sent += (*batch)[0].Upload; return nil }
 	if err := c.userInfoMonitorContext(t.Context()); err != nil || sent != 87 {
 		t.Fatalf("pending routing should only skip online devices, sent=%d error=%v", sent, err)
+	}
+}
+
+type scopedAPI struct {
+	fakeAPI
+	nodes, users, rules int
+}
+
+func (f *scopedAPI) GetNodeInfo() (*api.NodeInfo, error) {
+	f.nodes++
+	return nil, errors.New(api.NodeNotModified)
+}
+func (f *scopedAPI) GetUserList() (*[]api.UserInfo, error) {
+	f.users++
+	return nil, errors.New(api.UserNotModified)
+}
+func (f *scopedAPI) GetNodeRule() (*[]api.DetectRule, error) {
+	f.rules++
+	return nil, errors.New(api.RuleNotModified)
+}
+func TestResourceRefreshWithUnchangedRevisions(t *testing.T) {
+	c, _ := recoveryController(t)
+	f := new(scopedAPI)
+	c.apiClient = f
+	c.prepared = true
+	if err := c.syncResource("users"); err != nil || f.users != 1 || f.nodes != 0 || f.rules != 0 {
+		t.Fatal("user refresh", err)
+	}
+	if err := c.syncResource("rules"); err != nil || f.users != 1 || f.nodes != 0 || f.rules != 1 {
+		t.Fatal("rule refresh", err)
+	}
+	c.syncError = "previous failure"
+	if err := c.syncResource("users"); err != nil || f.nodes != 1 || f.users != 2 || f.rules != 2 {
+		t.Fatal("failed sync must reconcile all resources", err)
 	}
 }

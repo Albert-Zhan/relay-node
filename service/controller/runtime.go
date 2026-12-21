@@ -54,7 +54,7 @@ func (c *Controller) reportRuntimeContext(ctx context.Context) {
 	} else if c.waitingRouting || c.nodeDirty || c.syncError != "" || c.routingError != "" {
 		state = "degraded"
 	}
-	status := api.RuntimeStatus{RulesDisabled: c.config.DisableGetRule, ObservedAt: time.Now().Unix(), State: state, ListenerReady: ready, AppliedConfigRevision: c.appliedConfigRevision, AppliedRulesRevision: c.appliedRulesRevision, RelayNodeVersion: api.RuntimeVersion, CoreVersion: core.Version(), ReportInterval: c.config.UpdatePeriodic, LastError: c.syncError, TrafficError: c.trafficError, StorageError: c.storageError}
+	status := api.RuntimeStatus{ObservedAt: time.Now().Unix(), State: state, ListenerReady: ready, AppliedConfigRevision: c.appliedConfigRevision, AppliedRulesRevision: c.appliedRulesRevision, RelayNodeVersion: api.RuntimeVersion, CoreVersion: core.Version(), ReportInterval: c.config.UpdatePeriodic, LastError: c.syncError, TrafficError: c.trafficError, StorageError: c.storageError}
 	if c.nodeInfo.RoutingVersion == 1 {
 		status.RoutingVersion = 1
 		if c.nodeInfo.GeodataVersion == 1 {

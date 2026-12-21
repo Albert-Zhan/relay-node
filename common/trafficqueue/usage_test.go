@@ -48,7 +48,7 @@ func TestUsageTracksRollbackPurgeAndReopen(t *testing.T) {
 	if err := q.AckAudit("panel|1", []api.DetectResult{event}); err != nil {
 		t.Fatal(err)
 	}
-	if err := q.Purge("panel|1"); err != nil {
+	if err := func() error { _, err := q.db.Exec("DELETE FROM batches WHERE identity=?", "panel|1"); return err }(); err != nil {
 		t.Fatal(err)
 	}
 	assertUsage("panel|1", 0, 0)

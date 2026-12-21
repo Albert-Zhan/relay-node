@@ -51,11 +51,6 @@ func TestCheckLocalRuleAndInboundErrors(t *testing.T) {
 		t.Errorf("invalid local regex needs a safe diagnostic, got %v", err)
 	}
 	node := cfg.Machine
-	node.ControllerConfig.DisableGetRule = true
-	if err := Check(cfg); err != nil {
-		t.Fatal("disabled local rules blocked offline check:", err)
-	}
-	node.ControllerConfig.DisableGetRule = false
 	node.ApiConfig.RuleListPath = ""
 	cfg.InboundConfigPath = filepath.Join(dir, "in.json")
 	cfg.OutboundConfigPath = filepath.Join(dir, "out.json")

@@ -49,4 +49,4 @@ ss -lntup
 
 Redis 故障时，`FailClosed` 控制新连接准入，`LeaseLossPolicy: disconnect` 在续租被明确拒绝且宽限期结束后取消相应连接。字段说明见[配置参考](configuration.md#面板限速与来源-ip-限制)。
 
-流量异常时检查 `Backend.DisableUploadTraffic`、磁盘空间、目录权限和队列积压，至少等待一个同步周期。倍率由面板计算；重试和数据保留行为见[计量说明](reliability.md)。
+流量异常时检查磁盘空间、目录权限和队列积压，至少等待一个同步周期。倍率由面板计算；重试和数据保留行为见[计量说明](reliability.md)。

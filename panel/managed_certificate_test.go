@@ -140,7 +140,9 @@ func TestReloadWithPendingCertificateKeepsActiveSession(t *testing.T) {
 		}
 	}))
 	defer next.Close()
-	if err := p.Reload(fixtureConfig(t, next)); err == nil || !strings.Contains(err.Error(), "certificate") {
+	candidate := fixtureConfig(t, next)
+	candidate.StateDir = p.panelConfig.StateDir
+	if err := p.Reload(candidate); err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Fatalf("reload must reject a missing certificate: %v", err)
 	}
 	conn.SetDeadline(time.Now().Add(time.Second))

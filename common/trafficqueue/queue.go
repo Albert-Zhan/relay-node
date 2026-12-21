@@ -218,11 +218,6 @@ func Identity(host string, nodeID int) string {
 	return fmt.Sprintf("%s|%d", strings.TrimSuffix(host, "/"), nodeID)
 }
 
-func (q *Queue) Purge(identity string) error {
-	_, err := q.db.Exec("DELETE FROM batches WHERE identity=?", identity)
-	return err
-}
-
 // The single SQLite connection serializes limit changes with enqueue transactions.
 // Shrinking limits never evicts existing rows; new writes wait for acknowledgements.
 func (q *Queue) SetLimits(traffic, audit int64) error {
@@ -246,4 +241,10 @@ func (q *Queue) SetLimits(traffic, audit int64) error {
 
 func pageLimit(traffic, audit int64) string {
 	return fmt.Sprintf("PRAGMA max_page_count=%d", (2*(traffic+audit)+(16<<20))/4096)
+}
+
+func (q *Queue) PendingItems(ctx context.Context) (int64, error) {
+	var n int64
+	err := q.db.QueryRowContext(ctx, "SELECT COALESCE(SUM(items),0) FROM queue_usage WHERE identity=''").Scan(&n)
+	return n, err
 }

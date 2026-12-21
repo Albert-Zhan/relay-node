@@ -28,7 +28,7 @@ type Panel struct {
 	listeners         atomic.Pointer[listenerSet]
 	stopEvents        func()
 	stopPush          func()
-	wake              chan struct{}
+	wake              func(relaypanel.Hint)
 	limits            api.ConnectionLimits
 	pendingAudits     map[string][]api.DetectResult
 	pendingAuditDrops map[string]int64

@@ -32,6 +32,7 @@ type controlRequest struct {
 	Body    jsontext.Value `json:"body,omitempty"`
 }
 type controlAck struct {
+	Resource string                    `json:"resource,omitempty"`
 	Version  int                       `json:"v"`
 	ID       uint64                    `json:"id"`
 	Type     string                    `json:"type"`
@@ -47,7 +48,8 @@ type controlAck struct {
 // ControlLink is shared only by the discovery client and its assigned nodes.
 // Each node keeps separate credentials, revision baselines and request scopes.
 type ControlLink struct {
-	active atomic.Pointer[controlSession]
+	active    atomic.Pointer[controlSession]
+	telemetry atomic.Bool
 }
 
 // UseControl binds a client before its workers start. Nil selects REST only.
@@ -63,7 +65,7 @@ type controlSession struct {
 	retryAt time.Time
 }
 
-func (s *controlSession) read(wake func()) {
+func (s *controlSession) read(wake func(Hint)) {
 	for {
 		typ, raw, err := s.ws.ReadMessage()
 		if err != nil || typ != websocket.TextMessage {
@@ -74,7 +76,7 @@ func (s *controlSession) read(wake func()) {
 			return
 		}
 		if a.Type == "refresh" && a.ID == 0 {
-			wake()
+			wake(Hint{Node: a.Node, Resource: a.Resource})
 			continue
 		}
 		s.mu.Lock()

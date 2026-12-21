@@ -2,9 +2,9 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
-	"uuid"
 
 	"github.com/Albert-Zhan/relay-node/api"
 	"github.com/Albert-Zhan/relay-node/common/trafficqueue"
@@ -84,43 +84,10 @@ func (c *Controller) flushTrafficContext(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	client := c.requestClient(ctx)
-	if c.trafficQueue != nil {
-		return c.flushDurableTraffic(ctx, client)
+	if c.trafficQueue == nil {
+		return errors.New("traffic queue not initialized")
 	}
-	if len(c.pending) == 0 {
-		return nil
-	}
-	if c.config.DisableUploadTraffic {
-		clear(c.pending)
-		c.memoryBatch = nil
-		return nil
-	}
-	// Embedded users may omit the SQLite queue. Keep the exact body and ID
-	// across retries even if more counters arrive after an ambiguous response.
-	if batch := c.memoryBatch; batch != nil {
-		if err := sendWithoutStateLock(c, func() error { return client.ReportTrafficBatch(batch.ID, batch.Rows) }); err != nil {
-			return err
-		}
-		c.deductTraffic(batch.Rows)
-		c.memoryBatch = nil
-	}
-	snapshot := c.pendingTraffic()
-	for len(snapshot) > 0 {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		batch, err := trafficChunk(snapshot)
-		if err != nil {
-			return err
-		}
-		id := uuid.NewV4().String()
-		if err := sendWithoutStateLock(c, func() error { return client.ReportTrafficBatch(id, batch) }); err != nil {
-			c.memoryBatch = &trafficqueue.Batch{ID: id, Rows: batch}
-			return err
-		}
-		snapshot = c.consumeTraffic(snapshot, batch)
-	}
-	return nil
+	return c.flushDurableTraffic(ctx, client)
 }
 
 func (c *Controller) pendingTraffic() []api.UserTraffic {

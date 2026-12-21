@@ -11,7 +11,6 @@ func TestCertificateRotationDoesNotDelayRevocation(t *testing.T) {
 	t.Setenv("XRAY_LOCATION_CONFIG", t.TempDir())
 	c, manager := recoveryController(t)
 	c.prepared = true
-	c.config.DisableGetRule = true
 	c.nodeInfo.EnableTLS = true
 	c.nodeInfo.ConfigRevision = "current"
 	c.appliedConfigRevision = "current"
@@ -34,7 +33,6 @@ func TestCertificateRotationDoesNotDelayRevocation(t *testing.T) {
 
 func TestUnchangedCertificateSkipsRebuildButRetriesOlderCache(t *testing.T) {
 	c, _ := recoveryController(t)
-	c.config.DisableGetRule = true
 	c.nodeInfo.EnableTLS = true
 	c.nodeInfo.Certificate = &api.CertificateReference{ID: 1, Revision: 2, ServerName: "node.example.test"}
 	status := &api.CertificateStatus{ID: 1, Revision: 2, Status: "applied"}
@@ -56,7 +54,6 @@ func TestCombinedCertificatePortFailureCannotRestoreRevokedUser(t *testing.T) {
 	t.Setenv("XRAY_LOCATION_CONFIG", t.TempDir())
 	c, manager := recoveryController(t)
 	c.config.ListenIP = "127.0.0.1"
-	c.config.DisableGetRule = true
 	c.prepared = true
 	c.nodeInfo.EnableTLS = true
 	c.nodeInfo.Certificate = &api.CertificateReference{Source: "panel", ID: 1, Revision: 1, ServerName: "node.example.test"}
@@ -87,7 +84,6 @@ func (*speedUpdate) GetUserList() (*[]api.UserInfo, error) {
 
 func TestNodeLimitOnlyKeepsLiveBucket(t *testing.T) {
 	c, m := recoveryController(t)
-	c.config.DisableGetRule = true
 	c.prepared = true
 	key := c.buildUserTag(&(*c.userList)[0])
 	buckets, release, err := c.dispatcher.Limiter.AcquireWithCancel(t.Context(), c.Tag, key, "192.0.2.1", nil)

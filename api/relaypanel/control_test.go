@@ -151,7 +151,7 @@ func TestControlSharedConnectionAndRESTRecovery(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	ready := make(chan struct{}, 2)
-	go machine.listen(ctx, func() { ready <- struct{}{} })
+	go machine.listen(ctx, func(Hint) { ready <- struct{}{} })
 	select {
 	case <-ready:
 	case <-time.After(3 * time.Second):
@@ -222,7 +222,7 @@ func TestControlTimeoutLeavesRESTBudget(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	ready := make(chan struct{}, 2)
-	go machine.listen(ctx, func() { ready <- struct{}{} })
+	go machine.listen(ctx, func(Hint) { ready <- struct{}{} })
 	select {
 	case <-ready:
 	case <-time.After(3 * time.Second):

@@ -193,6 +193,7 @@ func fixtureConfig(t *testing.T, nodes ...*httptest.Server) *Config {
 	}))
 	t.Cleanup(server.Close)
 	cfg := runtimeConfig(server.URL)
+	cfg.StateDir = t.TempDir()
 	cfg.WebSocket = new(bool)
 	return cfg
 }
@@ -266,8 +267,6 @@ func TestRealVLESSCustomRoutePoliciesAndStats(t *testing.T) {
 	server, state := panelAPI(t, port)
 	cfg := fixtureConfig(t, server)
 	dir := t.TempDir()
-	// This test installs rules directly and reads the local audit buffer.
-	cfg.Machine.ControllerConfig.DisableGetRule = true
 	cfg.OutboundConfigPath = filepath.Join(dir, "outbound.json")
 	cfg.RouteConfigPath = filepath.Join(dir, "route.json")
 	if err := os.WriteFile(cfg.OutboundConfigPath, []byte(`[{"tag":"custom","protocol":"freedom","settings":{"finalRules":[{"action":"allow","ip":["127.0.0.1/32"]}]}}]`), 0600); err != nil {
@@ -345,7 +344,9 @@ func TestReloadActivationFailureRestoresCachedNode(t *testing.T) {
 	defer occupied.Close()
 	state.port.Store(int32(occupied.Addr().(*net.TCPAddr).Port))
 	state.breakAfterPrepare.Store(true)
-	if err := p.Reload(fixtureConfig(t, server)); err == nil {
+	candidate := fixtureConfig(t, server)
+	candidate.StateDir = p.panelConfig.StateDir
+	if err := p.Reload(candidate); err == nil {
 		t.Fatal("activation conflict was accepted")
 	}
 	if !p.Running {

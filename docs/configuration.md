@@ -78,8 +78,6 @@ RelayPanel 中转线路可通过 `extensions.relay_node.listen_ip_version=1` 与
 | `DisableSniffing`                    | `false`，关闭核心嗅探                                                                         |
 | `EnableProxyProtocol`                | `false`，需要前置服务配合                                                                     |
 | `RuleListPath`                       | 空；逐行 Go 正则；空行与 `#` 注释忽略，本地规则不上传为面板违规记录                           |
-| `DisableGetRule`                     | `false`；开启后同时跳过面板和本地规则安装                                                     |
-| `DisableUploadTraffic`               | `false`；开启后丢弃待报流量，不是暂停后补报                                                   |
 | `RejectUnknownSni` | 默认 `false`，开启后拒绝未知 SNI |
 | `GlobalDeviceLimitConfig`            | 可选 Redis 跨节点来源 IP 限制                                                                 |
 | `EnableFallback` / `FallBackConfigs` | 可选 VLESS / Trojan 回落，需要匹配传输与核心限制                                              |
@@ -105,6 +103,8 @@ Log:
 普通 TLS 节点必须在 RelayPanel 绑定覆盖 SNI 的证书。旧配置中的 `Backend.CertConfig` 会被拒绝。证书下载、缓存和更新见[证书管理](certificates.md)。
 
 ## 面板限速与来源 IP 限制
+
+面板的「机器总带宽」以 Mbps 计，默认 0 表示不限。该进程内所有受管节点的上下行合计使用同一个令牌桶，调低或解除限制也会作用于已有连接。控制面请求和宿主机其他程序不计入此限额。此项与节点、用户限额同时生效。
 
 节点总带宽和用户带宽上限由面板分别下发，单位为 Mbps。节点总带宽由该节点的用户共享，同一用户在该节点的连接共享用户上限。某一项为 0 表示该项不限速。流量采集和上报不会改变这些上限。
 

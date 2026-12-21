@@ -21,9 +21,6 @@ import (
 
 func (p *Panel) newClient(node *NodeConfig) api.API {
 	cfg := *node.ApiConfig
-	if node.ControllerConfig.DisableGetRule {
-		cfg.RuleListPath = ""
-	}
 	client := relaypanel.New(&cfg)
 	client.UseControl(p.control)
 	return client
@@ -41,7 +38,7 @@ func Check(config *Config) error {
 		return err
 	}
 	node := config.Machine
-	if path := node.ApiConfig.RuleListPath; !node.ControllerConfig.DisableGetRule && path != "" {
+	if path := node.ApiConfig.RuleListPath; path != "" {
 		if _, err := api.ReadLocalRules(path); err != nil {
 			return fmt.Errorf("cannot read or compile RuleListPath %q", path)
 		}
@@ -111,6 +108,9 @@ func (p *Panel) start() error {
 	}
 	coldMachine := !p.prepared
 	var initial relaypanel.Assignment
+	if p.panelConfig.StateDir == "" {
+		return errors.New("missing SQLite state directory")
+	}
 	if coldMachine {
 		if err := p.panelConfig.Validate(); err != nil {
 			return err
@@ -127,7 +127,7 @@ func (p *Panel) start() error {
 			return err
 		}
 	}
-	if p.panelConfig.StateDir != "" {
+	{
 		q, err := trafficqueue.Open(p.panelConfig.StateDir, int64(p.panelConfig.TrafficQueueLimitMiB)<<20, int64(p.panelConfig.AuditQueueLimitMiB)<<20)
 		if err != nil {
 			p.close()
@@ -152,7 +152,7 @@ func (p *Panel) start() error {
 		}
 	}
 	if coldMachine {
-		p.reconcile(context.Background(), initial, false)
+		p.reconcile(context.Background(), initial, false, relaypanel.Hint{})
 	} else {
 		p.publishListeners(len(p.controllers))
 	}
@@ -319,6 +319,9 @@ func (p *Panel) Preflight() error {
 		return err
 	}
 	defer p.Close()
+	if p.panelConfig.StateDir == "" {
+		return errors.New("missing SQLite state directory")
+	}
 	for _, c := range p.controllers {
 		if err := c.PreflightError(); err != nil {
 			return fmt.Errorf("node %d: %w", c.NodeID(), err)
@@ -343,7 +346,7 @@ func (p *Panel) Preflight() error {
 	if syncErr != nil || closeErr != nil {
 		return fmt.Errorf("Geo cache persistence check failed")
 	}
-	if p.panelConfig.StateDir != "" {
+	{
 		q, err := trafficqueue.Open(p.panelConfig.StateDir, int64(p.panelConfig.TrafficQueueLimitMiB)<<20, int64(p.panelConfig.AuditQueueLimitMiB)<<20)
 		if err != nil {
 			return fmt.Errorf("traffic queue preflight: %w", err)

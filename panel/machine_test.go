@@ -87,6 +87,7 @@ func TestMachinePushReconcileAndRevoke(t *testing.T) {
 	defer server.Close()
 	defer close(quit)
 	cfg := runtimeConfig(server.URL)
+	cfg.StateDir = t.TempDir()
 	cfg.Machine.ApiConfig.Key = token
 	p := New(cfg)
 	if err := p.Start(); err != nil {
@@ -221,6 +222,7 @@ func TestStopAllListenersBeforeSlowTrafficFlush(t *testing.T) {
 	defer s.Close()
 	defer close(block)
 	cfg := runtimeConfig(s.URL)
+	cfg.StateDir = t.TempDir()
 	cfg.Machine.ApiConfig.Key = strings.Repeat("e", 64)
 	cfg.WebSocket = new(bool)
 	cfg.StateDir = t.TempDir()
@@ -333,6 +335,7 @@ func TestMachineVLESSAndAnyTLSShareUserCap(t *testing.T) {
 	}))
 	defer server.Close()
 	cfg := runtimeConfig(server.URL)
+	cfg.StateDir = t.TempDir()
 	cfg.WebSocket = new(bool)
 	p := New(cfg)
 	if err := p.Start(); err != nil {

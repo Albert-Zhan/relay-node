@@ -12,6 +12,7 @@ import (
 )
 
 type Assignment struct {
+	Telemetry int                   `json:"telemetry_version,omitempty"`
 	MachineID int                   `json:"machine_id"`
 	NodeIDs   []int                 `json:"node_ids"`
 	Limits    *api.ConnectionLimits `json:"limits"`
@@ -40,11 +41,19 @@ func (c *APIClient) Discover(ctx context.Context) (Assignment, error) {
 		}
 		seen[id] = true
 	}
+	if c.link != nil {
+		c.link.telemetry.Store(a.Telemetry == 1)
+	}
 	return a, nil
 }
 
+type Hint struct {
+	Node     int
+	Resource string
+}
+
 // Watch owns the socket. Only the normal configuration worker applies changes.
-func (c *APIClient) Watch(ctx context.Context, wake func()) {
+func (c *APIClient) Watch(ctx context.Context, wake func(Hint)) {
 	if c.link == nil || c.MachineID <= 0 || c.NodeID != 0 {
 		return
 	}
@@ -63,7 +72,7 @@ func (c *APIClient) Watch(ctx context.Context, wake func()) {
 		delay = min(time.Minute, delay*2)
 	}
 }
-func (c *APIClient) listen(ctx context.Context, wake func()) {
+func (c *APIClient) listen(ctx context.Context, wake func(Hint)) {
 	req, err := c.newRequest(ctx, http.MethodGet, "/api/node/v1/events", nil, nil)
 	if err != nil {
 		return
@@ -73,6 +82,7 @@ func (c *APIClient) listen(ctx context.Context, wake func()) {
 	} else {
 		req.URL.Scheme = "ws"
 	}
+	req.Header.Set("X-Relay-Refresh", "scoped-v1")
 	dialer := websocket.Dialer{Subprotocols: []string{controlProtocol}, HandshakeTimeout: 5 * time.Second, Proxy: http.ProxyFromEnvironment}
 	ws, resp, err := dialer.DialContext(ctx, req.URL.String(), req.Header)
 	if resp != nil && resp.Body != nil {
@@ -96,19 +106,54 @@ func (c *APIClient) listen(ctx context.Context, wake func()) {
 			c.link.active.CompareAndSwap(session, nil)
 			close(session.done)
 			if ctx.Err() == nil {
-				wake()
+				wake(Hint{})
 			}
 		}()
-		wake()
+		wake(Hint{})
 		session.read(wake)
 		return
 	}
-	wake()
+	wake(Hint{})
 	for {
 		typ, msg, err := ws.ReadMessage()
 		if err != nil || typ != websocket.TextMessage || string(msg) != "refresh" {
 			return
 		}
-		wake()
+		wake(Hint{})
 	}
+}
+
+type MachineStatus struct {
+	Ready    int      `json:"ready"`
+	Expected int      `json:"expected"`
+	Active   int      `json:"active"`
+	UDP      int      `json:"udp"`
+	Push     bool     `json:"push"`
+	Redis    string   `json:"redis"`
+	Queue    *int64   `json:"queued"`
+	CPU      *float64 `json:"cpu"`
+	RSS      *uint64  `json:"rss"`
+	Memory   *uint64  `json:"memory"`
+	Total    *uint64  `json:"total"`
+	Rx       *uint64  `json:"rx_bps"`
+	Tx       *uint64  `json:"tx_bps"`
+}
+
+func (c *APIClient) ReportMachine(ctx context.Context, status MachineStatus) error {
+	if c.link == nil || !c.link.telemetry.Load() {
+		return nil
+	}
+	status.Push = c.link.active.Load() != nil
+	client := *c
+	client.requestScope = ctx
+	var ack struct {
+		OK bool `json:"ok"`
+	}
+	if err := client.requestJSON(http.MethodPost, "/api/node/v1/machine/status", status, &ack); err != nil {
+		return err
+	}
+	if !ack.OK {
+		return errors.New("missing machine status acknowledgement")
+	}
+	return nil
 }

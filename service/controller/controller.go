@@ -24,6 +24,9 @@ import (
 // Controller owns independent configuration, reporting and audit persistence
 // workers. mu protects state; panel requests release it while in flight.
 type Controller struct {
+	refreshMu                sync.Mutex
+	resource                 string
+	hinted                   bool
 	refresh                  chan struct{}
 	routingConfig            *egress.Config
 	attemptedRoutingRevision string
@@ -64,18 +67,18 @@ type Controller struct {
 	trafficIndexSource       *[]api.UserInfo
 	trafficCounters          map[string]trafficCounterNames
 	pending                  map[int]api.UserTraffic
-	memoryBatch              *trafficqueue.Batch
-	pendingDetect            map[api.DetectResult]bool
-	ibm                      inbound.Manager
-	obm                      outbound.Manager
-	stm                      stats.Manager
-	dispatcher               *mydispatcher.DefaultDispatcher
-	logger                   *log.Entry
-	ctx                      context.Context
-	cancel                   context.CancelFunc
-	wg                       sync.WaitGroup
-	prepared                 bool
-	running                  bool
+
+	pendingDetect map[api.DetectResult]bool
+	ibm           inbound.Manager
+	obm           outbound.Manager
+	stm           stats.Manager
+	dispatcher    *mydispatcher.DefaultDispatcher
+	logger        *log.Entry
+	ctx           context.Context
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
+	prepared      bool
+	running       bool
 }
 
 func New(server *core.Instance, client api.API, config *Config) *Controller {
@@ -159,16 +162,14 @@ func (c *Controller) PrepareContext(parent context.Context) error {
 	if err := c.validateUsers(users, node); err != nil {
 		return err
 	}
-	if !c.config.DisableGetRule {
-		rules, err := c.apiClient.GetNodeRule()
-		if err != nil {
-			return err
-		}
-		if rules == nil {
-			return errors.New("panel returned nil rule list")
-		}
-		c.rules = *rules
+	rules, err := c.apiClient.GetNodeRule()
+	if err != nil {
+		return err
 	}
+	if rules == nil {
+		return errors.New("panel returned nil rule list")
+	}
+	c.rules = *rules
 	c.prepared = true
 	return nil
 }
@@ -240,12 +241,26 @@ func (c *Controller) run() {
 	defer c.wg.Done()
 	schedule := poll.New(time.Duration(c.config.UpdatePeriodic)*time.Second, c.Identity()+"|configuration")
 	defer schedule.Stop()
+	lastFull := time.Now()
 	for {
-		if _, ok := schedule.Next(c.ctx, c.refresh); !ok {
+		pushed, ok := schedule.Next(c.ctx, c.refresh)
+		if !ok {
 			return
 		}
-		err := c.nodeInfoMonitor()
-		if err == nil || !c.RoutingPending() {
+		c.refreshMu.Lock()
+		resource := c.resource
+		c.resource = ""
+		c.hinted = false
+		c.refreshMu.Unlock()
+		// A stream of partial hints must never starve the normal fallback pass.
+		if !pushed || time.Since(lastFull) >= time.Duration(c.config.UpdatePeriodic)*time.Second {
+			resource = ""
+		}
+		if resource == "" {
+			lastFull = time.Now()
+		}
+		err := c.syncResource(resource)
+		if resource == "" && (err == nil || !c.RoutingPending()) {
 			c.syncRouting()
 		}
 		c.mu.Lock()
@@ -289,7 +304,8 @@ func (c *Controller) runAudit() {
 		}
 	}
 }
-func (c *Controller) nodeInfoMonitor() (err error) {
+func (c *Controller) nodeInfoMonitor() error { return c.syncResource("") }
+func (c *Controller) syncResource(resource string) (err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	applyingUsers := false
@@ -303,6 +319,35 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 			}
 		}
 	}()
+	if !c.suspended && !c.nodeDirty && !c.waitingRouting && c.syncError == "" && c.nodeInfo != nil && c.prepared {
+		switch resource {
+		case "rules":
+			return c.syncRulesLocked()
+		case "users":
+			users, e := withoutStateLock(c, c.apiClient.GetUserList)
+			if e != nil {
+				if e.Error() == api.UserNotModified {
+					return nil
+				}
+				c.usersError = "users_fetch_failed"
+				var denied *api.NodeUnavailableError
+				if errors.As(e, &denied) {
+					return errors.Join(e, c.suspendNode())
+				}
+				return e
+			}
+			applyingUsers = true
+			if e = validateUserIDs(users); e != nil {
+				return e
+			}
+			if e = c.syncAuthorizedUsers(users); e != nil {
+				return e
+			}
+			c.appliedUsersRevision = c.fetchedUsersRevision()
+			c.usersError = ""
+			return nil
+		}
+	}
 	if c.nodeDirty {
 		repair := c.restoreNode
 		if c.suspended || c.waitingRouting {
@@ -423,23 +468,29 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		c.appliedUsersRevision = c.fetchedUsersRevision()
 		c.usersError = ""
 	}
-	if !c.config.DisableGetRule {
-		rules, err := withoutStateLock(c, c.apiClient.GetNodeRule)
-		if err != nil {
-			if err.Error() == api.RuleNotModified {
-				return nil
-			}
-			return err
+	return c.syncRulesLocked()
+}
+
+func (c *Controller) syncRulesLocked() error {
+	rules, e := withoutStateLock(c, c.apiClient.GetNodeRule)
+	if e != nil {
+		if e.Error() == api.RuleNotModified {
+			return nil
 		}
-		if rules == nil {
-			return errors.New("panel returned nil rules")
+		var denied *api.NodeUnavailableError
+		if errors.As(e, &denied) {
+			return errors.Join(e, c.suspendNode())
 		}
-		if err := c.dispatcher.RuleManager.UpdateRule(c.Tag, *rules); err != nil {
-			return err
-		}
-		c.rules = *rules // An empty list explicitly removes old rules.
-		c.appliedRulesRevision = c.fetchedRulesRevision()
+		return e
 	}
+	if rules == nil {
+		return errors.New("panel returned nil rules")
+	}
+	if e = c.dispatcher.RuleManager.UpdateRule(c.Tag, *rules); e != nil {
+		return e
+	}
+	c.rules = *rules
+	c.appliedRulesRevision = c.fetchedRulesRevision()
 	return nil
 }
 
@@ -548,7 +599,18 @@ func (c *Controller) addNewUser(users *[]api.UserInfo, node *api.NodeInfo) error
 
 // Refresh coalesces push hints with the regular polling worker. There is
 // only one writer for node configuration, revisions, and cached ETags.
-func (c *Controller) Refresh() {
+func (c *Controller) Refresh() { c.RefreshResource("") }
+func (c *Controller) RefreshResource(resource string) {
+	if resource != "users" && resource != "rules" {
+		resource = ""
+	}
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+	if c.hinted && c.resource != resource {
+		resource = ""
+	}
+	c.hinted = true
+	c.resource = resource
 	select {
 	case c.refresh <- struct{}{}:
 	default:

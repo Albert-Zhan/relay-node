@@ -19,8 +19,6 @@ Backend:
   DisableSniffing: false
   EnableProxyProtocol: false
   RuleListPath: ""
-  DisableGetRule: false
-  DisableUploadTraffic: false
   # 普通 TLS 节点须在 RelayPanel 绑定证书。
   RejectUnknownSni: false
   # 证书绑定和续期见 docs/certificates.md。

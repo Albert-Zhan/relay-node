@@ -38,8 +38,23 @@ func (p *Panel) watchMachine() {
 	var wg sync.WaitGroup
 	client := p.machineClient()
 	wake := make(chan struct{}, 1)
-	p.wake = wake
+	var hints sync.Mutex
+	var pending *relaypanel.Hint
+	p.wake = func(h relaypanel.Hint) {
+		hints.Lock()
+		defer hints.Unlock()
+		if pending == nil {
+			pending = &h
+		} else if *pending != h {
+			pending = &relaypanel.Hint{}
+		}
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
 	p.syncPush()
+	wg.Go(func() { p.monitorMachine(ctx, p.machineClient()) })
 	wg.Go(func() {
 		interval := time.Duration(cfg.Machine.ControllerConfig.UpdatePeriodic) * time.Second
 		schedule := poll.New(interval, client.APIHost+"|machine|"+strconv.Itoa(client.MachineID))
@@ -49,6 +64,15 @@ func (p *Panel) watchMachine() {
 			pushed, ok := schedule.Next(ctx, wake)
 			if !ok {
 				return
+			}
+			var hint relaypanel.Hint
+			if pushed {
+				hints.Lock()
+				if pending != nil {
+					hint = *pending
+					pending = nil
+				}
+				hints.Unlock()
 			}
 			a, err := client.Discover(ctx)
 			if ctx.Err() != nil {
@@ -71,10 +95,11 @@ func (p *Panel) watchMachine() {
 			} else if unavailable || revoked {
 				log.Info("Machine synchronization restored")
 				revoked = false
+				hint = relaypanel.Hint{}
 				pushed = true
 			}
 			unavailable = false
-			p.reconcile(ctx, a, pushed)
+			p.reconcile(ctx, a, pushed, hint)
 		}
 	})
 	p.stopEvents = func() { cancel(); wg.Wait() }
@@ -94,14 +119,7 @@ func (p *Panel) syncPush() {
 	ctx, cancel := context.WithCancel(context.Background())
 	client, wake := p.machineClient(), p.wake
 	var wg sync.WaitGroup
-	wg.Go(func() {
-		client.Watch(ctx, func() {
-			select {
-			case wake <- struct{}{}:
-			default:
-			}
-		})
-	})
+	wg.Go(func() { client.Watch(ctx, wake) })
 	p.stopPush = func() { cancel(); wg.Wait() }
 }
 
@@ -118,7 +136,7 @@ func (p *Panel) stopMachine() {
 
 // Only the supervisor owns the controller slice until stopMachine joins it.
 // A bad new listener is retried on the next sync without restarting healthy ones.
-func (p *Panel) reconcile(ctx context.Context, a relaypanel.Assignment, pushed bool) {
+func (p *Panel) reconcile(ctx context.Context, a relaypanel.Assignment, pushed bool, hint relaypanel.Hint) {
 	expected := len(a.NodeIDs)
 	if a.NodeIDs == nil {
 		// Keep the previous caps until every revoked listener is closed.
@@ -139,8 +157,8 @@ func (p *Panel) reconcile(ctx context.Context, a relaypanel.Assignment, pushed b
 	for _, c := range p.controllers {
 		if wanted[c.NodeID()] {
 			delete(wanted, c.NodeID())
-			if pushed {
-				c.Refresh()
+			if pushed && (hint.Node == 0 || hint.Node == c.NodeID()) {
+				c.RefreshResource(hint.Resource)
 			}
 			keep = append(keep, c)
 		} else {

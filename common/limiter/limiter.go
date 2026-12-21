@@ -40,22 +40,28 @@ type device struct {
 type reservation struct{ cancel func() }
 
 type InboundInfo struct {
-	mu         sync.Mutex
-	users      map[string]UserInfo
-	buckets    map[string]*rate.Limiter
-	nodeBucket *rate.Limiter
-	devices    map[string]map[string]*device
-	occupied   map[string]int // distinct IPs with at least one active or pending reservation
-	global     *GlobalDeviceLimitConfig
-	redis      *redis.Client
-	cancel     context.CancelFunc
-	done       chan struct{}
-	closed     bool
+	mu          sync.Mutex
+	users       map[string]UserInfo
+	buckets     map[string]*rate.Limiter
+	nodeBucket  *rate.Limiter
+	devices     map[string]map[string]*device
+	occupied    map[string]int // distinct IPs with at least one active or pending reservation
+	global      *GlobalDeviceLimitConfig
+	redis       *redis.Client
+	releasePool func() error
+	cancel      context.CancelFunc
+	done        chan struct{}
+	closed      bool
 }
 
-type Limiter struct{ InboundInfo *sync.Map }
+type Limiter struct {
+	InboundInfo *sync.Map
+	poolMu      sync.Mutex
+	pools       map[redisEndpoint]*sharedRedis
+	machine     *rate.Limiter
+}
 
-func New() *Limiter { return &Limiter{InboundInfo: new(sync.Map)} }
+func New() *Limiter { return &Limiter{InboundInfo: new(sync.Map), machine: newBucket(0)} }
 
 func newBucket(limit uint64) *rate.Limiter {
 	if limit == 0 {
@@ -122,14 +128,7 @@ func (l *Limiter) AddInboundLimiter(tag string, nodeLimit uint64, users *[]api.U
 			cfg.LeaseLossPolicy = "allow"
 		}
 		info.global = &cfg
-		info.redis = redis.NewClient(&redis.Options{
-			Network: cfg.RedisNetwork, Addr: cfg.RedisAddr,
-			Username: cfg.RedisUsername, Password: cfg.RedisPassword, DB: cfg.RedisDB,
-			DialTimeout:           time.Duration(cfg.Timeout) * time.Second,
-			ReadTimeout:           time.Duration(cfg.Timeout) * time.Second,
-			WriteTimeout:          time.Duration(cfg.Timeout) * time.Second,
-			ContextTimeoutEnabled: true,
-		})
+		info.redis, info.releasePool = l.borrowRedis(cfg)
 		ctx, cancel := context.WithCancel(context.Background())
 		info.cancel, info.done = cancel, make(chan struct{})
 		go info.refreshLeases(ctx)
@@ -241,8 +240,8 @@ func (info *InboundInfo) close() error {
 		info.cancel()
 		<-info.done
 	}
-	if info.redis != nil {
-		return info.redis.Close()
+	if info.releasePool != nil {
+		return info.releasePool()
 	}
 	return nil
 }
@@ -291,7 +290,7 @@ func (l *Limiter) AcquireWithCancel(ctx context.Context, tag, email, ip string, 
 	}
 	d.pending++
 	epoch := d.epoch
-	buckets := []*rate.Limiter{info.nodeBucket, info.buckets[email]}
+	buckets := []*rate.Limiter{info.nodeBucket, info.buckets[email], l.machine}
 	info.mu.Unlock()
 	admitted := false
 	defer func() {

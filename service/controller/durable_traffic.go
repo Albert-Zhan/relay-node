@@ -78,15 +78,6 @@ func remainingTraffic(snapshot, batch []api.UserTraffic) []api.UserTraffic {
 	return snapshot[i:]
 }
 func (c *Controller) flushDurableTraffic(ctx context.Context, transport api.API) error {
-	if c.config.DisableUploadTraffic {
-		if err := c.trafficQueue.Purge(c.Identity()); err != nil {
-			c.storageError = "traffic_queue_write_failed"
-			return err
-		}
-		clear(c.pending)
-		c.storageError = ""
-		return nil
-	}
 	stageErr := c.stagePendingTraffic()
 	c.storageError = ""
 	if stageErr != nil {
