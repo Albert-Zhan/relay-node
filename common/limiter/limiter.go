@@ -2,12 +2,13 @@
 package limiter
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/netip"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -417,7 +418,7 @@ func (l *Limiter) GetOnlineDevice(tag string) (*[]api.OnlineUser, error) {
 	}
 	info := value.(*InboundInfo)
 	info.mu.Lock()
-	seen := make(map[api.OnlineUser]bool)
+	users := make([]api.OnlineUser, 0, len(info.devices))
 	cutoff := time.Now().Add(-2 * time.Minute)
 	for email, ips := range info.devices {
 		for ip, d := range ips {
@@ -427,7 +428,7 @@ func (l *Limiter) GetOnlineDevice(tag string) (*[]api.OnlineUser, error) {
 				}
 				continue
 			}
-			seen[api.OnlineUser{UID: d.uid, IP: ip}] = true
+			users = append(users, api.OnlineUser{UID: d.uid, IP: ip})
 		}
 		if len(ips) == 0 {
 			delete(info.devices, email)
@@ -436,17 +437,16 @@ func (l *Limiter) GetOnlineDevice(tag string) (*[]api.OnlineUser, error) {
 			}
 		}
 	}
-	users := make([]api.OnlineUser, 0, len(seen))
-	for u := range seen {
-		users = append(users, u)
-	}
 	info.mu.Unlock()
-	sort.Slice(users, func(i, j int) bool {
-		if users[i].UID != users[j].UID {
-			return users[i].UID < users[j].UID
+	// Multiple credential generations may share the same user and IP.
+	// Only the snapshot is needed for sorting and deduplication.
+	slices.SortFunc(users, func(a, b api.OnlineUser) int {
+		if order := cmp.Compare(a.UID, b.UID); order != 0 {
+			return order
 		}
-		return users[i].IP < users[j].IP
+		return cmp.Compare(a.IP, b.IP)
 	})
+	users = slices.Compact(users)
 	return &users, nil
 }
 

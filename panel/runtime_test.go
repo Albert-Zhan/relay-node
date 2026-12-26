@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -149,6 +151,28 @@ func availablePort(t *testing.T) int {
 }
 
 const testMachineToken = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+// Allocate the service port after creating all HTTP fixtures. Explicit
+// preparation makes a bind failure visible instead of retrying in the supervisor.
+func startTestListener(t *testing.T, cfg *Config, state *mockState) (*Panel, int) {
+	t.Helper()
+	for attempt := 1; ; attempt++ {
+		port := availablePort(t)
+		state.port.Store(int32(port))
+		p := New(cfg)
+		if err := p.Prepare(); err != nil {
+			t.Fatal(err)
+		}
+		err := p.Start()
+		if err == nil {
+			return p, port
+		}
+		p.Close()
+		if attempt >= 3 || !errors.Is(err, syscall.EADDRINUSE) {
+			t.Fatal(err)
+		}
+	}
+}
 
 func runtimeConfig(host string) *Config {
 	return &Config{Machine: &NodeConfig{
