@@ -67,3 +67,20 @@ func TestSS2022ReservesUDPOnlyWhenEnabled(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedPairClaimIsAtomic(t *testing.T) {
+	c := Controller{config: &Config{ListenIP: "0.0.0.0"}}
+	node := &api.NodeInfo{NodeType: "Hysteria2", Port: 443, ListenIP: "10.0.0.2", ListenIPv6: "fd00::2"}
+	d := new(mydispatcher.DefaultDispatcher)
+	pair := c.listeners(node)
+	if len(pair) != 2 || d.ClaimListener("busy", pair[1]) != nil || d.ClaimListeners("dual", pair...) == nil {
+		t.Fatal("missed IPv6 collision")
+	}
+	if err := d.ClaimListener("free", pair[0]); err != nil {
+		t.Fatal("leaked IPv4 reservation", err)
+	}
+	node.ListenIP = ""
+	if got := c.listeners(node); len(got) != 1 || got[0].Address != node.ListenIPv6 {
+		t.Fatal("unexpected fallback", got)
+	}
+}

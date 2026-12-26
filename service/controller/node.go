@@ -14,6 +14,7 @@ import (
 type handlerPlan struct {
 	certificate *api.CertificateStatus
 	in          *core.InboundHandlerConfig
+	in6         *core.InboundHandlerConfig
 	out         *core.OutboundHandlerConfig
 }
 
@@ -28,21 +29,31 @@ func (c *Controller) prepareNodeMode(node *api.NodeInfo, tag string, locked bool
 	if err != nil {
 		return nil, err
 	}
-	buildInbound := func() (*core.InboundHandlerConfig, error) { return InboundBuilder(config, node, tag) }
-	var in *core.InboundHandlerConfig
-	if locked {
-		in, err = withoutStateLock(c, buildInbound)
-	} else {
-		in, err = buildInbound()
+	build := func(info *api.NodeInfo) (*core.InboundHandlerConfig, error) {
+		fn := func() (*core.InboundHandlerConfig, error) { return InboundBuilder(config, info, tag) }
+		if locked {
+			return withoutStateLock(c, fn)
+		}
+		return fn()
 	}
+	in, err := build(node)
 	if err != nil {
 		return nil, err
+	}
+	var in6 *core.InboundHandlerConfig
+	if node.ListenIP != "" && node.ListenIPv6 != "" {
+		secondary := *node
+		secondary.ListenIP = ""
+		in6, err = build(&secondary)
+		if err != nil {
+			return nil, err
+		}
 	}
 	out, err := OutboundBuilder(config, node, tag)
 	if err != nil {
 		return nil, err
 	}
-	return &handlerPlan{in: in, out: out, certificate: certificate}, nil
+	return &handlerPlan{in: in, in6: in6, out: out, certificate: certificate}, nil
 }
 
 func (c *Controller) stageCertificate(plan *handlerPlan) {
@@ -89,7 +100,7 @@ func (c *Controller) installNode(node *api.NodeInfo, users *[]api.UserInfo, tag 
 			return rollback(&routingActivationError{err})
 		}
 	}
-	if err := c.addInbound(plan.in); err != nil {
+	if err := c.addInboundSet(plan.in, plan.in6); err != nil {
 		return rollback(err)
 	}
 	installed.in = plan.in
@@ -191,7 +202,7 @@ func (c *Controller) restrictRollbackUsers(users *[]api.UserInfo) error {
 }
 
 func (c *Controller) replaceNode(node *api.NodeInfo, users *[]api.UserInfo) error {
-	if err := c.dispatcher.ClaimListener(c.Tag, c.listener(node)); err != nil {
+	if err := c.dispatcher.ClaimListeners(c.Tag, c.listeners(node)...); err != nil {
 		return err
 	}
 	defer c.keepCurrentListener()
@@ -436,7 +447,7 @@ func (c *Controller) suspendNode() error {
 }
 
 func (c *Controller) resumeNode(node *api.NodeInfo, users *[]api.UserInfo) error {
-	if err := c.dispatcher.ClaimListener(c.Tag, c.listener(node)); err != nil {
+	if err := c.dispatcher.ClaimListeners(c.Tag, c.listeners(node)...); err != nil {
 		return err
 	}
 	defer c.keepCurrentListener()

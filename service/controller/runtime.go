@@ -67,7 +67,10 @@ func (c *Controller) reportRuntimeContext(ctx context.Context) {
 			status.RoutingHealth = c.dispatcher.Egress.Health(c.Identity())
 		}
 	}
-	if ready && c.nodeInfo.ListenIP != "" {
+	if ready && c.nodeInfo.ListenIPv6 != "" {
+		status.ListenIPVersion = 2
+		status.ListenIP, status.ListenIPv6 = c.nodeInfo.ListenIP, c.nodeInfo.ListenIPv6
+	} else if ready && c.nodeInfo.ListenIP != "" {
 		status.ListenIPVersion, status.ListenIP = 1, c.nodeInfo.ListenIP
 	}
 	if c.nodeInfo.UsersStatusVersion == 1 {
