@@ -2,6 +2,7 @@ package panel
 
 import (
 	"encoding/json/v2"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -62,5 +63,39 @@ func TestListenerRollbackKeepsRevocations(t *testing.T) {
 	if c, err := dialVLESS(t, port, target); err == nil {
 		c.Close()
 		t.Fatal("listener rollback restored revoked credential")
+	}
+}
+
+func TestMissingTunnelKeepsActiveVLESSStream(t *testing.T) {
+	const missing = "fd00:1234:5678::abcd"
+	if probe, err := net.ListenUDP("udp6", &net.UDPAddr{IP: net.ParseIP(missing)}); err == nil {
+		probe.Close()
+		t.Skip("host permits binding the test address")
+	}
+	echo := echoServer(t)
+	server, state := panelAPI(t, 0)
+	cfg := fixtureConfig(t, server)
+	cfg.Machine.ControllerConfig.UpdatePeriodic = 1
+	p, port := startTestListener(t, cfg, state)
+	defer p.Close()
+	client, err := dialVLESS(t, port, echo.Addr().(*net.TCPAddr).Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	state.overrides.Store(map[string]any{"extensions": map[string]any{"relay_node": map[string]any{
+		"version": 1, "listen_ip_version": 2, "listen_ipv6": missing,
+	}}})
+	// Three more user fetches guarantee that at least one complete poll saw
+	// the new configuration, even if another poll was already in flight.
+	before := state.userRequests.Load()
+	eventually(t, func() bool { return state.userRequests.Load() >= before+3 })
+	client.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := client.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 4)
+	if _, err := io.ReadFull(client, buf); err != nil || string(buf) != "ping" {
+		t.Fatal("lost existing stream during tunnel retry", err)
 	}
 }

@@ -32,8 +32,7 @@ func TestREALITYVisionAccounting(t *testing.T) {
 	https.TLS = &tls.Config{MinVersion: tls.VersionTLS13}
 	https.StartTLS()
 	defer https.Close()
-	port := availablePort(t)
-	panelServer, state := panelAPI(t, port)
+	panelServer, state := panelAPI(t, 0)
 	state.vision.Store(true)
 	key, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
@@ -44,10 +43,7 @@ func TestREALITYVisionAccounting(t *testing.T) {
 		"dest": https.Listener.Addr().String(), "server_names": []string{"example.com"},
 		"private_key": base64.RawURLEncoding.EncodeToString(key.Bytes()), "short_ids": []string{"0123456789abcdef"},
 	}})
-	p := New(cfg)
-	if err := p.Start(); err != nil {
-		t.Fatal(err)
-	}
+	p, port := startTestListener(t, cfg, state)
 	defer p.Close()
 	raw := fmt.Sprintf(`{
 		"log":{"loglevel":"none"},

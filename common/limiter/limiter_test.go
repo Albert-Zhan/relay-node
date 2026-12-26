@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -318,5 +319,35 @@ func TestRedisFailureOnlineSnapshotFollowsAdmissionPolicy(t *testing.T) {
 				t.Fatalf("snapshot: %v %v", online, err)
 			}
 		})
+	}
+}
+
+func TestOnlineSnapshotDeduplicatesRotatedCredentials(t *testing.T) {
+	l := New()
+	defer l.Close()
+	users := []api.UserInfo{{UID: 4, UUID: "old"}}
+	if err := l.AddInboundLimiter("node", 0, &users, nil); err != nil {
+		t.Fatal(err)
+	}
+	acquire := func(ip string) {
+		t.Helper()
+		_, release, err := l.Acquire(t.Context(), "node", userKey("node", users[0]), ip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release()
+	}
+	acquire("192.0.2.1")
+	l.RemoveUsers("node", []string{userKey("node", users[0])})
+	users[0].UUID = "new"
+	if err := l.UpdateInboundLimiter("node", &users); err != nil {
+		t.Fatal(err)
+	}
+	acquire("::ffff:192.0.2.1")
+	acquire("2001:db8::1")
+	got, err := l.GetOnlineDevice("node")
+	want := []api.OnlineUser{{UID: 4, IP: "192.0.2.1"}, {UID: 4, IP: "2001:db8::1"}}
+	if err != nil || !slices.Equal(*got, want) {
+		t.Fatal(got, err)
 	}
 }
