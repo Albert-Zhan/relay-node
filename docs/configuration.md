@@ -55,6 +55,7 @@
 `Backend` 是进程级设置，对所有节点生效。同一地址、端口和网络（TCP 或 UDP）不能重复占用，通配监听会覆盖对应端口的具体地址。不同隧道 IP 可以复用端口。SS2022 默认同时占用 TCP 和 UDP，HY2 只占用 UDP。每个普通 TLS 节点独立绑定面板证书。
 
 RelayPanel 中转线路可通过 `extensions.relay_node.listen_ip_version=1` 与 `listen_ip` 下发该节点的私网 IPv4 监听地址。该地址优先于本地 `Backend.ListenIP`，只覆盖相应节点入站，不改变 WAN 出站来源。接口和回程由独立的 [RelayForward](https://github.com/Albert-Zhan/relay-forward) Agent 管理；隧道地址未就绪时节点会等待/重试。移除线路后恢复本地监听设置。
+版本 2 必须提供隧道 ULA 地址 `listen_ipv6`。同时提供 `listen_ip` 时使用同一端口双栈监听，省略时只监听 IPv6。两个接收器共用节点标识、用户列表、计费和限额。任一监听失败都会回滚，全部就绪后才上报实际地址。设备限制仍按不同来源 IP 计算，同一设备使用两个不同地址可能占用两个名额。请先升级 Node 和中转 Agent，再在面板启用 IPv6。
 
 内部入站和默认出站标签按面板地址与 NodeID 生成，协议、监听地址、端口和密钥变更不会改变标签。标签为 `relay-node-` 加上 `ApiHost|NodeID` 的 SHA-256 前 16 字节的小写十六进制，ApiHost 不含末尾斜杠。面板托管分流自动使用该标签。
 
