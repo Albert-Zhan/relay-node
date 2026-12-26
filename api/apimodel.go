@@ -29,6 +29,7 @@ type NodeInfo struct {
 	GeodataVersion     int
 	RoutingVersion     int
 	ListenIP           string
+	ListenIPv6         string
 	AuditRulesVersion  int
 	UsersStatusVersion int
 	AuditStatusVersion int

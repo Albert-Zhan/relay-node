@@ -152,3 +152,26 @@ func TestNodeAndUserRateConversion(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedIPv6(t *testing.T) {
+	for _, tc := range []struct {
+		v4, v6 string
+		valid  bool
+	}{
+		{"10.1.0.2", "fd00::2", true}, {"", "fd00::2", true},
+		{"10.1.0.2", "", false}, {"", "2001:db8::2", false},
+		{"", "::ffff:10.0.0.2", false}, {"", "fd00::2%rf1", false},
+		{"0.0.0.0", "fd00::2", false},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"ok":true,"data":{"sort":11,"extensions":{"relay_node":{"version":1,"listen_ip_version":2,"listen_ip":%q,"listen_ipv6":%q}},"custom_config":{"offset_port_node":8443}}}`, tc.v4, tc.v6)
+		}))
+		client := New(&api.Config{MachineID: 7, APIHost: server.URL, NodeID: 7, Key: "test-key"})
+		node, err := client.GetNodeInfo()
+		server.Close()
+		if tc.valid != (err == nil) || err == nil && (node.ListenIP != tc.v4 || node.ListenIPv6 != tc.v6) {
+			t.Fatalf("unexpected managed addresses for %+v: %v", tc, err)
+		}
+	}
+}

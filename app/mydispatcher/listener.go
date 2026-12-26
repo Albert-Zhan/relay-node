@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -48,32 +49,48 @@ func (l Listener) overlaps(other Listener) bool {
 // Keep the old and proposed sockets reserved during a rebuild. No network
 // operation runs under this lock, and a failed claim leaves the old one intact.
 func (d *DefaultDispatcher) ClaimListener(owner string, next Listener) error {
-	next = next.normalized()
+	return d.ClaimListeners(owner, next)
+}
+
+// Reserve the entire address set atomically. A failed IPv6 claim must
+// not strand the proposed IPv4 socket or release the previous binding.
+func (d *DefaultDispatcher) ClaimListeners(owner string, sockets ...Listener) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.listeners == nil {
 		d.listeners = make(map[Listener]string)
 	}
-	for socket, current := range d.listeners {
-		if owner != current && socket.overlaps(next) {
-			addr := next.Address
-			if addr == "" {
-				addr = "*"
+	for _, next := range sockets {
+		next = next.normalized()
+		for socket, current := range d.listeners {
+			if owner != current && socket.overlaps(next) {
+				addr := next.Address
+				if addr == "" {
+					addr = "*"
+				}
+				return fmt.Errorf("duplicate listener on %s port %d (already reserved by %s)", addr, next.Port, current)
 			}
-			return fmt.Errorf("duplicate listener on %s port %d (already reserved by %s)", addr, next.Port, current)
 		}
 	}
-	d.listeners[next] = owner
+	for _, next := range sockets {
+		d.listeners[next.normalized()] = owner
+	}
 	return nil
 }
 
 // KeepListener runs after either a successful switch or a complete rollback.
 func (d *DefaultDispatcher) KeepListener(owner string, keep Listener) {
-	keep = keep.normalized()
+	d.KeepListeners(owner, keep)
+}
+
+func (d *DefaultDispatcher) KeepListeners(owner string, keep ...Listener) {
+	for i := range keep {
+		keep[i] = keep[i].normalized()
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for socket, current := range d.listeners {
-		if current == owner && socket != keep {
+		if current == owner && !slices.Contains(keep, socket) {
 			delete(d.listeners, socket)
 		}
 	}

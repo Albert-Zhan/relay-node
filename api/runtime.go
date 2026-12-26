@@ -23,6 +23,7 @@ type RuntimeStatus struct {
 	RoutingError             string          `json:"routing_error,omitempty"`
 	RoutingHealth            []egress.Health `json:"routing_health,omitempty"`
 	ListenIPVersion          int             `json:"listen_ip_version,omitempty"`
+	ListenIPv6               string          `json:"listen_ipv6,omitempty"`
 	ListenIP                 string          `json:"listen_ip,omitempty"`
 	UsersStatusVersion       int             `json:"users_status_version,omitempty"`
 	AppliedUsersRevision     string          `json:"applied_users_revision,omitempty"`

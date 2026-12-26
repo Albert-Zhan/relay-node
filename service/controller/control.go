@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/xtls/xray-core/common"
 	"github.com/xtls/xray-core/common/protocol"
@@ -34,6 +35,34 @@ func (c *Controller) removeOutbound(tag string) error {
 }
 
 func (c *Controller) addInbound(config *core.InboundHandlerConfig) error {
+	return c.addInboundSet(config, nil)
+}
+
+// Both Xray receivers use the original tag: routing, accounting, access
+// control and connection budgets continue to see one logical inbound.
+type pairedInbound struct {
+	inbound.Handler
+	second inbound.Handler
+	once   sync.Once
+	closed error
+}
+
+func (p *pairedInbound) Start() error {
+	if err := p.Handler.Start(); err != nil {
+		return errors.Join(err, p.Close())
+	}
+	if err := p.second.Start(); err != nil {
+		return errors.Join(err, p.Close())
+	}
+	return nil
+}
+
+func (p *pairedInbound) Close() error {
+	p.once.Do(func() { p.closed = errors.Join(p.second.Close(), p.Handler.Close()) })
+	return p.closed
+}
+
+func (c *Controller) addInboundSet(config, secondary *core.InboundHandlerConfig) error {
 	rawHandler, err := core.CreateObject(c.server, config)
 	if err != nil {
 		return err
@@ -41,6 +70,17 @@ func (c *Controller) addInbound(config *core.InboundHandlerConfig) error {
 	handler, ok := rawHandler.(inbound.Handler)
 	if !ok {
 		return fmt.Errorf("expected inbound handler, got %T", rawHandler)
+	}
+	if secondary != nil {
+		raw, err := core.CreateObject(c.server, secondary)
+		if err != nil {
+			return errors.Join(err, handler.Close())
+		}
+		second, ok := raw.(inbound.Handler)
+		if !ok {
+			return errors.Join(fmt.Errorf("expected secondary inbound handler, got %T", raw), handler.Close())
+		}
+		handler = &pairedInbound{Handler: handler, second: second}
 	}
 	if err := c.ibm.AddHandler(context.Background(), handler); err != nil {
 		var cleanupErr error
@@ -78,25 +118,44 @@ func (c *Controller) addOutbound(config *core.OutboundHandlerConfig) error {
 	return nil
 }
 
-func (c *Controller) addUsers(users []*protocol.User, tag string) error {
+func (c *Controller) userManagers(tag string) ([]proxy.UserManager, error) {
 	handler, err := c.ibm.GetHandler(context.Background(), tag)
 	if err != nil {
-		return fmt.Errorf("no such inbound tag: %s", err)
+		return nil, fmt.Errorf("no such inbound tag: %s", err)
 	}
-	inboundInstance, ok := handler.(proxy.GetInbound)
-	if !ok {
-		return fmt.Errorf("handler %s has not implemented proxy.GetInbound", tag)
+	handlers := []inbound.Handler{handler}
+	if pair, ok := handler.(*pairedInbound); ok {
+		handlers = []inbound.Handler{pair.Handler, pair.second}
 	}
+	managers := make([]proxy.UserManager, 0, len(handlers))
+	for _, h := range handlers {
+		instance, ok := h.(proxy.GetInbound)
+		if !ok {
+			return nil, fmt.Errorf("handler %s has not implemented proxy.GetInbound", tag)
+		}
+		manager, ok := instance.GetInbound().(proxy.UserManager)
+		if !ok {
+			return nil, fmt.Errorf("handler %s has not implemented proxy.UserManager", tag)
+		}
+		managers = append(managers, manager)
+	}
+	return managers, nil
+}
 
-	userManager, ok := inboundInstance.GetInbound().(proxy.UserManager)
-	if !ok {
-		return fmt.Errorf("handler %s has not implemented proxy.UserManager", tag)
+func (c *Controller) addUsers(users []*protocol.User, tag string) error {
+	managers, err := c.userManagers(tag)
+	if err != nil {
+		return err
 	}
-	var added []string
+	type addition struct {
+		manager proxy.UserManager
+		email   string
+	}
+	var added []addition
 	rollback := func(cause error) error {
 		var errs []error
-		for _, email := range added {
-			errs = append(errs, accountError(accountUID(email), "rollback_add", userManager.RemoveUser(context.Background(), email)))
+		for _, a := range added {
+			errs = append(errs, accountError(accountUID(a.email), "rollback_add", a.manager.RemoveUser(context.Background(), a.email)))
 		}
 		cleanupErr := errors.Join(errs...)
 		if cleanupErr != nil {
@@ -108,37 +167,34 @@ func (c *Controller) addUsers(users []*protocol.User, tag string) error {
 		if item == nil {
 			return rollback(fmt.Errorf("invalid user account"))
 		}
-		mUser, err := item.ToMemoryUser()
-		if err != nil {
-			return rollback(accountError(accountUID(item.Email), "decode", err))
+		for _, manager := range managers {
+			u, err := item.ToMemoryUser()
+			if err != nil {
+				return rollback(accountError(accountUID(item.Email), "decode", err))
+			}
+			if err := manager.AddUser(context.Background(), u); err != nil {
+				return rollback(accountError(accountUID(u.Email), "add", err))
+			}
+			added = append(added, addition{manager, u.Email})
 		}
-		err = userManager.AddUser(context.Background(), mUser)
-		if err != nil {
-			return rollback(accountError(accountUID(mUser.Email), "add", err))
-		}
-		added = append(added, mUser.Email)
 	}
 	return nil
 }
 
 func (c *Controller) removeUsers(users []string, tag string) error {
-	handler, err := c.ibm.GetHandler(context.Background(), tag)
+	managers, err := c.userManagers(tag)
 	if err != nil {
-		return fmt.Errorf("no such inbound tag: %s", err)
-	}
-	inboundInstance, ok := handler.(proxy.GetInbound)
-	if !ok {
-		return fmt.Errorf("handler %s is not implement proxy.GetInbound", tag)
-	}
-
-	userManager, ok := inboundInstance.GetInbound().(proxy.UserManager)
-	if !ok {
-		return fmt.Errorf("handler %s does not implement proxy.UserManager", tag)
+		return err
 	}
 	for _, email := range users {
-		err = userManager.RemoveUser(context.Background(), email)
-		if err != nil {
-			return accountError(accountUID(email), "remove", err)
+		for _, manager := range managers {
+			if err := manager.RemoveUser(context.Background(), email); err != nil {
+				// A partial revocation must suspend both sockets before retry.
+				if len(managers) > 1 {
+					c.nodeDirty = true
+				}
+				return accountError(accountUID(email), "remove", err)
+			}
 		}
 	}
 	return nil

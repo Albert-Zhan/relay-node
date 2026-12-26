@@ -314,14 +314,18 @@ func (c *Controller) runAudit() {
 	}
 }
 func (c *Controller) nodeInfoMonitor() error { return c.syncResource("") }
+
+// Only account operations should set this status. A failed listener
+// replacement is reported by the configuration worker independently.
+func (c *Controller) userApplyFailure(err error) error {
+	c.usersError = "users_apply_failed"
+	return err
+}
+
 func (c *Controller) syncResource(resource string) (err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	applyingUsers := false
 	defer func() {
-		if applyingUsers && err != nil {
-			c.usersError = "users_apply_failed"
-		}
 		if err != nil {
 			if client, ok := c.apiClient.(api.CacheInvalidator); ok {
 				client.InvalidateCache()
@@ -345,9 +349,8 @@ func (c *Controller) syncResource(resource string) (err error) {
 				}
 				return e
 			}
-			applyingUsers = true
 			if e = validateUserIDs(users); e != nil {
-				return e
+				return c.userApplyFailure(e)
 			}
 			if e = c.syncAuthorizedUsers(users); e != nil {
 				return e
@@ -396,10 +399,9 @@ func (c *Controller) syncResource(resource string) (err error) {
 		usersUnchanged = true
 		c.usersError = ""
 	}
-	applyingUsers = true
 	if !usersUnchanged {
 		if err := validateUserIDs(users); err != nil {
-			return err
+			return c.userApplyFailure(err)
 		}
 	}
 	active := !c.waitingRouting && !c.suspended && c.nodeInfo != nil
@@ -431,7 +433,7 @@ func (c *Controller) syncResource(resource string) (err error) {
 	if c.waitingRouting {
 		// Fresh node/user responses authorize a later routing recovery. Do not
 		// install users or a listener until syncRouting validates the candidate.
-		if err := c.dispatcher.ClaimListener(c.Tag, c.listener(node)); err != nil {
+		if err := c.dispatcher.ClaimListeners(c.Tag, c.listeners(node)...); err != nil {
 			return err
 		}
 		defer c.keepCurrentListener()
@@ -448,7 +450,6 @@ func (c *Controller) syncResource(resource string) (err error) {
 		if err := c.syncAuthorizedUsers(users); err != nil {
 			return err
 		}
-		applyingUsers = false
 		c.appliedUsersRevision = c.fetchedUsersRevision()
 		c.usersError = ""
 		plan, e := c.prepareNodeLocked(node, c.Tag)
@@ -456,7 +457,7 @@ func (c *Controller) syncResource(resource string) (err error) {
 			return e
 		}
 		if listenerSettingsChanged(c.plan, plan) {
-			if e = c.replaceNode(node, users); e != nil {
+			if e = c.replaceNode(node, users, plan); e != nil {
 				return e
 			}
 		} else {
@@ -465,13 +466,12 @@ func (c *Controller) syncResource(resource string) (err error) {
 			c.stageCertificate(plan)
 		}
 	} else if !reflect.DeepEqual(c.nodeInfo, node) {
-		if err := c.replaceNode(node, users); err != nil {
+		if err := c.replaceNode(node, users, nil); err != nil {
 			return err
 		}
 	} else if err := c.syncAuthorizedUsers(users); err != nil {
 		return err
 	}
-	applyingUsers = false
 	if c.prepared && !c.suspended && !c.waitingRouting {
 		c.appliedConfigRevision = c.nodeInfo.ConfigRevision
 		c.appliedUsersRevision = c.fetchedUsersRevision()
@@ -566,6 +566,9 @@ func (c *Controller) userInfoMonitorContext(ctx context.Context) error {
 func listenerSettingsChanged(old, next *handlerPlan) bool {
 	if old == nil || next == nil {
 		return old != next
+	}
+	if (old.in6 == nil) != (next.in6 == nil) || old.in6 != nil && !proto.Equal(old.in6.ReceiverSettings, next.in6.ReceiverSettings) {
+		return true
 	}
 	return !proto.Equal(old.in.ReceiverSettings, next.in.ReceiverSettings)
 }
