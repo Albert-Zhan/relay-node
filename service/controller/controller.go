@@ -422,7 +422,7 @@ func (c *Controller) syncResource(resource string) (err error) {
 	if c.waitingRouting {
 		// Fresh node/user responses authorize a later routing recovery. Do not
 		// install users or a listener until syncRouting validates the candidate.
-		if err := c.dispatcher.ClaimListener(c.Tag, c.listener(node)); err != nil {
+		if err := c.dispatcher.ClaimListeners(c.Tag, c.listeners(node)...); err != nil {
 			return err
 		}
 		defer c.keepCurrentListener()
@@ -557,6 +557,9 @@ func (c *Controller) userInfoMonitorContext(ctx context.Context) error {
 func listenerSettingsChanged(old, next *handlerPlan) bool {
 	if old == nil || next == nil {
 		return old != next
+	}
+	if (old.in6 == nil) != (next.in6 == nil) || old.in6 != nil && !proto.Equal(old.in6.ReceiverSettings, next.in6.ReceiverSettings) {
+		return true
 	}
 	return !proto.Equal(old.in.ReceiverSettings, next.in.ReceiverSettings)
 }

@@ -208,6 +208,7 @@ func (c *APIClient) ParseNodeInfo(response *NodeInfoResponse) (*api.NodeInfo, er
 				GeodataVersion     int                       `json:"geodata_version"`
 				RoutingVersion     int                       `json:"routing_version"`
 				ListenIPVersion    int                       `json:"listen_ip_version"`
+				ListenIPv6         string                    `json:"listen_ipv6"`
 				ListenIP           string                    `json:"listen_ip"`
 				Version            int                       `json:"version"`
 				Certificate        *api.CertificateReference `json:"certificate"`
@@ -232,12 +233,22 @@ func (c *APIClient) ParseNodeInfo(response *NodeInfoResponse) (*api.NodeInfo, er
 			}
 			node.GeodataVersion = ext.GeodataVersion
 			node.RoutingVersion = ext.RoutingVersion
-			if ext.ListenIPVersion != 0 || ext.ListenIP != "" {
+			if ext.ListenIPVersion != 0 || ext.ListenIP != "" || ext.ListenIPv6 != "" {
 				ip, err := netip.ParseAddr(ext.ListenIP)
-				if ext.ListenIPVersion != 1 || err != nil || !ip.Is4() || !ip.IsPrivate() {
-					return nil, configurationError("managed listen IP requires version 1 and a private IPv4 tunnel address")
+				ip6, err6 := netip.ParseAddr(ext.ListenIPv6)
+				valid4 := err == nil && ip.Is4() && ip.IsPrivate()
+				valid6 := err6 == nil && ip6.Is6() && !ip6.Is4In6() && ip6.Zone() == "" && ip6.IsPrivate()
+				switch {
+				case ext.ListenIPVersion == 1 && valid4 && ext.ListenIPv6 == "":
+					node.ListenIP = ip.String()
+				case ext.ListenIPVersion == 2 && valid6 && (ext.ListenIP == "" || valid4):
+					node.ListenIPv6 = ip6.String()
+					if valid4 {
+						node.ListenIP = ip.String()
+					}
+				default:
+					return nil, configurationError("invalid managed tunnel listener version or address family")
 				}
-				node.ListenIP = ip.String()
 			}
 			if ext.TrafficTimeVersion < 0 || ext.TrafficTimeVersion > 1 || (ext.TrafficTimeVersion > 0 && ext.TrafficVersion != 1) {
 				return nil, configurationError("unsupported traffic time extension")

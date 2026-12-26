@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -256,6 +257,11 @@ func (l *Limiter) Acquire(ctx context.Context, tag, email, ip string) ([]*rate.L
 // a live policy link. cancel is called outside the limiter lock and must not wait
 // for the connection to finish. Redis transport errors do not revoke sessions.
 func (l *Limiter) AcquireWithCancel(ctx context.Context, tag, email, ip string, cancel func()) ([]*rate.Limiter, func(), error) {
+	// Use one canonical key locally and in Redis. Preserve the complete
+	// IPv6 client address; never collapse unrelated hosts into a /64.
+	if addr, err := netip.ParseAddr(strings.Trim(ip, "[]")); err == nil {
+		ip = addr.Unmap().String()
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
